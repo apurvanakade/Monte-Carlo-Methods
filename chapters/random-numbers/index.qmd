@@ -5,19 +5,19 @@ execute:
   echo: false
 ---
 
-Every estimate in the last two chapters began with the words "draw $N$ independent uniform points". But a computer program is a deterministic mathematical function - for every input it produces a fixed output. Nothing in it is random. The numbers always come from a formula but they *appear* to be random. How can numbers computed by a formula pass for random, and how do we catch the ones that shouldn't?
+Every estimate in the last two chapters began with the words "draw $N$ independent uniform points". But a computer program is a deterministic mathematical function — for every input it produces a fixed output. Nothing in it is random. The numbers always come from a formula, but they *appear* to be random. How can numbers computed by a formula pass for random, and how do we catch the ones that shouldn't?
 
-::: {.callout-important title="Pseudo-random number generator"}
+::: {.callout-important title="Random enough"}
 A generator is good enough for a computation when the computation cannot tell its numbers from independent uniform ones.
 :::
 
 In the 1960s, the formula in IBM's library of scientific subroutines was
 $$x_{n+1} = 65539\, x_n \bmod 2^{31},$$
-
-a generator called RANDU. Its numbers $x_n / 2^{31}$ fill the interval $[0, 1]$ evenly, and they look random. The app below plots them two at a time, as points $(u_n, u_{n+1})$ in the unit square.
+a generator called RANDU. Its numbers $u_n = x_n / 2^{31}$ fill the interval $[0, 1]$ evenly, and they look random. The app below plots them two at a time, as points $(u_n, u_{n+1})$ in the unit square.
 
 ```{ojs}
 //| output: false
+randuPairsDefaults = ({n: 2000, seed: 1})
 // Square: the axes span the unit square at equal scales.
 randuPairsPlot = VM.plotting.persistentPlot({aspectRatio: 1})
 ```
@@ -56,14 +56,15 @@ randuPairsPlot([
 
 ```{ojs}
 viewof randuPairsCount = {
-  const slider = Inputs.range([100, 10000], {step: 100, value: 2000, label: "Points"})
+  const slider = Inputs.range([100, 10000], {step: 100, value: VM.ui.urlParam("randu_n", randuPairsDefaults.n), label: "Points"})
   slider.classList.add("ojs-fill")
   return slider
 }
 ```
 
 ```{ojs}
-// Starts RANDU from a new seed; the page loads with seed 1.
+// Starts RANDU from a fresh seed. The first draw (on page load) uses the
+// seed in the URL, so a shared link reproduces the same points.
 viewof randuPairsRedraw = {
   const button = Inputs.button("New seed", {value: 0, reduce: v => v + 1})
   button.classList.add("ojs-end")
@@ -79,8 +80,21 @@ viewof randuPairsRedraw = {
 
 ```{ojs}
 //| output: false
-randuPairsSeed = 1 + randuPairsRedraw
+randuPairsSeed = {
+  if (randuPairsRedraw === 0) return VM.ui.urlParam("randu_seed", randuPairsDefaults.seed)
+  return Math.floor(Math.random() * 1e9)
+}
 ```
+
+```{ojs}
+//| output: false
+randuPairsUrlSync = VM.ui.syncUrlParams({
+  randu_n: [randuPairsCount, randuPairsDefaults.n],
+  randu_seed: [randuPairsSeed, randuPairsDefaults.seed]
+})
+```
+
+Nothing looks wrong.
 
 Yet if we plot them three at a time, as points in a cube, every single point falls on one of just 15 planes! Can you find the planes in @fig-randu?
 
@@ -143,9 +157,9 @@ Consecutive triples $(u_n, u_{n+1}, u_{n+2})$ of RANDU.
 
 :::
 
-RANDU's multiplier was shipped with IBM's mainframes in 1960, it spread to computing centers everywhere. In 1968, George Marsaglia proved that the points of every such generator lie on a limited number of planes [@marsaglia1968]. Even so, RANDU stayed in use well into the 1970s, and the results of many simulations run with it were later called into question.
+Shipped with IBM's mainframes, RANDU spread to computing centers everywhere. In 1968, George Marsaglia proved that the points of every linear congruential generator lie on a limited number of planes [@marsaglia1968]. Even so, RANDU stayed in use well into the 1970s, and the results of many simulations run with it were later called into question.
 
-Today, Python uses the Mersenne Twister as its pseudo-random number generator. Is Mersenne Twister a "good" PRNG? In this chapter we look at how such generators are built and how to test them.
+Today, Python uses the Mersenne Twister as its pseudo-random number generator. Is the Mersenne Twister good enough? We return to it in [Generators in practice](#sec-practice). In this chapter we look at how such generators are built and how to test them.
 
 
 ```{ojs}
@@ -1056,7 +1070,7 @@ b. We estimate $I$ by the sample mean of $\cos\bigl(2\pi(9\,u_n - 6\,u_{n+1} + u
 c. What is the sample variance of the $N$ values, and the estimated standard error? What 95% confidence interval for $I$ would we report?
 :::
 
-You should find the estimate $1$ with an estimated standard error of exactly $0$: a wrong answer, reported with complete confidence. Nothing in the output warns us. This integrand was built to catch RANDU, of course. But RANDU was in wide use into the 1970s, and a real integrand needs no malice to resonate with 15 planes.
+You should find the estimate $1$ with an estimated standard error of exactly $0$: a wrong answer, reported with complete confidence. Nothing in the output warns us. This integrand was built to catch RANDU, of course. But a real integrand needs no malice to resonate with 15 planes.
 
 ### Every LCG has a lattice {#sec-lattice}
 
