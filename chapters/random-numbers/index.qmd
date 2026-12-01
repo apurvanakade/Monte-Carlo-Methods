@@ -5,15 +5,147 @@ execute:
   echo: false
 ---
 
-Every estimate in the last two chapters began with the words "draw $N$ independent uniform points". But a computer follows its program exactly, and nothing in it is random. The numbers come from a formula. In the 1960s, the formula in IBM's library of scientific subroutines was
-$$x_{n+1} = 65539\, x_n \bmod 2^{31},$$
-a generator called RANDU. Its numbers $x_n / 2^{31}$ fill the interval $[0, 1]$ evenly, and they look random. Yet if we plot them three at a time, as points in a cube, every single point falls on one of just 15 planes! How can numbers computed by a formula pass for random, and how do we catch the ones that shouldn't?
+Every estimate in the last two chapters began with the words "draw $N$ independent uniform points". But a computer program is a deterministic mathematical function - for every input it produces a fixed output. Nothing in it is random. The numbers always come from a formula but they *appear* to be random. How can numbers computed by a formula pass for random, and how do we catch the ones that shouldn't?
 
-::: {.callout-important title="Random enough"}
+::: {.callout-important title="Pseudo-random number generator"}
 A generator is good enough for a computation when the computation cannot tell its numbers from independent uniform ones.
 :::
 
-In this chapter we look at how such generators are built, where they go wrong, and how to test them.
+In the 1960s, the formula in IBM's library of scientific subroutines was
+$$x_{n+1} = 65539\, x_n \bmod 2^{31},$$
+
+a generator called RANDU. Its numbers $x_n / 2^{31}$ fill the interval $[0, 1]$ evenly, and they look random. The app below plots them two at a time, as points $(u_n, u_{n+1})$ in the unit square.
+
+```{ojs}
+//| output: false
+// Square: the axes span the unit square at equal scales.
+randuPairsPlot = VM.plotting.persistentPlot({aspectRatio: 1})
+```
+
+<div class="vm-app" id="randu-pairs-app">
+
+<div class="ojs-chart-block">
+
+```{ojs}
+//| output: false
+// n consecutive pairs (u_i, u_{i+1}) of RANDU, from the seed the button sets.
+randuPairs = {
+  const us = drawSample("randu", randuPairsSeed, randuPairsCount + 1).us
+  const xs = [], ys = []
+  for (let i = 0; i < randuPairsCount; i++) {
+    xs.push(us[i])
+    ys.push(us[i + 1])
+  }
+  return {xs, ys}
+}
+```
+
+```{ojs}
+randuPairsPlot([
+  {x: randuPairs.xs, y: randuPairs.ys, type: "scattergl", mode: "markers", showlegend: false,
+    marker: {color: chartColors.fn, size: 3}, hoverinfo: "skip"}
+], {
+  xaxis: {range: [-0.03, 1.03], zeroline: false, title: "uₙ", constrain: "domain"},
+  yaxis: {range: [-0.03, 1.03], zeroline: false, title: "uₙ₊₁", scaleanchor: "x", constrain: "domain"},
+  uirevision: "static",
+  autosize: true
+})
+```
+
+<div class="ojs-chart-controls ojs-grid">
+
+```{ojs}
+viewof randuPairsCount = {
+  const slider = Inputs.range([100, 10000], {step: 100, value: 2000, label: "Points"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+```{ojs}
+// Starts RANDU from a new seed; the page loads with seed 1.
+viewof randuPairsRedraw = {
+  const button = Inputs.button("New seed", {value: 0, reduce: v => v + 1})
+  button.classList.add("ojs-end")
+  return button
+}
+```
+
+</div>
+
+</div>
+
+</div>
+
+```{ojs}
+//| output: false
+randuPairsSeed = 1 + randuPairsRedraw
+```
+
+Yet if we plot them three at a time, as points in a cube, every single point falls on one of just 15 planes! Can you find the planes in @fig-randu?
+
+```{ojs}
+//| output: false
+cubeTripleCount = 3000
+cubePlot = VM.plotting.persistentPlot3d({height: "520px"})
+// A direction that lies in RANDU's planes 9x - 6y + z = k, so that looking
+// along it shows them edge on; and a general one, which doesn't.
+cubeEyeAlong = ({x: 1.0, y: 1.5, z: 0})
+cubeEyeGeneral = ({x: 1.5, y: -1.2, z: 0.9})
+```
+
+```{ojs}
+//| output: false
+// Fixed seed, so the figure always shows the same points.
+cubeTriples = consecutiveTriples("randu", 1, cubeCount)
+```
+
+::: {#fig-randu}
+
+<div class="ojs-chart-block">
+
+```{ojs}
+{
+  const axis = title => ({title: {text: title}, range: [0, 1], tickvals: [0, 0.5, 1]})
+  return cubePlot([
+    {x: cubeTriples.xs, y: cubeTriples.ys, z: cubeTriples.zs, type: "scatter3d", mode: "markers", showlegend: false,
+      marker: {color: chartColors.fn, size: 1.8}, hoverinfo: "skip"}
+  ], {
+    margin: {l: 0, r: 0, t: 0, b: 0},
+    scene: {
+      xaxis: axis("uₙ"), yaxis: axis("uₙ₊₁"), zaxis: axis("uₙ₊₂"),
+      aspectmode: "cube",
+      // Orthographic, so that parallel planes stay parallel on screen.
+      camera: {eye: cubeEyeGeneral, projection: {type: "orthographic"}}
+    },
+    // The reader's rotation survives a change of the number of points.
+    uirevision: "static",
+    autosize: true
+  })
+}
+```
+
+<div class="ojs-chart-controls ojs-grid">
+
+```{ojs}
+viewof cubeCount = {
+  const slider = Inputs.range([100, 10000], {step: 100, value: cubeTripleCount, label: "Points"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+</div>
+
+</div>
+
+Consecutive triples $(u_n, u_{n+1}, u_{n+2})$ of RANDU.
+
+:::
+
+RANDU's multiplier was shipped with IBM's mainframes in 1960, it spread to computing centers everywhere. In 1968, George Marsaglia proved that the points of every such generator lie on a limited number of planes [@marsaglia1968]. Even so, RANDU stayed in use well into the 1970s, and the results of many simulations run with it were later called into question.
+
+Today, Python uses the Mersenne Twister as its pseudo-random number generator. Is Mersenne Twister a "good" PRNG? In this chapter we look at how such generators are built and how to test them.
 
 
 ```{ojs}
@@ -843,29 +975,22 @@ You should find that the count should be $20 \pm 9$ or so, and that the generato
 
 Let us now put RANDU through [the app](#test-app). Its numbers pass the chi-squared test and the Kolmogorov-Smirnov test, and its first bit passes the monobit and runs tests, about as often as mulberry32 does. Its last bit is stuck at 1 (@exr-monobit), but the low bits of every generator with a power of 2 for a modulus are poor, and we know to avoid them. By every test we have, RANDU is a good generator.
 
-All four tests look at the numbers one at a time, or at one bit of each. None of them looks at how consecutive numbers sit together, and we saw in @exr-rng-counter that this is where a generator can hide its worst behavior. So let us look. @fig-randu plots 3,000 consecutive triples $(u_n, u_{n+1}, u_{n+2})$ as points in the unit cube. Drag the cube to turn it.
+All four tests look at the numbers one at a time, or at one bit of each. None of them looks at how consecutive numbers sit together, and we saw in @exr-rng-counter that this is where a generator can hide its worst behavior. So let us look again at @fig-randu, which plots 3,000 consecutive triples $(u_n, u_{n+1}, u_{n+2})$ of RANDU as points in the unit cube. From most directions the cloud looks as random as one could wish. Now drag it until you see the planes edge on. For comparison, @fig-mulberry-cube plots 3,000 consecutive triples of mulberry32, the generator behind these notes. Drag the cube to turn it.
 
 
 ```{ojs}
 //| output: false
-cubeTripleCount = 3000
-cubePlot = VM.plotting.persistentPlot3d({height: "520px"})
-// A direction that lies in RANDU's planes 9x - 6y + z = k, so that looking
-// along it shows them edge on; and a general one, which doesn't.
-cubeEyeAlong = ({x: 1.0, y: 1.5, z: 0})
-cubeEyeGeneral = ({x: 1.5, y: -1.2, z: 0.9})
+mulCubePlot = VM.plotting.persistentPlot3d({height: "520px"})
+// Fixed seed, so the figure always shows the same points.
+mulCubeTriples = consecutiveTriples("mulberry32", 1, cubeTripleCount)
 ```
 
-<div class="ojs-panel ojs-grid">
+<div class="ojs-panel">
 
 ```{ojs}
-viewof cubeGenerator = Inputs.select(["randu", "mulberry32"], {value: "randu", label: "Generator", format: key => generators[key].label})
-```
-
-```{ojs}
-// Turns the cube so that RANDU's planes are seen edge on.
-viewof cubeTurn = {
-  const button = Inputs.button("Look along the planes", {value: 0, reduce: v => v + 1})
+// Turns the cube to the view that shows RANDU's planes edge on.
+viewof mulCubeTurn = {
+  const button = Inputs.button("Look along RANDU's planes", {value: 0, reduce: v => v + 1})
   button.classList.add("ojs-end")
   return button
 }
@@ -873,23 +998,17 @@ viewof cubeTurn = {
 
 </div>
 
-```{ojs}
-//| output: false
-// Fixed seed, so the figure always shows the same points.
-cubeTriples = consecutiveTriples(cubeGenerator, 1, cubeTripleCount)
-```
-
-::: {#fig-randu}
+::: {#fig-mulberry-cube}
 
 <div class="ojs-chart-block">
 
 ```{ojs}
 {
   let eye = cubeEyeGeneral
-  if (cubeTurn > 0) eye = cubeEyeAlong
+  if (mulCubeTurn > 0) eye = cubeEyeAlong
   const axis = title => ({title: {text: title}, range: [0, 1], tickvals: [0, 0.5, 1]})
-  return cubePlot([
-    {x: cubeTriples.xs, y: cubeTriples.ys, z: cubeTriples.zs, type: "scatter3d", mode: "markers", showlegend: false,
+  return mulCubePlot([
+    {x: mulCubeTriples.xs, y: mulCubeTriples.ys, z: mulCubeTriples.zs, type: "scatter3d", mode: "markers", showlegend: false,
       marker: {color: chartColors.fn, size: 1.8}, hoverinfo: "skip"}
   ], {
     margin: {l: 0, r: 0, t: 0, b: 0},
@@ -899,9 +1018,8 @@ cubeTriples = consecutiveTriples(cubeGenerator, 1, cubeTripleCount)
       // Orthographic, so that parallel planes stay parallel on screen.
       camera: {eye, projection: {type: "orthographic"}}
     },
-    // The reader's rotation survives a change of generator; the button
-    // resets it.
-    uirevision: `turn${cubeTurn}`,
+    // The button resets the reader's rotation.
+    uirevision: `turn${mulCubeTurn}`,
     autosize: true
   })
 }
@@ -909,11 +1027,9 @@ cubeTriples = consecutiveTriples(cubeGenerator, 1, cubeTripleCount)
 
 </div>
 
-Consecutive triples $(u_n, u_{n+1}, u_{n+2})$ of a generator.
+Consecutive triples $(u_n, u_{n+1}, u_{n+2})$ of mulberry32.
 
 :::
-
-From most directions the cloud looks as random as one could wish. Now click *Look along the planes*.
 
 ::: {#exr-randu-planes}
 ## Fifteen planes
@@ -925,7 +1041,7 @@ $$9\,u_n - 6\,u_{n+1} + u_{n+2} = k$$
 for some integer $k$.
 c. Each of $u_n, u_{n+1}, u_{n+2}$ lies strictly between 0 and 1. Which integers $k$ are possible? On how many planes do the triples lie?
 d. Find the distance between two neighboring planes $9x - 6y + z = k$ and $9x - 6y + z = k + 1$.
-e. Click *Look along the planes* in @fig-randu and count the planes you see. Then switch *Generator* to *mulberry32*, keeping the same view.
+e. Turn @fig-randu until you see the planes edge on, and count them. Then click *Look along RANDU's planes* in @fig-mulberry-cube.
 :::
 
 You should find that $k$ runs from $-5$ to $9$: the triples of RANDU lie on $15$ parallel planes, a distance $1/\sqrt{118} \approx 0.092$ apart. Between the planes there are wide slabs of the cube that no triple ever enters, however long we run the generator. Does this matter in a computation? It depends on the computation, exactly as the principle at the top of the chapter says.
