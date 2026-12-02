@@ -18,14 +18,14 @@ Quarto renders the site; Node (`npm install`, for mathjs) is needed only for `np
 
 ## Branches
 
-`develop` is where work lands; `main` is the last published state, and a push to `main` publishes the site. `main` only ever fast-forwards to `develop` (`make release`): a squash or merge commit on `main` stops the merge base advancing. Old unmerged work is kept on `archive/*` branches (e.g. `archive/graph-theory-experiment`, the pre-2026-09 `develop`).
+`develop` is where work lands; `main` is the last published state, and a push to `main` publishes the site. `main` only ever fast-forwards to `develop` (`make release`): a squash or merge commit on `main` stops the merge base advancing.
 
 ## Source vs. generated output
 
 - `docs/` is local build output and is **not tracked** (`.gitignore`). Never commit it.
 - Publishing: a push to `main` runs `.github/workflows/publish.yml`, which renders the site (via the shared `.github/actions/render` composite: pinned Quarto, then `quarto render`) and force-pushes `docs/` to the orphan `gh-pages` branch, which Pages serves directly (Pages source: branch `gh-pages`, `/`). The publish step also writes the `CNAME` file (`cname: montecarlomethods.com`): the orphan push would otherwise drop it and, with it, the custom domain on every release. The domain is written in three places that change together: that `cname:` and both `site-url:`s in `_quarto.yml` (`website:` and `mathviz.share:`). Don't add a workflow triggered by the `gh-pages` push: a push made with `GITHUB_TOKEN` never triggers another workflow. `pr-check.yml` runs the same render on every PR into `develop`, then `npm test`, and attaches the site as a downloadable `site` artifact. When bumping Quarto locally, bump the `version:` pin in the composite too.
 - `_extensions/apurvanakade/mathviz/` is the installed upstream release, managed by `scripts/update-mathviz.sh`. It is **not tracked** (`.gitignore`): the hook installs it before every render and `npm test` (`pretest`). **Never edit it** — the next update overwrites it. A bug in it is fixed in mathviz (see "Contributing to mathviz").
-- `_legacy/` and the old per-chapter `app/` folders are gone; the apps now live in the chapters as OJS. Don't reintroduce D3/precomputed-JSON apps.
+- Apps are OJS cells in their chapters; no D3/precomputed-JSON apps.
 
 ## Layout
 
@@ -56,12 +56,12 @@ references.bib   the bibliography; each page prints its own cited entries under 
 
 ### Contributing to mathviz
 
-mathviz is authored in [apurvanakade/mathviz](https://github.com/apurvanakade/mathviz) itself: it is the hub every site consumes, and a change to it is an ordinary pull request there, carrying its reference docs and a CHANGELOG line (see that repo's CLAUDE.md and CONTRIBUTING.md). Nothing goes through VisualMathLab any more.
+mathviz is authored in [apurvanakade/mathviz](https://github.com/apurvanakade/mathviz) itself: it is the hub every site consumes, and a change to it is an ordinary pull request there, carrying its reference docs and a CHANGELOG line (see that repo's CLAUDE.md and CONTRIBUTING.md).
 
 A utility used by exactly one app stays in that chapter's OJS cells (or its `method.js`). Beyond that:
 
 - **Any mathviz site could use it, or it's a bug fix to mathviz** → a pull request to mathviz. A local mathviz build installed over the release to try a change (`quarto add <path-to-mathviz> --no-prompt`) must be replaced by the release (`make update-mathviz`) before committing.
-- **Only this site needs it** → it lives in this site's own code (the chapter's cells or `method.js`) until a second site wants it; then it moves to mathviz as above. Site chrome goes in `_chrome/` (today the exercise and callout styling, the spacing under the title block, and the analytics snippet and consent banner). There is no local overlay (mathviz v0.10.0 removed the kit for one).
+- **Only this site needs it** → it lives in this site's own code (the chapter's cells or `method.js`) until a second site wants it; then it moves to mathviz as above. Site chrome goes in `_chrome/` (today the exercise and callout styling, the spacing under the title block, and the analytics snippet and consent banner). There is no local overlay.
 
 ## Analytics and consent
 
