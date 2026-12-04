@@ -5,498 +5,1108 @@ execute:
   echo: false
 ---
 
-```{ojs}
-//| output: false
-import {isingTc, isingRandomLattice, isingMagnetization, isingNeighbours, isingGibbsSweep, isingMetropolisSweep, isingCopy, isingAnnealRun, isingRun} from "./method.js"
-```
+Heat a piece of iron, and at 770 °C it abruptly stops being a magnet. Can a model as simple as a grid of arrows, each of which only tries to agree with its four neighbors, do the same? The *Ising model* is that grid, and what we ask of it is an average: on a $32 \times 32$ grid at temperature $T = 2$, how strongly magnetized is it? The average runs over all $2^{1024} \approx 10^{308}$ ways of setting the arrows, weighted by a distribution whose normalizing constant nobody can compute. Yet about a thousand sweeps of a Markov chain over the grid give the answer to two decimal places: the magnetization is $0.91$.
+
+In this chapter we set up the model, see why its averages cannot be computed by adding them up, and then sample it with the chains of the [Gibbs sampling](../gibbs-sampling/) and [Metropolis--Hastings](../metropolis-hastings/) chapters. We will find the temperature at which the magnet dies, see that our chains slow to a crawl exactly there, and end with an algorithm that gets around the problem by flipping whole clusters of arrows at once.
+
 
 ```{ojs}
 //| output: false
+// VM is the mathviz library, loaded on every page by the mathviz extension.
 VM = window.VM
+
+// vmTheme re-runs every cell that bakes a palette color into a trace when
+// the reader toggles dark mode; chartColors is that palette.
 vmTheme = Generators.observe(notify => VM.plotting.onThemeChange(notify))
 chartColors = VM.plotting.colors(vmTheme)
 
-// Spins as a heatmap: -1 dark, +1 light (the ends swap with the theme).
-function isingHeatmap(lattice, axes) {
-  return {z: lattice, type: "heatmap", showscale: false, zmin: -1, zmax: 1, hoverinfo: "skip",
-    colorscale: [[0, chartColors.ink], [1, chartColors.halo]], ...axes}
-}
+// The methods themselves live in method.js, where method.test.js checks them
+// against exact sums on small lattices.
+import {isingTc, isingSpontaneous, isingLattice, isingRows, isingExactLevels, isingExactAverages, isingRun, isingWolffRun,
+  isingTransitionStudy, isingAutocorrelationStudy, isingSlowingStudy, isingWolffSlowingStudy, isingPowerFit} from "./method.js"
+```
+
+```{=html}
+<style>
+/* The analysis figures (isingFigure): an Observable Plot chart with its title
+   above and its key under, centered in the column. */
+.ising-figure { width: fit-content; max-width: 100%; margin-inline: auto; }
+.ising-figure-title { font-weight: 600; text-align: center; color: var(--vm-text); }
+</style>
 ```
 
 ```{ojs}
 //| output: false
-// Square: an L x L lattice at equal scales.
-isingArrowPlot = VM.plotting.persistentPlot({aspectRatio: 1})
-isingAnnealPlot = VM.plotting.persistentPlot({height: "380px"})
-// A 2 x 4 grid of square lattices under a title.
-isingSnapshotPlot = VM.plotting.persistentPlot({aspectRatio: 8 / 5})
-// Each lattice is a square under a title, side by side with its trace;
-// both panels take its shape so they stay the same height.
-isingGibbsLatticePlot = VM.plotting.persistentPlot({aspectRatio: 9 / 10})
-isingGibbsTracePlot = VM.plotting.persistentPlot({aspectRatio: 9 / 10})
-isingMetropolisLatticePlot = VM.plotting.persistentPlot({aspectRatio: 9 / 10})
-isingMetropolisTracePlot = VM.plotting.persistentPlot({aspectRatio: 9 / 10})
-```
-
-## The Physical Ising Model
-
-The Ising model is a simple model of ferromagnetism from statistical mechanics. The setup is as follows:
-
-1. **Particles**: 
-   We have a lattice of $N \times N$ particles, each of which can have one of two states of magnetization: spin up ($X = 1$) or spin down ($X = -1$). For simplicity, we assume the grid is "wrapped" so that the top and bottom edges are connected, and the left and right edges are connected. **This means that each site has four neighbors.** Such a grid is called a torus.
-
-2. **Coupling constant**: 
-   Two adjacent particles have a tendency to align their spins. This tendency is quantified by a coupling constant $J > 0$. If two adjacent particles have the same spin, the energy of the system is lowered by $-J$, and if they have opposite spins, the energy is raised by $J$. Any physical system tends to minimize its energy, so the system will tend to have neighboring particles with the same spin.
-
-3. **External magnetic field**: 
-   For the sake of simplicity, we'll assume that there is no external magnetic field.
-
-4. **Temperature**:
-   Temperature adds randomness to the system. At 0K, all the particles have their spins aligned. As the temperature increases, the particles start to flip their spins. The higher the temperature, the more likely it is for neighboring particles to have opposite spins.
-
-5. **Magnetization**: 
-   If the system is in a state where most of the particles have the same spin, the system is said to be magnetized.
-
-Next, we create a mathematical model to describe the system.
-
-```{ojs}
-{
-  // A random 10 x 10 configuration: up spins as red arrows, down spins as
-  // blue ones, tilted so neighbouring arrows don't overlap.
-  const L = 10
-  const lattice = isingRandomLattice(L, VM.sampling.seededRandom(42))
-  const shaftX = {up: [], down: []}, shaftY = {up: [], down: []}
-  const headX = {up: [], down: []}, headY = {up: [], down: []}
-  for (let i = 0; i < L; i++) {
-    for (let j = 0; j < L; j++) {
-      let key = "down"
-      let angle = -150
-      if (lattice[i][j] === 1) {
-        key = "up"
-        angle = 30
+// A lattice as a Plotly heatmap: up spins in the palette's main color, down
+// spins in the page background. `cluster`, if given, is a mask whose sites
+// are drawn in a third color.
+function isingHeatmap(spins, L, cluster) {
+  const rows = isingRows(spins, L)
+  if (cluster) {
+    for (let i = 0; i < L; i++) {
+      for (let j = 0; j < L; j++) {
+        if (cluster[i * L + j] === 1) rows[i][j] = 0
       }
-      // Arrow from (j, -i) to its head, `angle` degrees clockwise from up.
-      const hx = j + 0.4 * Math.sin(angle * Math.PI / 180)
-      const hy = -i + 0.4 * Math.cos(angle * Math.PI / 180)
-      shaftX[key].push(j, hx, null)
-      shaftY[key].push(-i, hy, null)
-      headX[key].push(hx)
-      headY[key].push(hy)
     }
   }
-  const traces = []
-  for (const [key, color, angle] of [["up", chartColors.alt, 30], ["down", chartColors.fn, -150]]) {
-    traces.push({x: shaftX[key], y: shaftY[key], type: "scatter", mode: "lines", line: {color, width: 2}, hoverinfo: "skip"})
-    traces.push({x: headX[key], y: headY[key], type: "scatter", mode: "markers", hoverinfo: "skip",
-      marker: {symbol: "triangle-up", angle, size: 11, color}})
+  return {z: rows, type: "heatmap", showscale: false, zmin: -1, zmax: 1, hoverinfo: "skip",
+    colorscale: [[0, chartColors.halo], [0.25, chartColors.halo], [0.25, chartColors.alt], [0.75, chartColors.alt],
+      [0.75, chartColors.fn], [1, chartColors.fn]]}
+}
+
+// The layout of a lattice chart: a framed square at equal scales, no ticks.
+function isingLatticeAxis(L) {
+  return {range: [-0.5, L - 0.5], showticklabels: false, showgrid: false, zeroline: false, ticks: "",
+    showline: true, mirror: true, linecolor: chartColors.muted, fixedrange: true, constrain: "domain"}
+}
+function isingLatticeLayout(L) {
+  return {xaxis: isingLatticeAxis(L), yaxis: {...isingLatticeAxis(L), scaleanchor: "x"}, margin: {t: 10, l: 10, r: 10, b: 10},
+    showlegend: false, hovermode: false, dragmode: false, uirevision: "static", autosize: true}
+}
+
+// The fixed charts have nothing to zoom or pan, so no modebar.
+isingStaticConfig = ({...VM.plotting.config(), displayModeBar: false})
+
+// A chart with a key under it (VM.ui.staticKey) and an optional title above.
+// The title is a plain div rather than Plot's own `title` option, which
+// renders an <h2> and so takes the page's section-heading style.
+function isingFigure(chart, key, title) {
+  const figure = document.createElement("div")
+  figure.className = "ising-figure"
+  if (title) {
+    const heading = document.createElement("div")
+    heading.className = "ising-figure-title"
+    heading.textContent = title
+    figure.append(heading)
   }
-  const shapes = []
-  for (let k = 0; k <= L; k++) {
-    shapes.push({type: "line", x0: -0.5, x1: L - 0.5, y0: -k + 0.5, y1: -k + 0.5, line: {color: chartColors.muted, width: 0.5, dash: "dash"}})
-    shapes.push({type: "line", x0: k - 0.5, x1: k - 0.5, y0: -L + 0.5, y1: 0.5, line: {color: chartColors.muted, width: 0.5, dash: "dash"}})
+  figure.append(chart)
+  if (key) figure.append(VM.ui.staticKey(key))
+  return figure
+}
+
+// The autocorrelation time against the lattice side, on log-log axes. Each of
+// `series` is {label, token, points, fit}, points a list of {L, tau}: dots,
+// with the least-squares line through them when `fit` is set and a thin line
+// joining them otherwise. A dotted line of slope 2 is drawn for comparison.
+function isingSlowingFigure(series) {
+  const marks = []
+  const key = []
+  const reference = [{L: 4, tau: 2.5}, {L: 32, tau: 160}]
+  marks.push(Plot.line(reference, {x: "L", y: "tau", stroke: chartColors.muted, strokeWidth: 1, strokeDasharray: "2,3"}))
+  marks.push(Plot.text([reference[1]], {x: "L", y: "tau", text: () => "L²", textAnchor: "start", dx: 4, fill: chartColors.muted}))
+  for (const s of series) {
+    const color = chartColors[s.token]
+    if (s.fit) {
+      const fit = isingPowerFit(s.points)
+      const first = s.points[0].L
+      const last = s.points[s.points.length - 1].L
+      const ends = [
+        {L: first, tau: 10 ** fit.intercept * first ** fit.exponent},
+        {L: last, tau: 10 ** fit.intercept * last ** fit.exponent}
+      ]
+      marks.push(Plot.line(ends, {x: "L", y: "tau", stroke: color, strokeWidth: 2}))
+      key.push({label: s.label, marks: [{mark: "line", stroke: color, strokeWidth: 2}, {mark: "dot", fill: color, r: 3}]})
+    } else {
+      marks.push(Plot.line(s.points, {x: "L", y: "tau", stroke: color, strokeWidth: 1, strokeDasharray: "6,4"}))
+      key.push({label: s.label, marks: [{mark: "line", stroke: color, strokeWidth: 1, strokeDasharray: "6,4"}, {mark: "dot", fill: color, r: 3}]})
+    }
+    marks.push(Plot.dot(s.points, {x: "L", y: "tau", fill: color, r: 3}))
   }
-  const hidden = {showticklabels: false, showgrid: false, zeroline: false, showline: false, ticks: ""}
-  return isingArrowPlot(traces, {
-    shapes, showlegend: false,
-    xaxis: {...hidden, range: [-0.5, L - 0.5]},
-    yaxis: {...hidden, range: [-L + 0.5, 0.5], scaleanchor: "x"}
-  })
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: 300, marginLeft: 50, marginRight: 40, marginBottom: 40,
+    x: {type: "log", domain: [3.5, 36], ticks: [4, 8, 16, 32], tickFormat: d => String(d), label: "Lattice side L", labelAnchor: "center"},
+    y: {type: "log", domain: [1, 1000], ticks: [1, 10, 100, 1000], tickFormat: d => String(d), label: "τ (sweeps)"},
+    marks
+  }))
+  return isingFigure(chart, key)
 }
 ```
 
-## The Mathematical Ising Model
 
-We model the system using $N^2$ random variables $X_{i, j}$ where $i, j \in \{1, 2, \ldots, N\}$. Each $X_{i, j}$ is a binary random variable that takes the value $1$ or $-1$. The configuration of the system is given by the $N^2$-length vector $\mathbf{X} = (X_{1, 1}, X_{1, 2}, \ldots, X_{N, N})$. There are $2^{N^2}$ possible configurations of the system, i.e., the state space has size $2^{N^2}$. We can imagine each configuration as being a vertex of a hypercube in $N^2$ dimensions with vertices $(\pm 1, \pm 1, \ldots, \pm 1)$. We'll let the variable $\sigma$ denote a configuration of the system. So $\sigma$ is a vector of length $N^2$ with entries in $\{-1, 1\}$.
+## The model {#sec-ising-model}
 
-In order to describe the system mathematically, we need to provide the joint probability distribution of the random variables $X_{i, j}$. This is done using the Hamiltonian of the system and the Boltzmann distribution.
+Think of a magnet as a grid of atoms, each of which is itself a tiny magnet that points either up or down. We call these tiny magnets *spins*. Neighboring spins prefer to point the same way, and heat jostles them at random. When the preference wins, most spins agree and their small fields add up: the material is a magnet. When the heat wins, the spins cancel one another and the material is not.
 
-### Magnetization
-
-The magnetization of the system is given by
-
+To make this precise, take an $L \times L$ grid with $n = L^2$ sites, and wrap it around, so that the top row is next to the bottom row and the left column is next to the right one. Every site then has exactly four *neighbors*, and no site is special. A *configuration* $\sigma$ assigns a spin $\sigma_x \in \{+1, -1\}$ to every site $x$. The *energy* of a configuration is
 $$
-M(\sigma) = \frac{1}{N^2} \sum_{i=1}^{N} \sum_{j=1}^{N} X_{i, j}
+H(\sigma) = -\sum_{x \sim y} \sigma_x \sigma_y,
 $$
-
-If the system is magnetized, then $M(\sigma)$ will be close to $1$ or $-1$. Our goal is to find the expected value of the magnetization of the system. To do this, we need to sample from the distribution $f(\sigma)$ and then compute the magnetization of each sample. The average of these magnetizations will be the expected magnetization of the system.
-
-### Hamiltonian
-
-The Hamiltonian of the system is given by
-
-$$
-H(\sigma) = -J \sum_{\langle i,j \rangle} X_{i} X_{j}
-$$
-
-where the sum is over all pairs of neighboring particles (denoted by $\langle i,j \rangle$). The Hamiltonian is a measure of the energy of the system. Note that because $J > 0$, the energy is minimized when neighboring particles have the same spin.
-
-### Boltzmann Distribution
-
-The probability of the system being in a particular configuration $\sigma$ is given by the Boltzmann distribution:
-
-$$
-f(\sigma) = \frac{e^{-H(\sigma)/T}}{Z}
-$$
-
-where $T$ is the temperature, and $Z$ is the normalization constant called the partition function:
-
-$$
-Z = \sum_{\sigma'} e^{-H(\sigma')/T}
-$$
-
-This is the joint probability mass function of the random variables $X_{i, j}$. The partition function $Z$ is not easy to compute, but thankfully we do not need it to sample from the joint distribution.
-
-### Low Temperature Behavior
-
-If we write the partition function explicitly, we can see that the probability distribution becomes
-
-$$
-f(\sigma) = \frac{e^{-H(\sigma)/T}}{\sum_{\sigma'}e^{-H(\sigma')/T}}.
-$$
-
-As $T \to 0$, the term with the smallest value of $H(\sigma)$ will dominate the sum in the denominator. Let $H_{\min} = \min_{\sigma} H(\sigma)$. Then,
-
-$$
-\lim_{T \to 0} f(\sigma) = \begin{cases}
-\frac{1}{|\{\sigma : H(\sigma) = H_{\min}\}|} & \text{if } H(\sigma) = H_{\min} \\
-0 & \text{otherwise}
-\end{cases}
-$$
-
-This means that at low temperatures, the system will be in a state that minimizes the energy with equal probability among all minimum energy states. As $T$ increases, more and more high-energy states become probable. So temperature can be thought of as adding variability to the system.
-
-## Phase Transitions
-
-It was discovered that the Ising model for a 2D grid exhibits a phenomenon called **phase transition**. 
-If we slowly increase the temperature, we expect the magnetization to decrease. What is surprising is that the magnetization decreases smoothly until a certain temperature, after which it drops suddenly. This sudden drop is called a phase transition. The temperature at which this happens is called the **critical temperature**.
-
-It is possible to calculate the critical temperature theoretically in the limit when the size of the lattice $N \to \infty$. This limiting critical temperature for a square lattice is given by
-
-$$
-T_c = \frac{2J}{\ln(1 + \sqrt{2})}.
-$$
-
-Of course, in our simulation, we'll be using finite-sized lattices, so we should expect some deviation from this result.
-
-## Gibbs Sampling
-
-There are two natural ways of sampling from the distribution $f(\sigma)$: Metropolis-Hastings and Gibbs sampling. In the Metropolis-Hastings approach, we randomly choose a particle and flip its spin. We then accept or reject the new configuration based on the Metropolis-Hastings acceptance probability. In the Gibbs sampling approach, we update the entire grid of particles one at a time. We update each particle by sampling from the conditional distribution of that particle given the rest of the particles.
-
-### Conditional Distribution
-
-Consider a single spin $X_{i, j}$. Let $\mathbf{X}_{-(i,j)}$ denote the set of spins at all sites except $(i, j)$. We want to find the conditional distribution of $X_{i, j}$ given $\mathbf{X}_{-(i,j)}$.
-
-#### Derivation from Boltzmann Distribution
-
-The conditional probability can be derived directly from the Boltzmann distribution. The key insight is that when we condition on all other spins, only the energy terms involving $X_{i,j}$ matter for the probability ratio.
-
-The full Hamiltonian can be written as:
-$$H(\sigma) = H_{\text{rest}} + H_{\text{local}}$$
-
-where $H_{\text{rest}}$ contains all terms not involving $X_{i,j}$, and 
-$$H_{\text{local}} = -J \cdot X_{i,j} \sum_{(i',j') \in \text{neighbors}(i,j)} X_{i',j'} = -X_{i,j} \cdot h_{i,j}$$
-
-Here, $h_{i,j} = J(X_{i-1,j} + X_{i+1,j} + X_{i,j-1} + X_{i,j+1})$ is the **effective field** at site $(i,j)$.
-
-Using the Boltzmann distribution:
-$$P(X_{i,j} = s | \mathbf{X}_{-(i,j)}) = \frac{e^{-H(\sigma_s)/T}}{e^{-H(\sigma_{+1})/T} + e^{-H(\sigma_{-1})/T}}$$
-
-where $\sigma_{+1}$ and $\sigma_{-1}$ are configurations with $X_{i,j} = +1$ and $X_{i,j} = -1$, respectively.
-
-Since $H_{\text{rest}}$ cancels out in the ratio:
-$$P(X_{i,j} = +1 | \mathbf{X}_{-(i,j)}) = \frac{e^{h_{i,j}/T}}{e^{h_{i,j}/T} + e^{-h_{i,j}/T}} = \frac{1}{1 + e^{-2h_{i,j}/T}}$$
-
-Similarly:
-$$P(X_{i,j} = -1 | \mathbf{X}_{-(i,j)}) = \frac{e^{-h_{i,j}/T}}{e^{h_{i,j}/T} + e^{-h_{i,j}/T}} = \frac{1}{1 + e^{2h_{i,j}/T}}$$
-
-This gives us our final result:
-
-$$
-\begin{aligned}
-P(X_{i, j} = 1 | \mathbf{X}_{-(i,j)}) &= \frac{1}{1 + \exp(-2 h_{i, j} / T)}, \\
-P(X_{i, j} = -1 | \mathbf{X}_{-(i,j)}) &= 1 - P(X_{i, j} = 1 | \mathbf{X}_{-(i,j)}).
-\end{aligned}
-$$ {#eq-conditional}
-
-Thus, the conditional distribution in @eq-conditional is a logistic function.
-
-#### Physical Interpretation of the Effective Field
-
-The effective field $h_{i,j}$ represents the "magnetic influence" of the neighboring spins:
-
-- When $h_{i,j} > 0$: Most neighbors are spin-up ($+1$), favoring $X_{i,j} = +1$
-- When $h_{i,j} < 0$: Most neighbors are spin-down ($-1$), favoring $X_{i,j} = -1$  
-- When $h_{i,j} = 0$: Equal influence from up and down neighbors, so $P(X_{i,j} = +1) = 0.5$
-
-The temperature $T$ controls how strongly the system responds to this local field:
-
-- Low $T$: Sharp response, spins almost always align with neighbors
-- High $T$: Weak response, spins behave more randomly regardless of neighbors
-
-## Metropolis-Hastings Algorithm
-
-While Gibbs sampling updates spins by sampling from exact conditional distributions, the **Metropolis-Hastings algorithm** uses a different approach: it proposes random changes and accepts or rejects them based on how they affect the system's energy.
-
-### The Algorithm
-
-The Metropolis-Hastings algorithm for the Ising model works as follows:
-
-1. **Proposal step**: Randomly select a spin $X_{i,j}$ and propose flipping it: $X_{i,j} \to -X_{i,j}$
-2. **Energy calculation**: Compute the energy change $\Delta E$ caused by this flip
-3. **Acceptance decision**: Accept the flip with probability $\min(1, e^{-\Delta E/T})$
-4. **Update**: If accepted, flip the spin; if rejected, keep the current state
-
-### Energy Change Calculation
-
-When we flip spin $X_{i,j}$ from $s$ to $-s$, only the energy terms involving this spin change. The energy change is:
-
-$$\Delta E = E_{\text{new}} - E_{\text{old}} = -J(-s)\sum_{\text{neighbors}} X_{i',j'} - \left(-J \cdot s \sum_{\text{neighbors}} X_{i',j'}\right)$$
-
-$$\Delta E = 2J \cdot s \sum_{\text{neighbors}} X_{i',j'} = 2s \cdot h_{i,j}$$
-
-where $h_{i,j} = J(X_{i-1,j} + X_{i+1,j} + X_{i,j-1} + X_{i,j+1})$ is the same effective field from Gibbs sampling.
-
-### Acceptance Probability
-
-The Metropolis acceptance probability is:
-$$P_{\text{accept}} = \min\left(1, e^{-\Delta E/T}\right) = \min\left(1, e^{-2s \cdot h_{i,j}/T}\right)$$
-
-This has a simple interpretation:
-
-- **Energy-lowering moves** ($\Delta E < 0$): Always accepted (probability = 1)
-- **Energy-raising moves** ($\Delta E > 0$): Accepted with probability $e^{-\Delta E/T}$
-
-Higher temperatures make the algorithm more likely to accept energy-raising moves, allowing exploration of higher-energy configurations.
-
-### Gibbs Sampling Algorithm
-
-1. Initialize the grid of spins $X_{i,j}$ for $i, j = 1$ to $N$ randomly.
-2. For $i = 1$ to $N$:
-   1. For $j = 1$ to $N$:
-      1. Compute the effective field $h_{i, j}$.
-      2. Generate a random number $u$ from a uniform distribution on $[0,1]$.
-      3. Set $X_{i, j}$ to $1$ if $u < \frac{1}{1 + \exp(-2 h_{i, j} / T)}$ and $-1$ otherwise.
-3. Compute the magnetization of the system.
-4. Repeat steps 2 and 3.
-
-### Comparison with Gibbs Sampling
-
-| Aspect | Gibbs Sampling | Metropolis-Hastings |
-|---|:---:|:---:|
-| Update mechanism | Sample from exact conditional distribution | Propose and accept/reject |
-| Computational cost | Requires exponential (logistic) calculation | Simple energy difference |
-| Acceptance rate | Always 100% (every update accepted) | Variable (depends on T and local environment) |
-| Implementation | More complex (logistic function) | Simpler (just energy differences) |
-| Generalizability | Requires known conditional distributions | Works for any energy function |
-| Efficiency near $T_c$ | Generally faster convergence | Can have low acceptance rates |
-
-## Wolff Algorithm for Critical Temperature Sampling
-
-Near the critical temperature, both Gibbs sampling and single-spin Metropolis–Hastings suffer from **critical slowing down**.  
-The correlation length $\xi$ diverges as 
-$$\xi \sim |T - T_c|^{-\nu},$$
-causing spins to become highly correlated over large distances.  
-Single-spin updates can no longer efficiently explore the configuration space because flipping individual spins disrupts large correlated regions, leading to extremely long equilibration times.
-
-The **Wolff algorithm**, developed by Ulli Wolff in 1989, solves this problem by identifying and flipping entire **clusters** of aligned spins simultaneously, dramatically reducing critical slowing down at low temperatures and near the critical point.
-
-### The Physical Motivation
-
-At low temperatures and near $T_c$, the system develops large domains of aligned spins that fluctuate together as coherent units.  
-Traditional single-spin algorithms fight against these natural correlations by attempting to flip spins one at a time.  
-The Wolff algorithm instead:
-
-1. Identifies clusters of spins that "want" to flip together  
-2. Respects the correlation structure by flipping entire domains  
-3. Maintains detailed balance while working with the physics rather than against it  
-
-This approach is analogous to the difference between trying to turn a school of fish by grabbing individual fish versus guiding the entire school as a unit.
-
-### The Algorithm
-
-1. **Seed selection:** Randomly choose a starting spin $s_0$ at site $(i_0, j_0)$.
-
-2. **Cluster growth:** Use a breadth-first search (BFS) to grow a cluster:
-   - Initialize a queue with the seed spin.  
-   - Mark the seed as visited.  
-   - While the queue is not empty:
-     - Remove a spin from the queue.  
-     - Examine each of its four neighbors.  
-     - If a neighbor has the same orientation as the original seed spin **and** has not been visited:
-       - Add it to the cluster with probability 
-         $$P_{\text{add}} = 1 - e^{-2\beta J}$$
-         where $\beta = 1/T$.
-       - If added, mark as visited and add to the queue.
-
-3. **Cluster flip:** Flip all spins in the identified cluster simultaneously.
-
-4. **Acceptance:** The move is always accepted (acceptance probability $= 1$).
-
-### The Addition Probability
-
-The key insight is the addition probability
-$$P_{\text{add}} = 1 - e^{-2\beta J}.$$
-This probability is carefully chosen to maintain detailed balance and has intuitive temperature dependence.
-
-#### High temperature ($T \gg T_c$):
-
-$$
-\beta = \frac{1}{T} \text{ small} \quad \Rightarrow \quad
-P_{\text{add}} \approx 2\beta J \approx 0.
-$$
-
-- Clusters remain small, typically containing only 1–2 spins.  
-- Behavior similar to single-spin updates.
-
-#### Low temperature ($T \ll T_c$):
-
-$$P_{\text{add}} \approx 1 \quad (\text{since } 2\beta J \text{ is large}),$$
-
-- Large aligned regions are almost always included in clusters.  
-- Entire domains flip together efficiently, avoiding high-energy intermediate states.
-
-#### Critical temperature ($T \approx T_c$):
-
-- $P_{\text{add}}$ takes intermediate values.  
-- Cluster sizes automatically match the natural correlation length $\xi$.  
-- Optimal balance between exploration and respecting correlations.
-
-### Physical Interpretation of Clusters
-
-The clusters identified by the Wolff algorithm have physical meaning:
-
-- **Small clusters** (size $\sim 1$): high-temperature regime, spins behave independently.  
-- **Medium clusters** (size $\sim 10$–$100$): intermediate correlations, local domains.  
-- **Large clusters** (size $\sim L^2$): low temperature or near critical point, system-spanning correlations.  
-- **Percolating clusters:** clusters that wrap around periodic boundaries indicate long-range order.
-
-The average cluster size $\langle s \rangle$ is related to the magnetic susceptibility:
-$$\langle s \rangle \sim \chi \sim |T - T_c|^{-\gamma},$$
-providing a direct probe of critical behavior.
-
-### Comparison with Other Methods
-
-| Aspect | Single-Spin | Wolff Algorithm |
-|--------|-------------|-----------------|
-| **Update size** | Always 1 spin | Variable (1 to $L^2$ spins) |
-| **Acceptance rate** | Variable (very low at low T) | Always 100% |
-| **Critical slowing down** | Severe | Minimal |
-| **Implementation** | Simple | Moderate complexity |
-| **Memory usage** | Minimal | Moderate (cluster storage) |
-| **Efficiency at high T** | Good | Similar |
-| **Efficiency near $T_c$** | Very poor | Excellent |
-| **Efficiency at low T** | Poor | Excellent |
-
-## Simulation Results
-
-Below are the results of simulating the Ising model on a $20 \times 20$ grid for $J = 1$. The predicted critical temperature is $T_c = 2.269$. 
-
-We can see that at $T=1.5$, the system is magnetized and the magnetization is more or less constant and close to 1 or -1 over various runs. At $T=2.5$, the system is not magnetized and the average magnetization is close to 0. It fluctuates wildly over various runs.
-
-If we gradually increase the temperature from $T=1$ to $T=3$, we can see that the magnetization decreases smoothly until $T=2$, after which it drops suddenly. This is the phase transition.
-Below the graph are snapshots of the grid at different temperatures. One can see that at low temperatures, the grid is mostly monochromatic, but at high temperatures, the grid is more chaotic.
+where the sum runs over all pairs of neighboring sites, which we call *bonds*. A bond whose two spins agree contributes $-1$ and a bond whose spins disagree contributes $+1$, so the energy is low when neighbors agree. @fig-ising-configurations shows three configurations, with the up spins <span class="vm-swatch vm-swatch-fn">colored</span> and the down spins left blank.
 
 ```{ojs}
 //| output: false
-// Gibbs sampling on a 20 x 20 lattice while the temperature rises linearly
-// from 1.4 to 3.0 over 10,000 sweeps (after 1000 sweeps at 1.4 to settle).
-// Records the magnetization after every sweep and 8 evenly spaced snapshots.
-isingAnneal = isingAnnealRun(VM.sampling.seededRandom(42))
-```
-
-```{ojs}
-{
-  const a = isingAnneal
-  const ts = [], ms = []
-  for (let i = 0; i < a.temperatures.length; i += 100) {
-    ts.push(a.temperatures[i])
-    ms.push(a.magnetizations[i])
+// Three 8 x 8 configurations: aligned, independent fair spins, a checkerboard.
+isingConfigL = 8
+isingConfigs = {
+  const board = new Int8Array(isingConfigL * isingConfigL)
+  for (let i = 0; i < isingConfigL; i++) {
+    for (let j = 0; j < isingConfigL; j++) {
+      if ((i + j) % 2 === 0) {
+        board[i * isingConfigL + j] = 1
+      } else {
+        board[i * isingConfigL + j] = -1
+      }
+    }
   }
-  return VM.plotting.plotWithLegend(isingAnnealPlot, [
-    {x: ts, y: ms, type: "scatter", mode: "lines", name: "Magnetization", line: {color: chartColors.fn, width: 2}},
-    {x: [isingTc, isingTc], y: [-1, 1], type: "scatter", mode: "lines", name: `Limiting critical T = ${isingTc.toFixed(3)}`,
-      line: {color: chartColors.alt, dash: "dash", width: 2}}
-  ], {title: {text: "Magnetization vs temperature"}, margin: {t: 40}, xaxis: {title: "Temperature"},
-    yaxis: {title: "Magnetization", range: [-1, 1]}})
+  return [
+    {title: "Aligned", spins: isingLattice(isingConfigL, "up", null)},
+    {title: "Random", spins: isingLattice(isingConfigL, "random", VM.sampling.seededRandom(42))},
+    {title: "Checkerboard", spins: board}
+  ]
 }
+// One chart of three square lattices side by side, each under its title.
+isingConfigPlot = VM.plotting.persistentPlot({aspectRatio: 2.7})
 ```
+
+:::: {#fig-ising-configurations}
+
+<div class="ojs-chart-block">
 
 ```{ojs}
 {
-  // The 8 snapshots in a 2 x 4 grid of heatmaps, each titled with its
-  // temperature and magnetization.
   const traces = [], annotations = []
-  const layout = {title: {text: "Evolution of spins as the temperature rises"}, margin: {t: 50},
-    grid: {rows: 2, columns: 4, pattern: "independent", ygap: 0.25, xgap: 0.08}, annotations}
-  for (let k = 0; k < isingAnneal.saved.length; k++) {
-    const snap = isingAnneal.saved[k]
+  const layout = {grid: {rows: 1, columns: 3, pattern: "independent", xgap: 0.12}, margin: {t: 34, l: 10, r: 10, b: 10},
+    annotations, showlegend: false, hovermode: false, dragmode: false, uirevision: "static", autosize: true}
+  for (let k = 0; k < isingConfigs.length; k++) {
     let suffix = ""
     if (k > 0) suffix = String(k + 1)
-    traces.push(isingHeatmap(snap.lattice, {xaxis: "x" + suffix, yaxis: "y" + suffix}))
-    const hidden = {showticklabels: false, showgrid: false, zeroline: false, ticks: ""}
-    layout["xaxis" + suffix] = {...hidden, constrain: "domain"}
-    layout["yaxis" + suffix] = {...hidden, scaleanchor: "x" + suffix, autorange: "reversed"}
-    annotations.push({text: `T = ${snap.T.toFixed(2)}, M = ${snap.M.toFixed(2)}`, showarrow: false,
-      xref: "x" + suffix + " domain", yref: "y" + suffix + " domain", x: 0.5, y: 1.02, yanchor: "bottom", font: {size: 12}})
+    traces.push({...isingHeatmap(isingConfigs[k].spins, isingConfigL), xaxis: "x" + suffix, yaxis: "y" + suffix})
+    layout["xaxis" + suffix] = isingLatticeAxis(isingConfigL)
+    layout["yaxis" + suffix] = {...isingLatticeAxis(isingConfigL), scaleanchor: "x" + suffix}
+    annotations.push({text: isingConfigs[k].title, showarrow: false, xref: `x${suffix} domain`, yref: `y${suffix} domain`,
+      x: 0.5, y: 1.03, yanchor: "bottom"})
   }
-  return isingSnapshotPlot(traces, layout)
+  return isingConfigPlot(traces, layout, isingStaticConfig)
+}
+```
+
+</div>
+
+Three configurations of an $8 \times 8$ lattice.
+
+::::
+
+::: {#exr-ising-energy}
+## Counting bonds
+Take the $L \times L$ lattice with $n = L^2$ sites, wrapped around so that every site has four neighbors, and let $H(\sigma) = -\sum_{x \sim y} \sigma_x \sigma_y$ be the energy of a configuration $\sigma$ of spins $\sigma_x = \pm 1$, where the sum is over the pairs of neighboring sites.
+
+a. How many pairs of neighboring sites are there?
+b. What is the smallest value of $H$, and which configurations attain it?
+c. Take $L$ even. What is the largest value of $H$? Which panel of @fig-ising-configurations attains it?
+d. Flip the spin at one site $x$ and leave the others alone. Show that the energy changes by $\Delta H = 2\,\sigma_x S_x$, where $S_x$ is the sum of the four spins next to $x$. Which values can $\Delta H$ take?
+:::
+
+You should find that there are $2n$ bonds, that $H$ lies between $-2n$ and $2n$, and that flipping one spin changes the energy by one of only five values: $-8$, $-4$, $0$, $4$ or $8$. We will use part (d) again and again.
+
+So far nothing is random. The randomness comes from the temperature. Statistical mechanics tells us that a system in contact with a heat bath at temperature $T$ is found in a state of energy $H$ with probability proportional to $e^{-H/T}$. Here we measure energy in units of the strength of the coupling between two spins and temperature in the matching units, so that no physical constants appear.
+
+::: {#def-ising-boltzmann}
+## The Ising model
+The *Ising model* at temperature $T > 0$ on the $L \times L$ lattice is the probability distribution
+$$
+\pi(\sigma) = \frac{e^{-H(\sigma)/T}}{Z}, \qquad Z = \sum_{\sigma'} e^{-H(\sigma')/T},
+$$
+on the $2^n$ configurations $\sigma$. It is called the *Boltzmann distribution*, and its normalizing constant $Z$ is called the *partition function*.
+:::
+
+::: {#exr-ising-limits}
+## Hot and cold
+Let $\pi(\sigma) = e^{-H(\sigma)/T}/Z$ be the Ising model (@def-ising-boltzmann) on a lattice with $n$ sites.
+
+a. What does $\pi$ become as $T \to \infty$? How are the $n$ spins distributed in this limit?
+b. What does $\pi$ become as $T \to 0$? Which configurations keep a positive probability, and how much does each get?
+c. Let $\sigma^+$ be the configuration with every spin up, and let $\sigma'$ be $\sigma^+$ with one spin flipped. Compute the ratio $\pi(\sigma')/\pi(\sigma^+)$, and evaluate it at $T = 1$, $2$ and $4$. Why did you not need $Z$?
+:::
+
+You should find that a hot lattice is $n$ independent fair coin flips, and that a cold one is frozen into one of the two aligned configurations, each with probability $1/2$. The temperature interpolates between these extremes of disorder and order. In part (c) the ratio is $e^{-8/T}$: at $T = 1$ a flipped spin is three thousand times less likely than an aligned one, but at $T = 4$ it is only seven times less likely. Notice that $Z$ cancelled from the ratio. This small observation is what the whole chapter rests on.
+
+To measure how ordered a configuration is, we use the following quantity.
+
+::: {#def-ising-magnetization}
+## Magnetization
+The *magnetization* of a configuration $\sigma$ is the average of its spins,
+$$
+M(\sigma) = \frac{1}{n}\sum_{x} \sigma_x .
+$$
+:::
+
+The aligned configurations have $M = \pm 1$, and a configuration with as many up spins as down spins has $M = 0$. Before we turn on the interaction, let us see what the magnetization of pure noise looks like, since this is what we will have to compare our simulations against.
+
+::: {#exr-ising-hot}
+## A lattice of coin flips
+Let the $n = L^2$ spins be independent, each $+1$ or $-1$ with probability $1/2$, as in the limit $T \to \infty$, and let $M$ be their average.
+
+a. Compute $\mathbb{E}[M]$ and $\text{Var}(M)$.
+b. Use the central limit theorem to approximate $\mathbb{E}|M|$ for large $n$. (A standard normal $Z$ has $\mathbb{E}|Z| = \sqrt{2/\pi}$.)
+c. Evaluate your approximation for $L = 8$, $16$ and $32$.
+:::
+
+You should find $\mathbb{E}|M| \approx \sqrt{2/(\pi n)}$, which is $0.100$, $0.050$ and $0.025$ for the three lattices. So even with no interaction at all, $|M|$ is not zero on a finite lattice. It shrinks like $1/L$, as an average of $L^2$ independent terms should.
+
+
+## Why not add it all up? {#sec-ising-sum}
+
+Every question we will ask of the model is an expectation,
+$$
+\mathbb{E}[g(\sigma)] = \sum_{\sigma} g(\sigma)\,\pi(\sigma) = \frac{\sum_\sigma g(\sigma)\,e^{-H(\sigma)/T}}{\sum_\sigma e^{-H(\sigma)/T}},
+$$
+and both sums are finite. So why not simply compute them?
+
+::: {#exr-ising-count}
+## How long would the sum take?
+The sum over the configurations of an $L \times L$ lattice has $2^{L^2}$ terms. Suppose a computer adds $10^9$ terms a second.
+
+a. How many terms are there for $L = 4$, and how long does the sum take?
+b. How long does it take for $L = 6$? For $L = 8$?
+c. How many terms are there for $L = 32$? Write the answer as a power of ten.
+:::
+
+You should find that a $4 \times 4$ lattice is instant, a $6 \times 6$ lattice takes about a minute, and an $8 \times 8$ lattice takes almost six hundred years! This is the [curse of dimensionality](../estimating-integrals/#sec-int-curse) in its purest form: the configurations are the corners of a cube in $n$ dimensions, and every new site doubles their number.
+
+The $4 \times 4$ lattice, at least, we can sum exactly, and it is worth a look. @fig-ising-distribution shows the distribution of its magnetization, computed from all $65{,}536$ configurations. Move the slider to change the temperature.
+
+```{ojs}
+//| output: false
+// Every configuration of the 4 x 4 lattice, counted once by energy and spin
+// sum; any temperature's averages are then a sum over a few dozen levels.
+isingExact4 = isingExactLevels(4)
+```
+
+<div class="ojs-panel ojs-grid">
+
+```{ojs}
+viewof isingDistT = {
+  const slider = Inputs.range([0.5, 20], {step: 0.1, value: 2.5, label: "Temperature T"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+</div>
+
+```{ojs}
+//| output: false
+isingDist = isingExactAverages(isingExact4, isingDistT)
+```
+
+:::: {#fig-ising-distribution}
+
+<div class="ojs-chart-block ojs-svg-block">
+
+```{ojs}
+{
+  // Fixed axes, so only the bars move with the slider.
+  const values = []
+  for (const d of isingDist.distribution) values.push(d.m)
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: 260, marginLeft: 46, marginBottom: 40,
+    x: {type: "band", domain: values, ticks: [-1, -0.5, 0, 0.5, 1], tickFormat: d => String(d), padding: 0.2,
+      label: "magnetization M", labelAnchor: "center"},
+    y: {domain: [0, 0.5], label: "probability"},
+    marks: [
+      Plot.barY(isingDist.distribution, {x: "m", y: "p", fill: chartColors.fn}),
+      Plot.ruleY([0], {stroke: chartColors.muted})
+    ]
+  }))
+  return isingFigure(chart, null, `T = ${isingDistT.toFixed(1)}`)
+}
+```
+
+```{ojs}
+VM.ui.statRow([
+  {label: "P(M = 0)", value: isingDist.distribution[8].p.toFixed(4)},
+  {label: "P(|M| = 1)", value: (isingDist.distribution[0].p + isingDist.distribution[16].p).toFixed(4), title: "the two aligned configurations together"},
+  {label: "E|M|", value: isingDist.absM.toFixed(4)}
+])
+```
+
+</div>
+
+The exact distribution of the magnetization on the $4 \times 4$ lattice.
+
+::::
+
+::: {#exr-ising-distribution}
+## The magnetization of a small lattice
+On the $4 \times 4$ lattice the magnetization $M$ (@def-ising-magnetization) is a multiple of $1/8$ between $-1$ and $1$.
+
+a. As $T \to \infty$ the 16 spins become independent fair coin flips. What is $P(M = 0)$ in this limit?
+b. What is the distribution of $M$ as $T \to 0$?
+c. Check (a) and (b) against @fig-ising-distribution, with the slider at $T = 20$ and at $T = 0.5$.
+d. Let $-\sigma$ be the configuration $\sigma$ with every spin flipped. Show that $H(-\sigma) = H(\sigma)$, and conclude that on any lattice and at any temperature the distribution of $M$ is symmetric about $0$. What is $\mathbb{E}[M]$?
+:::
+
+You should find that $\mathbb{E}[M] = 0$ at every temperature and on every lattice! So the expected magnetization tells us nothing, and the figure shows why. At a high temperature the distribution of $M$ has a single hump at $0$. At a low temperature it has two spikes, at $-1$ and $+1$, and their average is still $0$, although the lattice is never anywhere near $M = 0$. To tell the two situations apart we need a quantity that does not distinguish up from down, and we will use
+$$
+\mathbb{E}|M|,
+$$
+which is close to $1$ when the lattice is ordered and close to $0$ when it is not.
+
+The two-spike picture suggests that something dramatic happens between high and low temperatures. But how dramatic can it be?
+
+::: {#exr-ising-smooth}
+## Nothing sudden on a finite lattice
+Write $\mathbb{E}|M|$ on the $L \times L$ lattice as a ratio of two sums over configurations. Explain why it is a smooth function of $T > 0$: it has derivatives of every order. Can it jump, or have a corner, at some temperature?
+:::
+
+You should find that on a finite lattice nothing sudden can ever happen, because a finite sum of exponentials is as smooth as a function can be. An abrupt change, like iron's at 770 °C, can only appear in the limit $L \to \infty$. Unfortunately that is exactly where the sum is out of reach.
+
+### One dimension: the sum can be done {#sec-ising-ring}
+
+There is one case where the sum over $2^n$ configurations can be done by hand for every $n$, and it is instructive, because the trick is pure linear algebra. Put the $n$ spins on a ring instead of a grid, so that each spin has two neighbors.
+
+::: {#exr-ising-ring}
+## A ring of spins
+Let $\sigma_1, \ldots, \sigma_n$ be spins on a ring, with $\sigma_{n+1} = \sigma_1$, and energy $H(\sigma) = -\sum_{i=1}^n \sigma_i \sigma_{i+1}$. Write $\beta = 1/T$, and let $A$ be the $2 \times 2$ matrix with rows and columns indexed by $+1$ and $-1$ and entries $A(s, s') = e^{\beta s s'}$.
+
+a. Show that $Z = \sum_\sigma A(\sigma_1, \sigma_2)\,A(\sigma_2, \sigma_3) \cdots A(\sigma_n, \sigma_1) = \text{tr}(A^n)$.
+b. Find the eigenvalues of $A$ and write $Z$ in closed form. Check your formula against the sum over the eight configurations for $n = 3$.
+c. A similar computation shows that, for large $n$, two spins $k$ sites apart have $\mathbb{E}[\sigma_i \sigma_{i+k}] \approx t^k$ with $t = \tanh \beta$. Use this to show that the magnetization $M = \frac1n \sum_i \sigma_i$ has
+$$
+\text{Var}(M) \approx \frac{1}{n}\cdot\frac{1 + t}{1 - t} = \frac{e^{2/T}}{n}.
+$$
+d. What happens to $M$ as $n \to \infty$ at a fixed temperature? Is there a temperature $T > 0$ below which a long ring is magnetized?
+e. At $T = 0.5$, how many spins does the ring need before the standard deviation of $M$ falls below $0.1$?
+:::
+
+You should find
+$$
+Z = (2\cosh\beta)^n + (2\sinh\beta)^n,
+$$
+so a sum of $2^n$ terms has collapsed into the two eigenvalues of a $2 \times 2$ matrix. The matrix $A$ is called the *transfer matrix*. Part (c) is worth a second look. If the spins were independent we would have $\text{Var}(M) = 1/n$. They are not: neighbors tend to agree, and the correlation decays like $t^k$ with the distance $k$. The effect on the average is as if we had fewer spins.
+
+::: {.callout-important title="Correlated samples count for less"}
+An average of $n$ samples whose correlations decay like $t^k$ has the variance of an average of only $n\,(1 - t)/(1 + t)$ independent samples.
+:::
+
+On the ring this factor is $e^{-2/T}$, which is small at a low temperature but never zero. So $\text{Var}(M) \to 0$ as $n \to \infty$ at every temperature $T > 0$, and a long enough ring is never a magnet. At $T = 0.5$ it takes about $5{,}500$ spins to see this, since correlated blocks of some $e^{4} \approx 55$ spins behave like single coin flips.
+
+This computation is due to Ising [@ising1925], who concluded from it that the model has no magnetized phase in any dimension. He was wrong. Peierls showed that the two-dimensional model does stay magnetized at low temperatures [@peierls1936], and Kramers and Wannier found the temperature at which this stops [@kramers1941]. Then Onsager computed $Z$ for the infinite square lattice [@onsager1944], by diagonalizing a transfer matrix that carries a whole row of $L$ spins at a time and so has size $2^L \times 2^L$, and Yang derived the magnetization from it [@yang1952]. Their computations are far beyond what we can do here, so we state the result.
+
+::: {#thm-ising-onsager}
+## Onsager, Yang
+Let
+$$
+T_c = \frac{2}{\ln(1 + \sqrt 2)} \qquad\text{and}\qquad
+m(T) = \begin{cases} \left(1 - \sinh(2/T)^{-4}\right)^{1/8} & \text{if } T < T_c, \\ 0 & \text{if } T \ge T_c. \end{cases}
+$$
+For the Ising model on the $L \times L$ lattice at temperature $T$, we have $\mathbb{E}|M| \to m(T)$ as $L \to \infty$.
+:::
+
+The temperature $T_c$ is called the *critical temperature*, and the change at $T_c$ is called a *phase transition*.
+
+::: {#exr-ising-onsager}
+## Reading the formula
+Let $T_c = 2/\ln(1 + \sqrt 2)$ and $m(T) = \left(1 - \sinh(2/T)^{-4}\right)^{1/8}$ for $T < T_c$, as in @thm-ising-onsager.
+
+a. Show that $T_c$ is the solution of $\sinh(2/T) = 1$, and evaluate it to three decimal places.
+b. Evaluate $m(T)$ at $T = 1$, $2$ and $2.2$.
+c. For small $T$ we have $\sinh(2/T) \approx e^{2/T}/2$. Show that $m(T) \approx 1 - 2e^{-8/T}$. Can you interpret this using @exr-ising-limits (c)?
+d. How does $m(T)$ behave as $T$ increases to $T_c$? What is the slope of its graph there?
+:::
+
+You should find $T_c \approx 2.269$, and $m = 0.9993$, $0.911$ and $0.785$ at the three temperatures. At low temperatures the lattice is aligned except for isolated spins, each flipped with probability about $e^{-8/T}$, and each flipped spin lowers the magnetization by $2/n$. Near $T_c$ the magnetization falls to zero like $(T_c - T)^{1/8}$, with a vertical tangent. That is about as abrupt as a continuous function can be, and it is the model's version of iron at 770 °C.
+
+The theorem is a triumph, but notice how special it is: an infinite square lattice, with interactions between nearest neighbors only. Nobody has found a formula for the three-dimensional model. For a finite lattice, a different lattice, or a different energy, we need another way to compute averages, and we would like one that does not care about such details.
+
+
+## Sampling one spin at a time {#sec-ising-sampling}
+
+The Monte Carlo approach is to estimate $\mathbb{E}|M|$ by averaging $|M(\sigma)|$ over samples $\sigma$ from $\pi$. But how do we sample from $\pi$? We cannot list the $2^n$ configurations, and we cannot even evaluate the probability $\pi(\sigma)$ of a single one, because we do not know $Z$. What we can compute is the ratio of two probabilities, as we saw in @exr-ising-limits (c). Fortunately, the chains of the [Gibbs sampling](../gibbs-sampling/) and [Metropolis--Hastings](../metropolis-hastings/) chapters ask for nothing more.
+
+::: {.callout-important title="Only energy differences matter"}
+A chain that changes one spin at a time needs only the ratio $\pi(\sigma')/\pi(\sigma) = e^{-(H(\sigma') - H(\sigma))/T}$. The constant $Z$ cancels from it, and so does every bond that does not touch the spin.
+:::
+
+Let us start with Gibbs sampling, which replaces one coordinate at a time by a draw from its conditional distribution given all the others. Here the coordinates are the spins.
+
+::: {#exr-ising-conditional}
+## The conditional distribution of one spin
+Fix a site $x$ of the lattice, and let $S_x$ be the sum of the four spins next to it. Let $\pi$ be the Ising model at temperature $T$ (@def-ising-boltzmann), and write $\beta = 1/T$.
+
+a. Let $\sigma^{\uparrow}$ and $\sigma^{\downarrow}$ be two configurations that agree everywhere except at $x$, where they are $+1$ and $-1$. Compute $\pi(\sigma^\uparrow)/\pi(\sigma^\downarrow)$ in terms of $S_x$.
+b. Conclude that, given all the other spins,
+$$
+P(\sigma_x = +1 \mid \text{all the other spins}) = \frac{1}{1 + e^{-2\beta S_x}}.
+$$
+c. Tabulate this probability at $T = 2$ for the five possible values of $S_x$.
+d. What does the formula become as $T \to \infty$? As $T \to 0$?
+:::
+
+You should find that the conditional distribution of a spin depends only on its four neighbors, and only through their sum. At $T = 2$ a spin whose neighbors all point up is itself up with probability $0.982$, one with three neighbors up with probability $0.881$, and one whose neighbors are split evenly is a fair coin. So one step of the Gibbs sampler is very cheap: look at four neighbors, and toss a biased coin.
+
+::: {#def-ising-gibbs}
+## A Gibbs sweep
+Visit the $n$ sites in order. At each site $x$, set $\sigma_x = +1$ with probability $1/(1 + e^{-2 S_x/T})$ and $\sigma_x = -1$ otherwise, where $S_x$ is the sum of the four spins next to $x$ at that moment.
+:::
+
+The Metropolis algorithm instead proposes to flip a spin and then decides whether to accept the flip. The proposal is symmetric, so the flip is accepted with probability $\min\!\left(1, \pi(\sigma')/\pi(\sigma)\right)$, and by @exr-ising-energy (d) this ratio is $e^{-\Delta H/T}$ with $\Delta H = 2\,\sigma_x S_x$.
+
+::: {#def-ising-metropolis}
+## A Metropolis sweep
+Repeat $n$ times: choose a site $x$ uniformly at random, and flip $\sigma_x$ with probability $\min\!\left(1, e^{-\Delta H/T}\right)$, where $\Delta H = 2\,\sigma_x S_x$ and $S_x$ is the sum of the four spins next to $x$.
+:::
+
+Both sweeps touch about $n$ spins, and both keep $\pi$ stationary. How do they differ?
+
+::: {#exr-ising-metropolis}
+## Gibbs against Metropolis
+Both updates look at a site $x$ with spin $\sigma_x$, whose four neighbors sum to $S_x$. Let $\Delta H = 2\,\sigma_x S_x$ be the energy change if $\sigma_x$ is flipped, and $\beta = 1/T$.
+
+a. Show that the Gibbs update of @def-ising-gibbs changes $\sigma_x$ with probability $1/(1 + e^{\beta \Delta H})$.
+b. Show that the Metropolis update of @def-ising-metropolis flips $\sigma_x$ with a larger probability, whatever $\Delta H$ is. Show that the ratio of the two probabilities lies between $1$ and $2$. When is it $2$?
+c. Suppose we ran Metropolis visiting the sites in order, as the Gibbs sweep does. What would one sweep do to the lattice at $T = \infty$? Would the chain converge to $\pi$? What does a Gibbs sweep do at $T = \infty$?
+d. Why does choosing the sites at random repair the problem in (c)?
+:::
+
+You should find that Metropolis is always the more eager of the two to flip a spin, by a factor $1 + e^{-\beta|\Delta H|}$. A spin whose neighbors are split evenly is flipped by Metropolis every time, but only half the time by Gibbs. Part (c) shows that eagerness is not always a virtue. At $T = \infty$ every proposal is accepted, so a Metropolis sweep in a fixed order would flip every single spin, and send $M$ to $-M$. The uniform distribution is stationary for this chain, but the chain never forgets where it started. This is why @def-ising-metropolis visits the sites at random.
+
+The app below runs 300 sweeps on a $32 \times 32$ lattice. Up spins are <span class="vm-swatch vm-swatch-fn">colored</span> and down spins are blank. Slide *Sweeps k*, or press its play button, to watch the lattice evolve. The chart below the lattice follows the magnetization along the run.
+
+```{ojs}
+//| output: false
+isingL = 32
+isingSweeps = 300
+isingDefaultT = 2
+isingDefaultSeed = 1
+isingDefaultK = 20
+isingUpdateOptions = ["Gibbs", "Metropolis"]
+isingStartOptions = ["Random", "All up"]
+```
+
+<div class="vm-app" id="ising-app">
+
+<div class="ojs-panel ojs-row">
+
+```{ojs}
+viewof isingT = {
+  const initial = Math.min(4, Math.max(1, VM.ui.urlParam("ising_t", isingDefaultT)))
+  const slider = Inputs.range([1, 4], {step: 0.01, value: initial, label: "Temperature T"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+```{ojs}
+// The URL holds the update in lower case; an unknown value falls back.
+viewof isingUpdate = {
+  let initial = "Gibbs"
+  const param = String(VM.ui.urlParam("ising_update", "gibbs"))
+  for (const option of isingUpdateOptions) {
+    if (option.toLowerCase() === param) initial = option
+  }
+  return Inputs.select(isingUpdateOptions, {value: initial, label: "Update"})
+}
+```
+
+```{ojs}
+viewof isingStart = {
+  let initial = "Random"
+  if (String(VM.ui.urlParam("ising_start", "random")) === "up") initial = "All up"
+  return Inputs.select(isingStartOptions, {value: initial, label: "Start"})
+}
+```
+
+```{ojs}
+// Starts a fresh run. The first run (on page load) uses the seed in the URL,
+// so a shared link reproduces the same lattice.
+viewof isingRedraw = {
+  const button = Inputs.button("New run", {value: 0, reduce: v => v + 1})
+  button.classList.add("ojs-end")
+  return button
+}
+```
+
+</div>
+
+```{ojs}
+//| output: false
+isingSeed = {
+  if (isingRedraw === 0) return VM.ui.urlParam("ising_seed", isingDefaultSeed)
+  return Math.floor(Math.random() * 1e9)
 }
 ```
 
 ```{ojs}
 //| output: false
-// The final lattice, and its magnetization trace: the two halves of a run's figure.
-function isingLatticeFigure(plot, run) {
-  const hidden = {showticklabels: false, showgrid: false, zeroline: false, showline: false, ticks: ""}
-  return plot([isingHeatmap(run.lattice, {})], {
-    title: {text: `Ising model at T = ${run.T}`}, margin: {t: 40}, showlegend: false,
-    xaxis: {...hidden, constrain: "domain"}, yaxis: {...hidden, scaleanchor: "x", autorange: "reversed"}
-  })
+isingStartKey = {
+  if (isingStart === "All up") return "up"
+  return "random"
 }
-
-function isingTraceFigure(plot, run) {
-  const samples = []
-  for (let i = 0; i < run.magnetizations.length; i++) samples.push(i)
-  const mean = VM.distributions.sampleStats(run.magnetizations).mean
-  return plot([{x: samples, y: run.magnetizations, type: "scatter", mode: "lines", line: {color: chartColors.fn, width: 2}}], {
-    title: {text: `Magnetization, mean ${mean.toFixed(2)}`}, margin: {t: 40}, showlegend: false,
-    xaxis: {title: "Sample step"}, yaxis: {title: "Magnetization", range: [-1, 1]},
-    shapes: [{type: "line", xref: "paper", x0: 0, x1: 1, y0: 0, y1: 0, line: {color: chartColors.ink, width: 0.5, dash: "dash"}}]
-  })
-}
-
-isingGibbsRun = isingRun(isingGibbsSweep, 2.0, VM.sampling.seededRandom(7))
 ```
-
-::: {layout-ncol=2}
-
-```{ojs}
-isingLatticeFigure(isingGibbsLatticePlot, isingGibbsRun)
-```
-
-```{ojs}
-isingTraceFigure(isingGibbsTracePlot, isingGibbsRun)
-```
-
-:::
 
 ```{ojs}
 //| output: false
-isingMetropolisRun = isingRun(isingMetropolisSweep, 2.5, VM.sampling.seededRandom(8))
-```
-
-::: {layout-ncol=2}
-
-```{ojs}
-isingLatticeFigure(isingMetropolisLatticePlot, isingMetropolisRun)
+// The whole run, simulated once per setting; the sweeps slider only chooses
+// which of its 301 lattices to show.
+isingAppRun = isingRun({L: isingL, T: isingT, sweeps: isingSweeps, start: isingStartKey, update: isingUpdate.toLowerCase(),
+  rng: VM.sampling.seededRandom(isingSeed)})
 ```
 
 ```{ojs}
-isingTraceFigure(isingMetropolisTracePlot, isingMetropolisRun)
+//| output: false
+// Square: the lattice at equal scales.
+isingPlot = VM.plotting.persistentPlot({aspectRatio: 1})
+isingTracePlot = VM.plotting.persistentPlot({height: "200px"})
 ```
 
+<div class="ojs-chart-block">
+
+```{ojs}
+isingPlot([isingHeatmap(isingAppRun.lattices[isingK], isingL)], isingLatticeLayout(isingL))
+```
+
+<div class="ojs-chart-controls">
+
+```{ojs}
+viewof isingK = {
+  const initial = Math.min(isingSweeps, Math.max(0, Math.round(VM.ui.urlParam("ising_k", isingDefaultK))))
+  const slider = Inputs.range([0, isingSweeps], {step: 1, value: initial, label: "Sweeps k"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+</div>
+
+```{ojs}
+{
+  const format = value => {
+    if (value === null) return "—"
+    return value.toFixed(4)
+  }
+  return VM.ui.statRow([
+    {label: "Magnetization M", value: format(isingAppRun.magnetizations[isingK]), title: "of the lattice shown, after k sweeps"},
+    {label: "Mean of M", value: format(isingAppRun.meanM[isingK]), title: "the average of M over sweeps 1 to k"},
+    {label: "Mean of |M|", value: format(isingAppRun.meanAbsM[isingK]), title: "the average of |M| over sweeps 1 to k"},
+    {label: "Energy per spin", value: format(isingAppRun.energies[isingK]), title: "H / n of the lattice shown"}
+  ])
+}
+```
+
+</div>
+
+<div class="ojs-chart-block">
+
+```{ojs}
+{
+  const sweeps = []
+  for (let k = 0; k <= isingSweeps; k++) sweeps.push(k)
+  return isingTracePlot([
+    {x: sweeps, y: isingAppRun.magnetizations, type: "scatter", mode: "lines", hoverinfo: "skip",
+      line: {color: chartColors.fn, width: 1.5}},
+    {x: [isingK], y: [isingAppRun.magnetizations[isingK]], type: "scatter", mode: "markers", hoverinfo: "skip",
+      marker: {color: chartColors.alt, size: 9}}
+  ], {
+    xaxis: {title: "sweeps k", range: [0, isingSweeps], fixedrange: true, zeroline: false},
+    yaxis: {title: "M", range: [-1.05, 1.05], fixedrange: true},
+    margin: {t: 10}, showlegend: false, hovermode: false, dragmode: false, uirevision: "static", autosize: true
+  }, isingStaticConfig)
+}
+```
+
+</div>
+
+</div>
+
+```{ojs}
+//| output: false
+isingUrlSync = VM.ui.syncUrlParams({
+  ising_t: [isingT, isingDefaultT],
+  ising_update: [isingUpdate.toLowerCase(), "gibbs"],
+  ising_start: [isingStartKey, "random"],
+  ising_seed: [isingSeed, isingDefaultSeed],
+  ising_k: [isingK, isingDefaultK]
+})
+```
+
+::: {#exr-ising-watch}
+## Watching the lattice
+a. Set *Start* to *All up* and $T = 1$ in [the app](#ising-app), and slide *Sweeps k* to 300. Use @exr-ising-onsager (c) to predict the readout *Mean of M*. On average, how many of the 1024 spins point down at any one time?
+b. Set *Start* to *Random* and $T = 1$, and play *Sweeps k* from 0. Describe what you see. Click *New run* a few times: does every run reach $|M| \approx 1$ within 300 sweeps?
+c. Set *Start* to *Random* and $T = 4$. Is *Mean of |M|* at $k = 300$ larger or smaller than the $0.025$ of a lattice of coin flips (@exr-ising-hot)? Why?
+d. Set *Start* to *All up* and $T = 2.27$, and play *Sweeps k*. How does the lattice differ from the ones in (a) and (c)?
 :::
 
-## Final Remarks
+You should find a mean of about $0.9993$ in (a), with a third of a spin pointing down on average: at $T = 1$ the lattice is perfectly aligned most of the time. From a random start, patches of up and down spins form within a few sweeps and then compete, the larger ones slowly swallowing the smaller. This takes a while, and in about a third of the runs a stripe of the losing side is still there after 300 sweeps. At $T = 4$ the lattice looks like noise, but $|M|$ is about twice as large as for coin flips, because neighboring spins still tend to agree, and correlated samples count for less. Near $T_c \approx 2.27$ the lattice is neither ordered nor noise: it has patches of every size, and its magnetization wanders.
 
-Not all graphs show a phase transition. The Ising model in 1D has no phase transition at any temperature. It was conjectured that the Ising model in 2D has no phase transition either, but this was proven wrong when an analytical solution was found by Lars Onsager in 1944. The Ising model in 3D also has a phase transition, but the critical temperature is not known exactly. Most critical temperatures are only known for limiting cases when the size of the lattice goes to infinity. For finite cases, Monte Carlo simulations are the only way to estimate the critical temperature.
+### Stuck on one side {#sec-ising-stuck}
+
+Set *Start* to *All up* and $T = 1.5$ in [the app](#ising-app). Both *Mean of M* and *Mean of |M|* settle near $0.985$, and the magnetization barely moves along the run. But in @exr-ising-distribution (d) we showed that $\mathbb{E}[M] = 0$ at every temperature! Who is right?
+
+::: {#exr-ising-stuck}
+## Crossing over
+Take the $L \times L$ lattice with $L$ even at temperature $T$. Let $\sigma^+$ be the configuration with every spin up, and let $\sigma^{s}$ be the *stripe*: the left $L/2$ columns up and the right $L/2$ columns down.
+
+a. How many bonds of $\sigma^s$ join two different spins? Compute $H(\sigma^s) - H(\sigma^+)$.
+b. Compute $\pi(\sigma^s)/\pi(\sigma^+)$, and evaluate it at $T = 1.5$ for $L = 4$ and for $L = 32$.
+c. A chain that flips one spin at a time cannot get from $M \approx 1$ to $M \approx -1$ without passing through $M = 0$, and it can be shown that no configuration with $M = 0$ has a lower energy than the stripe. What does (b) say about how often the chain crosses? How does this change with $L$?
+d. Is the app's *Mean of M* at $T = 1.5$ a good estimate of $\mathbb{E}[M]$? Is its *Mean of |M|* a good estimate of $\mathbb{E}|M|$?
+:::
+
+You should find that the stripe has $2L$ broken bonds, so it is less likely than the aligned configuration by a factor $e^{-4L/T}$. At $T = 1.5$ this is $2 \times 10^{-5}$ on the $4 \times 4$ lattice, and $10^{-37}$ on the $32 \times 32$ lattice. The distribution of $M$ has two peaks, as in @fig-ising-distribution, separated by a valley this deep, and our chain will not cross it in the lifetime of the universe. So the chain is right about what it sees, and wrong about $\mathbb{E}[M]$: it reports $0.985$, with tiny fluctuations and a flat trace, for a quantity that is exactly zero. No diagnostic computed from the run could tell us this, because the run never visits the other peak.
+
+The estimate of $\mathbb{E}|M|$ is another matter. The two peaks are mirror images of each other, and $|M|$ cannot tell them apart, so a chain that explores one of them thoroughly is all we need. In other words, we have chosen a quantity for which being stuck does no harm. We should not expect to be this lucky in general.
+
+::: {#rem-ising-symmetry .remark}
+## A real magnet is stuck too
+The model has no preference between up and down, yet at a low temperature every sample we will ever draw points one way. Physicists call this *spontaneous symmetry breaking*. A real magnet is stuck in exactly the same way, and this is why it is a magnet at all: if it visited both peaks, its field would average to zero.
+:::
+
+
+## The phase transition {#sec-ising-transition}
+
+We can now answer the question we started with. Here is the estimator, with the two practical choices that @exr-ising-watch suggests: we start from the aligned configuration, so that no stripe can form, and we throw away the first sweeps, during which the chain forgets its start.
+
+::: {#def-ising-estimator}
+## The estimate of $\mathbb{E}|M|$
+Start from the configuration with every spin up and run $B + N$ sweeps at temperature $T$. Let $\sigma^{(k)}$ be the configuration after the $k$-th sweep that follows the first $B$, and estimate $\mathbb{E}|M|$ by
+$$
+\hat m_N = \frac{1}{N}\sum_{k=1}^{N} \left|M(\sigma^{(k)})\right|.
+$$
+:::
+
+@fig-ising-transition shows $\hat m_N$ against the temperature for three lattice sizes, with $B = 200$ and $N = 1{,}200$ Gibbs sweeps at each point. It also shows the exact curve of the $4 \times 4$ lattice from @fig-ising-distribution, and the curve $m(T)$ of the infinite lattice from @thm-ising-onsager. The bars show two standard errors on either side of each estimate. We will see how to compute them in the next section.
+
+```{ojs}
+//| output: false
+// Denser near the critical temperature, where the curves bend.
+isingTemperatures = [1.0, 1.5, 1.8, 2.0, 2.1, 2.2, isingTc, 2.35, 2.5, 2.75, 3.0, 3.5, 4.0]
+// Fixed seed, so the page always draws the same picture.
+isingTransition = isingTransitionStudy({sizes: [8, 16, 32], temperatures: isingTemperatures, burn: 200, sweeps: 1200,
+  rng: VM.sampling.seededRandom(11)})
+isingTransitionTokens = ["warn", "ok", "fn"]
+```
+
+:::: {#fig-ising-transition}
+
+<div class="ojs-chart-block ojs-svg-block">
+
+```{ojs}
+{
+  const marks = []
+  const key = []
+  marks.push(Plot.ruleX([isingTc], {stroke: chartColors.muted, strokeWidth: 1, strokeDasharray: "2,3"}))
+  marks.push(Plot.text([{T: isingTc, m: 1.04}], {x: "T", y: "m", text: () => "T = 2.269", textAnchor: "start", dx: 4, fill: chartColors.muted}))
+
+  // The 4 x 4 lattice, summed exactly.
+  const exact = []
+  for (let i = 0; i <= 60; i++) {
+    const T = 1 + 3 * i / 60
+    exact.push({T, m: isingExactAverages(isingExact4, T).absM})
+  }
+  marks.push(Plot.line(exact, {x: "T", y: "m", stroke: chartColors.muted, strokeWidth: 1.5}))
+  key.push({label: "L = 4 (exact)", stroke: chartColors.muted, strokeWidth: 1.5})
+
+  for (let s = 0; s < isingTransition.length; s++) {
+    const color = chartColors[isingTransitionTokens[s]]
+    const rows = []
+    for (const p of isingTransition[s].points) {
+      rows.push({T: p.T, m: p.mean, lo: Math.max(0, p.mean - 2 * p.se), hi: Math.min(1.08, p.mean + 2 * p.se)})
+    }
+    marks.push(Plot.line(rows, {x: "T", y: "m", stroke: VM.plotting.alpha(color, 0.5), strokeWidth: 1}))
+    marks.push(Plot.ruleX(rows, {x: "T", y1: "lo", y2: "hi", stroke: color, strokeWidth: 1.5}))
+    marks.push(Plot.dot(rows, {x: "T", y: "m", fill: color, r: 2.5}))
+    key.push({label: `L = ${isingTransition[s].L}`, marks: [{mark: "line", stroke: color, strokeWidth: 1.5}, {mark: "dot", fill: color, r: 2.5}]})
+  }
+
+  // The infinite lattice: Yang's curve, sampled densely where it turns
+  // vertical at the critical temperature, then zero.
+  const yang = []
+  for (let i = 0; i <= 80; i++) {
+    const T = isingTc - (isingTc - 1) * (1 - i / 80) ** 4
+    yang.push({T, m: isingSpontaneous(T)})
+  }
+  yang.push({T: 4, m: 0})
+  marks.push(Plot.line(yang, {x: "T", y: "m", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4"}))
+  key.push({label: "L = ∞", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4"})
+
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: 340, marginLeft: 46, marginBottom: 40,
+    x: {domain: [0.9, 4.1], label: "Temperature T", labelAnchor: "center"},
+    y: {domain: [0, 1.08], label: "E|M|"},
+    marks
+  }))
+  return isingFigure(chart, key)
+}
+```
+
+</div>
+
+Estimates of $\mathbb{E}|M|$ from 1,200 Gibbs sweeps, with bars of two standard errors.
+
+::::
+
+::: {#exr-ising-transition}
+## Reading the transition
+In @fig-ising-transition, each dot is the estimate $\hat m_N$ of $\mathbb{E}|M|$ (@def-ising-estimator) on an $L \times L$ lattice.
+
+a. Compare the estimate for $L = 32$ at $T = 2$ with the value of $m(2)$ you computed in @exr-ising-onsager (b).
+b. Above $T_c$ the curve of the infinite lattice is zero, but the estimates are not. Read off the three estimates at $T = 4$ and compare them with the three numbers of @exr-ising-hot (c). How do they change when $L$ doubles? Are they consistent with @thm-ising-onsager?
+c. At which temperatures do the three lattices disagree most? Where are the bars longest?
+:::
+
+You should find that below $T_c$ the lattices agree with one another and with Yang's formula to two decimal places: the $32 \times 32$ lattice gives $0.91$ at $T = 2$. Well above $T_c$ the estimates are about twice the coin-flip values of @exr-ising-hot and, like them, they halve each time $L$ doubles, so they are on their way to zero. Between these two regimes, near $T_c$, the curves fan out. A small lattice turns the vertical drop into a gentle slope, as @exr-ising-smooth said it must, and the drop sharpens as $L$ grows.
+
+How fast does it sharpen? Exactly at the critical temperature, the answer is surprisingly slowly.
+
+::: {#exr-ising-critical}
+## At the critical temperature
+The theory of finite-size scaling predicts that at $T = T_c$ the magnetization of the $L \times L$ lattice decays like $\mathbb{E}|M| \approx c\,L^{-1/8}$ for some constant $c$ [@newman1999]. Long simulations at $T_c$ give the following values.
+
+| $L$ | 8 | 16 | 32 | 64 |
+|---|---|---|---|---|
+| $\mathbb{E}\lvert M\rvert$ | 0.778 | 0.714 | 0.655 | 0.601 |
+
+a. By what factor should $\mathbb{E}|M|$ fall each time $L$ doubles? Does the table agree?
+b. How many times larger must $L$ be to halve $\mathbb{E}|M|$?
+c. Estimate the $L$ for which $\mathbb{E}|M|$ at $T_c$ falls below $0.1$. How many spins does that lattice have?
+:::
+
+You should find that each doubling of $L$ lowers the magnetization at $T_c$ by only 8%, so halving it takes a lattice 256 times larger in each direction. A lattice with $\mathbb{E}|M| < 0.1$ at $T_c$ would need a side of about $10^8$, or $10^{16}$ spins! At the critical temperature, no lattice that we can simulate looks like the infinite one.
+
+There is a second thing to notice in @fig-ising-transition. Every point used the same number of sweeps, but the bars are not all the same length. They are invisible at low and high temperatures and long near $T_c$, and they get longer as $L$ grows. Why should the same number of samples be worth so much less there?
+
+
+## Correlated samples {#sec-ising-correlated}
+
+The estimate $\hat m_N$ is an average of $N$ values of $|M|$, but these values are not independent: a sweep changes the lattice only a little, so the magnetization after one sweep is close to the magnetization before it. We have met this situation already, on the [ring](#sec-ising-ring), where it was the spins along the ring that were correlated. Here it is the samples along the run.
+
+::: {#exr-ising-tau}
+## The price of correlation
+Let $X_1, X_2, \ldots, X_N$ be random variables with the same mean and the same variance $\sigma^2$, and suppose that the correlation between $X_i$ and $X_{i+k}$ is $\rho^k$ for some $0 \le \rho < 1$. Let $\bar X_N$ be their average.
+
+a. Show that, for large $N$,
+$$
+\text{Var}(\bar X_N) \approx \frac{\sigma^2}{N}\cdot\frac{1 + \rho}{1 - \rho}.
+$$
+Where have you done this computation before?
+b. Take $\rho = 0.99$. How many independent samples are $N = 10{,}000$ correlated ones worth?
+c. If we ignore the correlation and report the standard error $\sigma/\sqrt N$, by what factor is it too small in (b)?
+:::
+
+You should find that $10{,}000$ samples with $\rho = 0.99$ are worth only $50$ independent ones, and that the naive standard error is too small by a factor of $14$. In general the correlations need not be powers of one number. Write $\rho_k$ for the correlation between the values of $|M|$ at two sweeps $k$ apart, once the chain has reached its stationary distribution. The same computation gives, for large $N$,
+$$
+\text{Var}(\hat m_N) \approx \frac{\sigma^2\,\tau}{N}, \qquad \tau = 1 + 2\sum_{k=1}^{\infty} \rho_k,
+$$
+where $\sigma^2$ is the variance of $|M|$ under $\pi$. The number $\tau$ is called the *integrated autocorrelation time*, and $N/\tau$ is the *effective sample size*: it takes $\tau$ sweeps to produce one sample's worth of information. The [Markov chains](../markov-chains/) appendix derives this formula, along with the central limit theorem that goes with it. So the standard error of our estimate is
+$$
+\text{SE}(\hat m_N) \approx \sigma\,\sqrt{\frac{\tau}{N}},
+$$
+and this is what the bars in @fig-ising-transition show, with $\sigma$ and the $\rho_k$ estimated from the run itself.
+
+@fig-ising-acf shows the autocorrelations $\rho_k$ of $|M|$ on the $16 \times 16$ lattice at three temperatures, with the values of $\tau$ under the chart.
+
+```{ojs}
+//| output: false
+isingAcf = isingAutocorrelationStudy({L: 16, temperatures: [2, isingTc, 3], burn: 500, sweeps: 8000, update: "gibbs", maxLag: 100,
+  rng: VM.sampling.seededRandom(21)})
+isingAcfMetropolis = isingAutocorrelationStudy({L: 16, temperatures: [isingTc], burn: 500, sweeps: 8000, update: "metropolis", maxLag: 1,
+  rng: VM.sampling.seededRandom(22)})[0]
+isingAcfTokens = ["ok", "alt", "fn"]
+isingAcfLabels = ["T = 2", "T = 2.27", "T = 3"]
+```
+
+:::: {#fig-ising-acf}
+
+<div class="ojs-chart-block ojs-svg-block">
+
+```{ojs}
+{
+  const marks = [Plot.ruleY([0], {stroke: chartColors.muted})]
+  const key = []
+  for (let s = 0; s < isingAcf.length; s++) {
+    const color = chartColors[isingAcfTokens[s]]
+    const rows = []
+    for (let k = 0; k < isingAcf[s].rho.length; k++) rows.push({k, rho: isingAcf[s].rho[k]})
+    marks.push(Plot.line(rows, {x: "k", y: "rho", stroke: color, strokeWidth: 2}))
+    key.push({label: isingAcfLabels[s], stroke: color, strokeWidth: 2})
+  }
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: 260, marginLeft: 46, marginBottom: 40,
+    x: {domain: [0, 100], label: "lag k (sweeps)", labelAnchor: "center"},
+    y: {domain: [-0.2, 1], label: "autocorrelation"},
+    marks
+  }))
+  return isingFigure(chart, key)
+}
+```
+
+```{ojs}
+{
+  const stats = []
+  for (let s = 0; s < isingAcf.length; s++) {
+    stats.push({label: `τ at ${isingAcfLabels[s]}`, value: isingAcf[s].tau.toFixed(1),
+      title: "1 + 2 (ρ₁ + ρ₂ + …), summed up to the first autocorrelation that is not positive, for Gibbs sweeps"})
+  }
+  stats.push({label: "Metropolis, T = 2.27", value: isingAcfMetropolis.tau.toFixed(1), title: "τ for Metropolis sweeps at the critical temperature"})
+  return VM.ui.statRow(stats)
+}
+```
+
+</div>
+
+Autocorrelation of $|M|$ along 8,000 Gibbs sweeps of the $16 \times 16$ lattice.
+
+::::
+
+::: {#exr-ising-se}
+## An honest standard error
+On the $16 \times 16$ lattice at $T = 2.27$, the values of $|M|$ along a run have a standard deviation of about $0.18$.
+
+a. Use the value of $\tau$ under @fig-ising-acf to compute the standard error of the average of $|M|$ over $N = 8{,}000$ Gibbs sweeps. What would you report if you ignored the correlation?
+b. How many sweeps at $T = 2.27$ give the standard error that $8{,}000$ sweeps give at $T = 2$, where the standard deviation of $|M|$ is about $0.05$?
+c. Compare the two values of $\tau$ at $T = 2.27$, for Gibbs and for Metropolis sweeps. Which sweep decorrelates the lattice faster? Is this what @exr-ising-metropolis (b) led you to expect?
+:::
+
+You should find a standard error of about $0.014$, seven times the naive $0.002$, and that matching the precision at $T = 2$ takes about ninety times as many sweeps at $T_c$: the samples there are both more spread out and more correlated. Part (c) may come as a surprise. Metropolis flips a spin more readily than Gibbs each time it looks at one, and yet our Gibbs sweep has the smaller $\tau$. The two sweeps differ in more than their flipping rule, though. The Gibbs sweep visits every site once, while $n$ random choices miss each site with probability $(1 - 1/n)^n \approx e^{-1}$, so a Metropolis sweep leaves more than a third of the lattice untouched. The lesson is that a comparison of one step says little about a comparison of whole chains. We have to measure.
+
+So the autocorrelation time peaks at the critical temperature. Does the peak depend on the size of the lattice? @fig-ising-slowing measures $\tau$ at $T_c$ for Gibbs sweeps on lattices from $4 \times 4$ to $24 \times 24$.
+
+```{ojs}
+//| output: false
+// Runs of 40 L² sweeps, about a hundred autocorrelation times at every size.
+isingSlowGibbs = isingSlowingStudy({sizes: [4, 6, 8, 12, 16, 24], update: "gibbs", sweepsFor: L => 40 * L * L,
+  rng: VM.sampling.seededRandom(31)})
+isingSlowWolff = isingWolffSlowingStudy({sizes: [4, 8, 16, 32], stepsFor: L => 4000, rng: VM.sampling.seededRandom(41)})
+```
+
+:::: {#fig-ising-slowing}
+
+<div class="ojs-chart-block ojs-svg-block">
+
+```{ojs}
+isingSlowingFigure([{label: "Gibbs sweeps", token: "fn", points: isingSlowGibbs, fit: true}])
+```
+
+```{ojs}
+VM.ui.statRow([
+  {label: "Fitted exponent", value: isingPowerFit(isingSlowGibbs).exponent.toFixed(2),
+    title: "the slope of the least-squares line through the log-log points"},
+  {label: "τ at L = 24", value: isingSlowGibbs[isingSlowGibbs.length - 1].tau.toFixed(0), title: "in sweeps"}
+])
+```
+
+</div>
+
+The autocorrelation time of $|M|$ at $T_c$.
+
+::::
+
+The points fall along a line of slope about $2$ on the log-log plot: each time the side of the lattice doubles, the chain needs about four times as many sweeps to forget where it was. This is called *critical slowing down*.
+
+::: {.callout-important title="Critical slowing down"}
+At the critical temperature, the autocorrelation time of a chain that changes one spin at a time grows like $L^z$, where $L$ is the side of the lattice. For the two-dimensional Ising model $z \approx 2.17$ [@newman1999].
+:::
+
+Here is a rough way to see where the exponent comes from. At $T_c$ the lattice has patches of aligned spins of every size up to $L$, as you saw in @exr-ising-watch (d). A single-spin update can change a patch only at its boundary, one spin at a time, and since each change is as likely to grow the patch as to shrink it, the boundary wanders like a random walk. A random walk needs about $L^2$ steps to cover a distance $L$.
+
+::: {#exr-ising-cost}
+## The cost of a bigger lattice
+One sweep of the $L \times L$ lattice updates $L^2$ spins, and at $T_c$ it takes $\tau \approx c\,L^z$ sweeps to produce one independent sample, with $z = 2.17$.
+
+a. How does the number of spin updates per independent sample grow with $L$?
+b. By what factor does it grow when $L$ doubles?
+c. By what factor does it grow from $L = 32$ to $L = 1024$?
+:::
+
+You should find that the work per independent sample grows like $L^{2+z} = L^{4.17}$, so doubling the lattice costs $18$ times as much, and going from $L = 32$ to $L = 1024$ costs about two million times as much. The first factor $L^2$ is unavoidable, since a bigger lattice has more spins. The second factor $L^z$ is the fault of our algorithm, and we met the reason in @exr-ising-critical: it is precisely near $T_c$ that we need large lattices.
+
+
+## Flipping clusters {#sec-ising-wolff}
+
+If the trouble is that patches of aligned spins change only at their boundaries, why not flip a whole patch at once? The difficulty is to do so without spoiling the stationary distribution. Flipping a patch changes the energy along its entire boundary, and a Metropolis test would almost always reject the move. Wolff found a way of choosing the patch at random such that the move never needs to be rejected [@wolff1989].
+
+::: {#def-ising-wolff}
+## A Wolff step
+Fix a probability $p$. Choose a site uniformly at random; it is the first member of the cluster $C$. Whenever a site $x$ joins $C$, look at each neighbor $y$ of $x$ that is not in $C$ and has the same spin as $x$, and add $y$ to $C$ with probability $p$. When no more sites can join, flip every spin of $C$.
+:::
+
+So the cluster is a connected set of equal spins, grown outwards from a random seed, and each bond between a member and an agreeing neighbor gets one chance to pull the neighbor in. What should $p$ be?
+
+::: {#exr-ising-wolff}
+## The right probability
+Let $\sigma$ be a configuration, $C$ a connected set of sites whose spins are equal in $\sigma$, and $\sigma'$ the configuration $\sigma$ with every spin of $C$ flipped. Among the bonds that join a site of $C$ to a site outside $C$, let $a$ be the number whose two spins agree in $\sigma$, and $b$ the number whose two spins disagree. Write $q(\sigma \to \sigma')$ for the probability that a Wolff step (@def-ising-wolff) started at $\sigma$ grows exactly the cluster $C$.
+
+a. Show that $H(\sigma') - H(\sigma) = 2(a - b)$.
+b. For the step to stop at $C$, each of the $a$ agreeing bonds must have been tried and refused, which contributes a factor $(1 - p)^a$ to $q(\sigma \to \sigma')$. Every other factor comes from the choice of the seed and from the bonds inside $C$. Explain why
+$$
+\frac{q(\sigma \to \sigma')}{q(\sigma' \to \sigma)} = (1 - p)^{a - b}.
+$$
+c. Treat the Wolff step as the proposal of a Metropolis--Hastings chain. Its acceptance probability is $\min\!\left(1, \dfrac{\pi(\sigma')\,q(\sigma' \to \sigma)}{\pi(\sigma)\,q(\sigma \to \sigma')}\right)$. Simplify it.
+d. Which $p$ makes the acceptance probability equal to $1$ for every cluster?
+e. What is this $p$ as $T \to 0$ and as $T \to \infty$? Show that at $T = T_c$ it is $2 - \sqrt 2$.
+:::
+
+You should find
+$$
+p = 1 - e^{-2/T}.
+$$
+With this choice the energy cost of the cluster's boundary is cancelled exactly by the probability of proposing it, whatever the cluster, and the flip is always accepted. This is the governing principle of the chapter once more: only the ratio matters, and here even the ratio has been arranged to be $1$.
+
+The app below runs Wolff steps on a $32 \times 32$ lattice, with this $p$. Up spins are <span class="vm-swatch vm-swatch-fn">colored</span>, down spins are blank, and the cluster about to be flipped is shown in <span class="vm-swatch vm-swatch-alt">red</span>. Slide *Step k* to flip it and grow the next one.
+
+```{ojs}
+//| output: false
+wolffL = 32
+wolffSteps = 100
+wolffBurn = 50
+wolffDefaultT = 2.27
+wolffDefaultSeed = 1
+wolffDefaultK = 1
+```
+
+<div class="vm-app" id="wolff-app">
+
+<div class="ojs-panel ojs-row">
+
+```{ojs}
+viewof wolffT = {
+  const initial = Math.min(4, Math.max(1, VM.ui.urlParam("wolff_t", wolffDefaultT)))
+  const slider = Inputs.range([1, 4], {step: 0.01, value: initial, label: "Temperature T"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+```{ojs}
+viewof wolffRedraw = {
+  const button = Inputs.button("New run", {value: 0, reduce: v => v + 1})
+  button.classList.add("ojs-end")
+  return button
+}
+```
+
+</div>
+
+```{ojs}
+//| output: false
+wolffSeed = {
+  if (wolffRedraw === 0) return VM.ui.urlParam("wolff_seed", wolffDefaultSeed)
+  return Math.floor(Math.random() * 1e9)
+}
+```
+
+```{ojs}
+//| output: false
+// 100 steps after 50 unrecorded ones from the aligned lattice; step k is
+// entry k - 1 of the run.
+wolffRun = isingWolffRun({L: wolffL, T: wolffT, burn: wolffBurn, steps: wolffSteps, rng: VM.sampling.seededRandom(wolffSeed)})
+```
+
+```{ojs}
+//| output: false
+wolffPlot = VM.plotting.persistentPlot({aspectRatio: 1})
+```
+
+<div class="ojs-chart-block">
+
+```{ojs}
+wolffPlot([isingHeatmap(wolffRun.lattices[wolffK - 1], wolffL, wolffRun.clusters[wolffK - 1])], isingLatticeLayout(wolffL))
+```
+
+<div class="ojs-chart-controls">
+
+```{ojs}
+viewof wolffK = {
+  const initial = Math.min(wolffSteps, Math.max(1, Math.round(VM.ui.urlParam("wolff_k", wolffDefaultK))))
+  const slider = Inputs.range([1, wolffSteps], {step: 1, value: initial, label: "Step k"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+</div>
+
+```{ojs}
+VM.ui.statRow([
+  {label: "Cluster size", value: wolffRun.sizes[wolffK - 1].toLocaleString(), title: "the number of spins in the cluster shown"},
+  {label: "Magnetization M", value: wolffRun.magnetizations[wolffK - 1].toFixed(4), title: "of the lattice shown, before the cluster is flipped"},
+  {label: "Mean cluster / n", value: wolffRun.meanSize[wolffK - 1].toFixed(4), title: "the average over steps 1 to k of the cluster size divided by n = 1024"},
+  {label: "Mean of M²", value: wolffRun.meanM2[wolffK - 1].toFixed(4), title: "the average of M² over steps 1 to k"}
+])
+```
+
+</div>
+
+</div>
+
+```{ojs}
+//| output: false
+wolffUrlSync = VM.ui.syncUrlParams({
+  wolff_t: [wolffT, wolffDefaultT],
+  wolff_seed: [wolffSeed, wolffDefaultSeed],
+  wolff_k: [wolffK, wolffDefaultK]
+})
+```
+
+::: {#exr-ising-clusters}
+## Watching the clusters
+a. Set $T = 1.5$ in [the app](#wolff-app) and step through a few clusters. How large are they? What happens to *Magnetization M* from one step to the next? Compare with the chain of @exr-ising-stuck.
+b. Set $T = 4$. How large are the clusters now? Is a Wolff step more or less work than a Gibbs sweep?
+c. Set $T = 2.27$ and play *Step k*. What sizes do you see?
+d. Slide *Step k* to 100 and compare *Mean cluster / n* with *Mean of M²*, at $T = 2$, $2.27$ and $3$. What do you notice?
+:::
+
+You should find that at $T = 1.5$ the cluster is almost the whole lattice, so each step sends $M$ to nearly $-M$. The valley of @exr-ising-stuck, which a single-spin chain would not cross in the lifetime of the universe, is crossed at every step! At $T = 4$ the clusters have a handful of spins, and a step is much less work than a sweep, but it also changes much less. At the critical temperature the clusters come in every size, from one spin to most of the lattice. The algorithm finds the patches for us, whatever their size happens to be.
+
+::: {#rem-ising-improved .remark}
+## The cluster size measures $M^2$
+Part (d) is no coincidence: the expected size of a Wolff cluster, divided by $n$, is exactly $\mathbb{E}[M^2]$ [@wolff1989; @newman1999]. So the cluster sizes themselves estimate $\mathbb{E}[M^2]$, without our ever adding up the spins. The reason is that, given how the lattice splits into clusters, the average of $M^2$ over the possible signs of the clusters can be computed exactly, and the mean cluster size is that average. Replacing a random quantity by a conditional expectation is an idea we have met before: [conditioning reduces variance](../estimating-integrals/#sec-int-compare).
+:::
+
+How much have we gained at the critical temperature? To compare fairly we must count work in the same units. A Wolff step flips one cluster, so we count its work as the size of the cluster, and we measure the autocorrelation time in units of $n$ spin flips, the work of one sweep. @fig-ising-wolff adds Wolff's autocorrelation times to those of @fig-ising-slowing.
+
+:::: {#fig-ising-wolff}
+
+<div class="ojs-chart-block ojs-svg-block">
+
+```{ojs}
+isingSlowingFigure([
+  {label: "Gibbs sweeps", token: "fn", points: isingSlowGibbs, fit: true},
+  {label: "Wolff steps", token: "alt", points: isingSlowWolff, fit: false}
+])
+```
+
+```{ojs}
+VM.ui.statRow([
+  {label: "Gibbs, L = 24", value: isingSlowGibbs[isingSlowGibbs.length - 1].tau.toFixed(0), title: "τ in sweeps"},
+  {label: "Wolff, L = 32", value: isingSlowWolff[isingSlowWolff.length - 1].tau.toFixed(1),
+    title: "τ in units of n spin flips: τ in steps times the mean cluster size over n"}
+])
+```
+
+</div>
+
+The autocorrelation time of $|M|$ at $T_c$, in units of $n$ spin flips.
+
+::::
+
+While the Gibbs sampler's autocorrelation time climbs past a hundred sweeps, Wolff's stays at a few. Our runs are too short to measure how fast it grows, and the points scatter, but careful measurements give $\tau \propto L^{z}$ with $z \approx 0.25$ in place of $2.17$ [@wolff1989; @newman1999].
+
+::: {#exr-ising-wolff-cost}
+## The cost of a bigger lattice, again
+Repeat @exr-ising-cost (b) and (c) with Wolff's exponent $z = 0.25$ in place of $2.17$. At $L = 1024$, how many times cheaper is an independent sample from Wolff steps than from single-spin sweeps, if the two cost the same at $L = 32$?
+:::
+
+You should find that doubling the lattice now costs about $4.8$ times as much instead of $18$, barely more than the factor $4$ we pay for having four times as many spins. Between $L = 32$ and $L = 1024$ this adds up to a saving of a factor of about $800$.
+
+Wolff's algorithm is a reminder that the choice of the chain matters as much as the number of samples. It is also special to models like this one: its proof leans on the symmetry between up and down, and there is no general recipe for turning a slow single-site chain into a fast one that moves many coordinates together.
+
+
+## Summary
+
+- In [The model](#sec-ising-model) we met the Boltzmann distribution on the $2^n$ configurations of a lattice of spins, which interpolates between fair coin flips at a high temperature and two frozen configurations at a low one.
+- In [Why not add it all up?](#sec-ising-sum) we saw that the sum over configurations is hopeless beyond a few dozen spins, that $\mathbb{E}[M] = 0$ by symmetry so that order has to be measured by $\mathbb{E}|M|$, and that a finite lattice has no abrupt transition. On a [ring](#sec-ising-ring) a $2 \times 2$ matrix does the sum, and there correlated spins count for less; on the infinite square lattice Onsager and Yang give the magnetization and the critical temperature $T_c \approx 2.269$.
+- In [Sampling one spin at a time](#sec-ising-sampling) we saw that Gibbs and Metropolis updates need only the energy change of one flip, which involves four neighbors and never $Z$. We also saw a chain get [stuck on one side](#sec-ising-stuck) of a symmetric distribution and report a confident, wrong $\mathbb{E}[M]$.
+- In [The phase transition](#sec-ising-transition) we estimated $\mathbb{E}|M|$ across temperatures and lattice sizes, and saw the estimates approach Yang's curve away from $T_c$ and converge very slowly, like $L^{-1/8}$, at $T_c$.
+- In [Correlated samples](#sec-ising-correlated) we saw that $N$ sweeps are worth $N/\tau$ independent samples, and that at $T_c$ the autocorrelation time of single-spin chains grows like $L^{2.17}$: critical slowing down.
+- In [Flipping clusters](#sec-ising-wolff) we derived the probability $1 - e^{-2/T}$ that lets Wolff's algorithm flip whole clusters without ever rejecting, and saw it all but remove the slowing down.
+
+The next chapter, [Bootstrap](../bootstrap-method/), turns from sampling a model to resampling data.
+
+
+## References
+
+::: {#refs}
+:::
