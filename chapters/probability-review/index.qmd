@@ -4,19 +4,193 @@ execute:
   echo: false
 ---
 
-Every Monte Carlo method in these notes ends the same way: we average $N$ random samples and ask how close the average is to the number we want. This appendix collects the facts from probability and statistics that answer that question. We review random variables and the rules for their means and variances, and what it means to condition one random variable on another. We then use them to measure how good an estimator is, how fast a sample average converges, and what changes for nonlinear estimators and dependent samples.
+Roll a fair die 100 times and average the rolls. The average should be close to $3.5$, but how close? If a friend reports an average of $3.8$, should we believe that the die is fair?
+
+Every Monte Carlo method in these notes ends with this kind of question. We average $N$ random samples, and then we have to say how far the average is likely to be from the number we wanted. The answer always starts from the same observation:
+
+::: {.callout-important title="An estimate is a random variable"}
+The number a Monte Carlo method returns is one draw of a random variable. To judge the method we study the distribution of that random variable: its mean tells us where the method aims, and its variance tells us how far it scatters.
+:::
+
+This appendix reviews the probability and statistics we need in order to do that. Nothing here is new, but almost every fact is posed as an exercise, so that you can check that you still know how to derive it. We will answer the question about the die along the way.
+
+
+```{ojs}
+//| output: false
+// VM is the mathviz library, loaded on every page by the mathviz extension.
+VM = window.VM
+
+// vmTheme re-runs every cell that bakes a palette color into a trace when
+// the reader toggles dark mode; chartColors is that palette.
+vmTheme = Generators.observe(notify => VM.plotting.onThemeChange(notify))
+chartColors = VM.plotting.colors(vmTheme)
+
+// The simulations themselves live in method.js, where method.test.js checks
+// them against theory.
+import {twoDice, matchCounts, distributions, runningSums, averagesSummary, standardizedHistogram, checkpoints, averageErrors, rollDie, powerSample,
+  pluginVarianceCurve, chainAverageVariance, chainAverageErrors, convergenceFit} from "./method.js"
+```
+
+```{=html}
+<style>
+/* The analysis figures (prFigure): an Observable Plot chart with its title
+   above and its key under, centered in the column. */
+.pr-figure { width: fit-content; max-width: 100%; margin-inline: auto; }
+.pr-figure-title { font-weight: 600; text-align: center; color: var(--vm-text); }
+</style>
+```
+
+
+```{ojs}
+//| output: false
+// The analysis figures are static Observable Plot charts with a key under
+// them. These functions read chartColors, so every figure built with them
+// redraws on a dark-mode toggle.
+
+// A chart with a key under it (VM.ui.staticKey) and an optional title above.
+// The title is a plain div rather than Plot's own `title` option, which
+// renders an <h2> and so takes the page's section-heading style.
+function prFigure(chart, key, title) {
+  const figure = document.createElement("div")
+  figure.className = "pr-figure"
+  if (title) {
+    const heading = document.createElement("div")
+    heading.className = "pr-figure-title"
+    heading.textContent = title
+    figure.append(heading)
+  }
+  figure.append(chart, VM.ui.staticKey(key))
+  return figure
+}
+
+// "10⁻³" for 0.001: tick labels for a log axis whose ticks are powers of ten.
+function prPowerOfTen(value) {
+  const superscripts = {"-": "⁻", "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹"}
+  let exponent = ""
+  for (const ch of String(Math.round(Math.log10(value)))) exponent += superscripts[ch]
+  return `10${exponent}`
+}
+
+// Every power of ten from `lo` to `hi`.
+function prDecades(lo, hi) {
+  const ticks = []
+  for (let k = Math.ceil(Math.log10(lo) - 1e-9); k <= Math.floor(Math.log10(hi) + 1e-9); k++) ticks.push(10 ** k)
+  return ticks
+}
+
+// A log axis over [lo, hi] with a tick at each power of ten inside it.
+function prLogAxis(lo, hi, options) {
+  return {type: "log", domain: [lo, hi], ticks: prDecades(lo, hi), tickFormat: prPowerOfTen, ...options}
+}
+
+// Error against sample size for several series, on log-log axes. Each of
+// `series` is {label, token, points, key, kind}: `points` is a list of rows
+// with a sample size `n`, `key` names the field of a row to plot, and kind is
+//   "band"   a simulation: the field as a line with dots, over the band
+//            between the rows' lo and hi (the middle 80% of runs);
+//   "exact"  an exact computation: a line with dots;
+//   "line"   a formula to compare with: a dashed line.
+// `references` are slopes to compare with, {label, order, at}: a muted line
+// of slope -order starting at height `at` on the left edge, labelled at its
+// right end. The axes are xDomain and yDomain; anything outside is clipped.
+function prRateFigure({series, references = [], xDomain, yDomain, xLabel, yLabel, title, height = 300, chartWidth = width}) {
+  const marks = []
+  const key = []
+  for (const s of series) {
+    const color = chartColors[s.token]
+    // A value of exactly zero can't be shown on a log axis.
+    const rows = []
+    for (const p of s.points) {
+      if (p[s.key] > 0 && p.n >= xDomain[0] && p.n <= xDomain[1]) rows.push({n: p.n, value: p[s.key], lo: p.lo, hi: p.hi})
+    }
+    if (s.kind === "band") {
+      // A discrete estimator's lower quantile can be zero: clamp the band's
+      // lower edge to the axis floor.
+      const band = []
+      for (const p of rows) band.push({n: p.n, lo: Math.max(p.lo, yDomain[0]), hi: p.hi})
+      const bandColor = VM.plotting.alpha(color, 0.15)
+      marks.push(Plot.areaY(band, {x: "n", y1: "lo", y2: "hi", fill: bandColor, clip: true}))
+      marks.push(Plot.line(rows, {x: "n", y: "value", stroke: color, strokeWidth: 2, clip: true}))
+      marks.push(Plot.dot(rows, {x: "n", y: "value", fill: color, r: 2, clip: true}))
+      key.push({label: s.label, marks: [
+        {mark: "area", fill: bandColor},
+        {mark: "line", stroke: color, strokeWidth: 2},
+        {mark: "dot", fill: color, r: 2}
+      ]})
+    } else if (s.kind === "exact") {
+      marks.push(Plot.line(rows, {x: "n", y: "value", stroke: color, strokeWidth: 2, clip: true}))
+      marks.push(Plot.dot(rows, {x: "n", y: "value", fill: color, r: 2, clip: true}))
+      key.push({label: s.label, marks: [
+        {mark: "line", stroke: color, strokeWidth: 2},
+        {mark: "dot", fill: color, r: 2}
+      ]})
+    } else {
+      marks.push(Plot.line(rows, {x: "n", y: "value", stroke: color, strokeWidth: 1.5, strokeDasharray: "6,4", clip: true}))
+      key.push({label: s.label, stroke: color, strokeWidth: 1.5, strokeDasharray: "6,4"})
+    }
+  }
+  for (const ref of references) {
+    const ends = [
+      {n: xDomain[0], value: ref.at},
+      {n: xDomain[1], value: ref.at * (xDomain[1] / xDomain[0]) ** -ref.order}
+    ]
+    marks.push(Plot.line(ends, {x: "n", y: "value", stroke: chartColors.muted, strokeWidth: 1, strokeDasharray: "2,3", clip: true}))
+    marks.push(Plot.text([ends[1]], {x: "n", y: "value", text: () => ref.label, textAnchor: "start", dx: 4, fill: chartColors.muted}))
+  }
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width: chartWidth, height, marginLeft: 50, marginRight: 44, marginBottom: 40,
+    x: prLogAxis(xDomain[0], xDomain[1], {label: xLabel, labelAnchor: "center"}),
+    y: prLogAxis(yDomain[0], yDomain[1], {label: yLabel}),
+    marks
+  }))
+  return prFigure(chart, key, title)
+}
+
+// "order ≈ 0.50": the fitted order of convergence of the rows' `key` field,
+// minus the slope of the least-squares line through the log-log points with
+// N ≥ 100.
+function prOrder(points, key) {
+  const fit = convergenceFit(points, key)
+  if (!fit) return "—"
+  return `order ≈ ${fit.order.toFixed(2)}`
+}
+prOrderTitle = "minus the slope of the least-squares line through the log-log points with N ≥ 100"
+
+// "94.5%" for 0.945.
+function prPercent(fraction) {
+  return `${(100 * fraction).toFixed(1)}%`
+}
+
+// A slider's value once it has paused for 300 ms: for a figure that
+// re-simulates on every change, too much for every tick of a drag.
+function prPaused(input) {
+  return Generators.observe(notify => {
+    let timer = null
+    const onInput = () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => notify(input.value), 300)
+    }
+    notify(input.value)
+    input.addEventListener("input", onInput)
+    return () => {
+      clearTimeout(timer)
+      input.removeEventListener("input", onInput)
+    }
+  })
+}
+
+// Sample sizes for the figures: log-spaced, so they read evenly on a log axis.
+prCounts = checkpoints(10000)
+```
+
 
 ## Random variables {#sec-random-variables}
 
-A *random variable* $X$ is a numerical outcome of a random experiment. Its *cumulative distribution function* (CDF) is
+A *random variable* $X$ is a numerical outcome of a random experiment, and its distribution is described by its *cumulative distribution function* (CDF)
 $$F_X(x) = P(X \le x).$$
-
 A *discrete* random variable takes values $x_1, x_2, \ldots$ with probabilities $p_i = P(X = x_i)$, where $\sum_i p_i = 1$. A *continuous* random variable has a *density* $f_X \ge 0$ with $\int_{-\infty}^{\infty} f_X(x)\,dx = 1$, and
 $$F_X(x) = \int_{-\infty}^{x} f_X(t)\,dt, \qquad f_X(x) = F_X'(x).$$
-
-The same definitions apply to a random vector $(X, Y)$, with a joint density $f_{X,Y}(x, y)$ in place of $f_X(x)$. The point $(X, Y)$ uniform on the square $[-1, 1]^2$ of [Estimating $\pi$](../estimating-pi/) has density $1/4$ on the square and $0$ outside it.
-
-### Expectation and variance
+The same definitions apply to a random vector $(X, Y)$, with a joint density $f_{X,Y}(x, y)$ in place of $f_X(x)$. For example, the uniform point $(X, Y)$ of the square $[-1, 1]^2$ in [Estimating $\pi$](../estimating-pi/) has density $1/4$ on the square and $0$ outside it.
 
 ::: {#def-expectation}
 ## Expectation and variance
@@ -28,11 +202,29 @@ $$
 \end{cases}
 $$
 The *variance* of $X$ is
-$$\text{Var}(X) = \mathbb{E}\big[(X - \mathbb{E}[X])^2\big] = \mathbb{E}[X^2] - \mathbb{E}[X]^2,$$
+$$\text{Var}(X) = \mathbb{E}\big[(X - \mathbb{E}[X])^2\big],$$
 and its *standard deviation* is $\sqrt{\text{Var}(X)}$.
 :::
 
-Two special cases recur throughout the notes: probabilities and integrals are expectations. For an event $A$, the *indicator* $\mathbf{1}_A$ is $1$ when $A$ happens and $0$ otherwise, so $\mathbb{E}[\mathbf{1}_A] = P(A)$; this is how the circle estimator writes $\pi/4$ as an expectation. If $U$ is uniform on $[a, b]$, then $\mathbb{E}[g(U)] = \frac{1}{b - a}\int_a^b g(x)\,dx$; this is the starting point of [Estimating integrals](../estimating-integrals/).
+The expectation tells us where the values of $X$ are centered, and the standard deviation, which has the same units as $X$, tells us how far from the center they typically fall.
+
+::: {#exr-pr-die}
+## One die
+Let $D$ be the roll of a fair die, so that $D$ takes each of the values $1, \ldots, 6$ with probability $1/6$.
+
+a. Compute $\mathbb{E}[D]$.
+b. Write $\mu = \mathbb{E}[X]$. Expand the square in $\text{Var}(X) = \mathbb{E}[(X - \mu)^2]$ to show that $\text{Var}(X) = \mathbb{E}[X^2] - \mu^2$ for any random variable $X$. Which property of the expectation do you use?
+c. Use (b) to compute $\text{Var}(D)$ and the standard deviation of $D$.
+d. The die never shows its mean. Is that a problem for the definition? What does $\mathbb{E}[D]$ describe, if not a typical roll?
+:::
+
+You should find $\mathbb{E}[D] = 7/2$ and $\text{Var}(D) = 35/12$, so one roll is typically about $1.7$ away from $3.5$. We will use these two numbers throughout the appendix.
+
+Two special cases of the definition recur throughout the notes, because they are what makes the [Monte Carlo principle](../estimating-pi/) so widely applicable: probabilities and integrals are both expectations. For an event $A$, the *indicator* $\mathbf{1}_A$ is the random variable that is $1$ when $A$ happens and $0$ otherwise, so that
+$$\mathbb{E}[\mathbf{1}_A] = 1 \cdot P(A) + 0 \cdot (1 - P(A)) = P(A).$$
+This is how the circle estimator writes $\pi/4$ as an expectation. And if $U$ is uniform on $[a, b]$, its density is $1/(b - a)$ there, so $\mathbb{E}[g(U)] = \frac{1}{b - a}\int_a^b g(x)\,dx$, which is the starting point of [Estimating integrals](../estimating-integrals/#sec-int-mean).
+
+The table collects the distributions we meet most often.
 
 | Distribution | Values | $\mathbb{E}[X]$ | $\text{Var}(X)$ |
 |---|---|---|---|
@@ -42,31 +234,152 @@ Two special cases recur throughout the notes: probabilities and integrals are ex
 | $\text{Exponential}(\lambda)$ | density $\lambda e^{-\lambda x}$ for $x \ge 0$ | $1/\lambda$ | $1/\lambda^2$ |
 | $\mathcal{N}(\mu, \sigma^2)$ | density $\frac{1}{\sigma\sqrt{2\pi}}\, e^{-(x - \mu)^2/(2\sigma^2)}$ | $\mu$ | $\sigma^2$ |
 
-### Independence and sums
-
-Random variables $X_1, \ldots, X_N$ are *independent* if their joint CDF factors, $P(X_1 \le x_1, \ldots, X_N \le x_N) = \prod_i P(X_i \le x_i)$. They are *i.i.d.* if they are independent and share one distribution, as repeated draws from the same experiment do.
-
-The *covariance* of $X$ and $Y$ is
-$$\text{Cov}(X, Y) = \mathbb{E}\big[(X - \mathbb{E}[X])(Y - \mathbb{E}[Y])\big],$$
-and independent random variables have covariance zero. Three rules compute almost every mean and variance in the notes.
-
-::: {.callout-important title="Means and variances of sums"}
-For constants $a$, $b$ and random variables $X$, $Y$, $X_1, \ldots, X_N$, expectation is always linear,
-$$\mathbb{E}[aX + bY] = a\,\mathbb{E}[X] + b\,\mathbb{E}[Y],$$
-variance scales as $\text{Var}(aX + b) = a^2\,\text{Var}(X)$, and the variance of a sum is
-$$\text{Var}\Big(\sum_i X_i\Big) = \sum_i \text{Var}(X_i) + 2\sum_{i < j} \text{Cov}(X_i, X_j),$$
-which is $\sum_i \text{Var}(X_i)$ when the $X_i$ are independent.
+::: {#exr-pr-table}
+## Three rows of the table
+a. Let $I$ be $1$ with probability $p$ and $0$ otherwise. Compute $\mathbb{E}[I]$ and $\text{Var}(I)$. For which $p$ is the variance largest? Can you see why without computing?
+b. Let $U$ be uniform on $[0, 1]$. Compute $\mathbb{E}[U]$ and $\text{Var}(U)$. Then write a uniform random variable on $[a, b]$ as $a + (b - a)\,U$ to get the third row of the table without another integral.
+c. Let $X$ have density $\lambda e^{-\lambda x}$ on $x \ge 0$. Compute $\mathbb{E}[X]$ and $\text{Var}(X)$, integrating by parts. If $\lambda$ doubles, what happens to the mean and to the standard deviation?
 :::
 
-Linearity holds even for dependent random variables. That is what makes Barbier's noodle work ([Estimating $\pi$](../estimating-pi/#rem-noodle)): the pieces of a bent needle are dependent, but the expected number of crossings is still the sum of the pieces' expectations. The variance rule needs independence, or the covariances.
+Notice that the indicator of an event of probability $p$ is a $\text{Bernoulli}(p)$ random variable, so part (a) gives the variance of every indicator: it is $p(1 - p)$, at most $1/4$.
+
+### Independence and sums {#sec-pr-sums}
+
+Estimators are built out of many random variables, so we need to know how means and variances behave when random variables are added. Random variables $X_1, \ldots, X_N$ are *independent* if their joint CDF factors,
+$$P(X_1 \le x_1, \ldots, X_N \le x_N) = \prod_{i=1}^N P(X_i \le x_i),$$
+and they are *i.i.d.* (independent and identically distributed) if they are independent and share one distribution, as repeated runs of the same experiment do. For independent $X$ and $Y$, expectations of products factor: $\mathbb{E}[g(X)\,h(Y)] = \mathbb{E}[g(X)]\,\mathbb{E}[h(Y)]$.
+
+Expectation is *linear*: for constants $a$, $b$ and any random variables $X$, $Y$,
+$$\mathbb{E}[aX + bY] = a\,\mathbb{E}[X] + b\,\mathbb{E}[Y].$$
+This follows directly from the linearity of sums and integrals, and it needs no assumption at all on how $X$ and $Y$ are related. Variance is not linear, and to see what it does to a sum we need the *covariance* of $X$ and $Y$,
+$$\text{Cov}(X, Y) = \mathbb{E}\big[(X - \mathbb{E}[X])(Y - \mathbb{E}[Y])\big].$$
+
+::: {#exr-pr-covariance}
+## The variance of a sum
+Let $X$ and $Y$ be random variables, and let $a$, $b$ be constants.
+
+a. Show that $\text{Var}(aX + b) = a^2\,\text{Var}(X)$. Why does $b$ disappear?
+b. Show that $\text{Var}(X + Y) = \text{Var}(X) + \text{Var}(Y) + 2\,\text{Cov}(X, Y)$.
+c. Show that $\text{Cov}(X, Y) = \mathbb{E}[XY] - \mathbb{E}[X]\,\mathbb{E}[Y]$, and conclude that independent random variables have covariance zero.
+d. Let $X$ take the values $-1, 0, 1$ with probability $1/3$ each, and let $Y = X^2$. Show that $\text{Cov}(X, Y) = 0$. Are $X$ and $Y$ independent?
+:::
+
+Part (d) shows that covariance zero is weaker than independence: $Y$ is completely determined by $X$ there. Repeating the computation of part (b) for $N$ terms gives the rule that we will use again and again.
+
+::: {.callout-important title="Means always add; variances add when the covariances vanish"}
+For any random variables $X_1, \ldots, X_N$,
+$$\mathbb{E}\Big[\sum_i X_i\Big] = \sum_i \mathbb{E}[X_i], \qquad \text{Var}\Big(\sum_i X_i\Big) = \sum_i \text{Var}(X_i) + 2\sum_{i < j} \text{Cov}(X_i, X_j).$$
+The first needs no independence. The second reduces to $\sum_i \text{Var}(X_i)$ when the $X_i$ are independent.
+:::
+
+The standard way to use this rule is to write a complicated random variable as a sum of simple ones. Indicators are the simplest of all.
+
+::: {#exr-pr-binomial}
+## Counting successes
+Run $N$ independent trials, each of which succeeds with probability $p$. Let $I_i$ be the indicator that trial $i$ succeeds, and let $C = I_1 + \cdots + I_N$ be the number of successes.
+
+a. Compute $\mathbb{E}[C]$ and $\text{Var}(C)$ without writing down the distribution of $C$. Where do you use independence, and where don't you?
+b. Let $\hat p = C/N$ be the fraction of successes. Compute $\mathbb{E}[\hat p]$ and $\text{Var}(\hat p)$.
+c. How does the standard deviation of $C$ grow with $N$? How does that of $\hat p$ shrink?
+:::
+
+You should find the second row of the table, and that the fraction of successes has mean $p$ and variance $p(1 - p)/N$. The [circle estimator](../estimating-pi/#sec-circle-estimator) is four times such a fraction.
+
+What happens when the indicators are *not* independent? The mean is no harder, because linearity doesn't care. The variance now has covariances in it, and they can matter a great deal.
+
+::: {#exr-pr-matches}
+## Matches in a shuffled deck
+Shuffle a deck of $n \ge 2$ cards numbered $1, \ldots, n$, so that all $n!$ orders are equally likely. Card $i$ is a *match* if it ends up in position $i$. Let $I_i$ be the indicator that card $i$ is a match, and let $M = I_1 + \cdots + I_n$ be the number of matches.
+
+a. Find $P(I_i = 1)$ and compute $\mathbb{E}[M]$. Are the $I_i$ independent? (What do you know about the last card if all the others are matches?)
+b. For $i \ne j$, find $P(I_i = 1 \text{ and } I_j = 1)$ and use it to compute $\text{Cov}(I_i, I_j)$. What is its sign? Can you explain the sign directly?
+c. There are $n$ variances and $n(n-1)$ ordered pairs $i \ne j$. Add everything up to find $\text{Var}(M)$.
+d. How do $\mathbb{E}[M]$ and $\text{Var}(M)$ depend on $n$?
+e. If the matches were independent, $M$ would be $\text{Binomial}(n, 1/n)$. Compare its mean and variance with those of $M$.
+:::
+
+You should find $\mathbb{E}[M] = 1$ and $\text{Var}(M) = 1$, whatever the size of the deck! A deck of two cards and a deck of a million cards have, on average, exactly one card in its original place. Each covariance is tiny, of order $1/n^3$, but there are about $n^2$ of them, and together they contribute exactly the $1/n$ that the binomial variance $1 - 1/n$ is missing. @fig-pr-matches shuffles a deck 10,000 times. Move the slider to change the size of the deck, and watch the two readouts.
+
+<div class="ojs-panel ojs-grid">
+
+```{ojs}
+viewof prDeck = {
+  const slider = Inputs.range([2, 52], {step: 1, value: 52, label: "Cards n"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+</div>
+
+```{ojs}
+//| output: false
+prDeckPaused = prPaused(viewof prDeck)
+```
+
+```{ojs}
+//| output: false
+// Fixed seed, so the same deck size always draws the same picture.
+prMatches = matchCounts(VM.sampling.seededRandom(11), prDeckPaused, 10000)
+```
+
+:::: {#fig-pr-matches}
+
+<div class="ojs-chart-block ojs-svg-block">
+
+```{ojs}
+{
+  // Matches 0, ..., 6; more than six happen about once in 10,000 shuffles.
+  const bars = []
+  for (let m = 0; m <= 6; m++) {
+    let observed = 0
+    if (m <= prMatches.n) observed = prMatches.frequency[m]
+    bars.push({m, observed, poisson: VM.distributions.poissonPmf(m, 1)})
+  }
+  const fill = VM.plotting.alpha(chartColors.fn, 0.35)
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: 260, marginLeft: 46, marginBottom: 40,
+    x: {domain: [0, 1, 2, 3, 4, 5, 6], label: "matches", labelAnchor: "center", padding: 0.2},
+    y: {domain: [0, 0.55], label: "fraction of shuffles"},
+    marks: [
+      Plot.barY(bars, {x: "m", y: "observed", fill, stroke: chartColors.fn, strokeWidth: 1}),
+      Plot.dot(bars, {x: "m", y: "poisson", fill: chartColors.alt, r: 4})
+    ]
+  }))
+  return prFigure(chart, [
+    {label: "10,000 shuffles", marks: [
+      {mark: "area", fill},
+      {mark: "line", stroke: chartColors.fn, strokeWidth: 1}
+    ]},
+    {label: "Poisson(1)", mark: "dot", fill: chartColors.alt, r: 4}
+  ], `A deck of ${prMatches.n} cards`)
+}
+```
+
+```{ojs}
+VM.ui.statRow([
+  {label: "Mean matches", value: prMatches.mean.toFixed(3), title: "the average number of matches over the 10,000 shuffles"},
+  {label: "Variance", value: prMatches.variance.toFixed(3), title: "the sample variance of the number of matches over the 10,000 shuffles"}
+])
+```
+
+</div>
+
+The number of matches in a shuffled deck.
+
+::::
+
+::: {#rem-pr-poisson .remark}
+## One match, on average, and nearly Poisson
+For large $n$ the distribution of the number of matches is very nearly $\text{Poisson}(1)$, which also has mean $1$ and variance $1$; the dots in @fig-pr-matches show it. In particular the probability of no match at all tends to $1/e \approx 0.368$. The same trick, indicators and linearity over dependent pieces, is what makes Barbier's noodle work in [Estimating $\pi$](../estimating-pi/#rem-noodle).
+:::
+
 
 ## Conditioning {#sec-conditioning}
 
 Often we know the value of one random variable $X$ and want to describe another, $Y$, in light of it. For a random vector $(X, Y)$ with joint density $f_{X,Y}$, the *marginal* density of $X$ is $f_X(x) = \int_{-\infty}^{\infty} f_{X,Y}(x, y)\,dy$, and the *conditional density* of $Y$ given $X = x$ is
 $$f_{Y \mid X}(y \mid x) = \frac{f_{X,Y}(x, y)}{f_X(x)},$$
-wherever $f_X(x) > 0$. For each fixed $x$ this is a density in $y$: it is the slice of the joint density along the line $X = x$, rescaled to integrate to $1$. For discrete random variables the same formula holds with probabilities in place of densities, $P(Y = y \mid X = x) = P(X = x, Y = y)/P(X = x)$. If $X$ and $Y$ are independent, the conditional density of $Y$ is just $f_Y$: knowing $X$ tells us nothing about $Y$.
-
-### Conditional expectation
+wherever $f_X(x) > 0$. For each fixed $x$ this is a density in $y$: it is the slice of the joint density along the line $X = x$, rescaled to integrate to $1$. For discrete random variables the same formula holds with probabilities in place of densities, $P(Y = y \mid X = x) = P(X = x, Y = y)/P(X = x)$. If $X$ and $Y$ are independent, the conditional density of $Y$ is just $f_Y$, which says that knowing $X$ tells us nothing about $Y$.
 
 ::: {#def-conditional-expectation}
 ## Conditional expectation and variance
@@ -78,40 +391,143 @@ The *conditional variance* of $Y$ given $X$ is the random variable
 $$\text{Var}(Y \mid X) = \mathbb{E}\big[(Y - \mathbb{E}[Y \mid X])^2 \,\big|\, X\big] = \mathbb{E}[Y^2 \mid X] - \mathbb{E}[Y \mid X]^2.$$
 :::
 
-Notice the two steps. For a fixed number $x$, $\mathbb{E}[Y \mid X = x]$ is a number, so $m$ is an ordinary function. We then plug the random variable $X$ into it. So $\mathbb{E}[Y \mid X]$ is random, but its only randomness is that of $X$: it is what is left of $Y$ once everything except $X$ has been averaged out. In the same way $\text{Var}(Y \mid X)$ is a function of $X$, namely the variance of $Y$ that remains once $X$ is known.
+Notice the two steps in the definition. For a fixed number $x$, $\mathbb{E}[Y \mid X = x]$ is a number, so $m$ is an ordinary function. We then plug the random variable $X$ into it. So $\mathbb{E}[Y \mid X]$ is random, but its only randomness is that of $X$: it is what is left of $Y$ once everything except $X$ has been averaged out. In the same way $\text{Var}(Y \mid X)$ is a function of $X$, namely the variance of $Y$ that remains once $X$ is known.
 
-For example, let us roll two dice $D_1$ and $D_2$, and let $S = D_1 + D_2$. Given $D_1 = x$, the sum is $x$ plus a fresh die roll, which has mean $7/2$ and variance $35/12$. So
-$$\mathbb{E}[S \mid D_1] = D_1 + \tfrac72, \qquad \text{Var}(S \mid D_1) = \tfrac{35}{12}.$$
-The first is random, and takes the values $4.5, 5.5, \ldots, 9.5$ with probability $1/6$ each. The second happens to be the same number whatever $D_1$ is.
+Conditional expectation is linear, just like expectation, and it has two rules of its own. A function of $X$ is known once $X$ is, so it behaves like a constant: $\mathbb{E}[g(X)\,Y \mid X] = g(X)\,\mathbb{E}[Y \mid X]$. And if $Y$ is independent of $X$, then $\mathbb{E}[Y \mid X] = \mathbb{E}[Y]$.
 
-A second example is the hit-or-miss estimator of [Estimating integrals](../estimating-integrals/#sec-int-hitmiss). There $(X, Y)$ is uniform in a box $[a, b] \times [0, c]$, and the hit $H$ is $1$ if $Y \le g(X)$ and $0$ otherwise, for a curve $0 \le g \le c$. Given $X = x$, the height $Y$ is still uniform on $[0, c]$, so $H$ is a $\text{Bernoulli}$ coin with success probability $g(x)/c$. So
-$$\mathbb{E}[H \mid X] = \frac{g(X)}{c}, \qquad \text{Var}(H \mid X) = \frac{g(X)}{c}\Big(1 - \frac{g(X)}{c}\Big),$$
-and this time both depend on $X$.
+::: {#exr-pr-dice}
+## Two dice
+Roll two fair dice $D_1$ and $D_2$. Recall that one die has mean $7/2$ and variance $35/12$. Let $S = D_1 + D_2$ be the sum of the two dice, and $M = \max(D_1, D_2)$ the larger of the two.
 
-Conditional expectation is linear, just like expectation, and it has two rules of its own. A function of $X$ is known once $X$ is, so it behaves like a constant, $\mathbb{E}[g(X)\,Y \mid X] = g(X)\,\mathbb{E}[Y \mid X]$. And if $Y$ is independent of $X$, then $\mathbb{E}[Y \mid X] = \mathbb{E}[Y]$. Both were used for the dice: $\mathbb{E}[D_1 + D_2 \mid D_1] = D_1 + \mathbb{E}[D_2]$.
-
-### The laws of total expectation and total variance
-
-Since $\mathbb{E}[Y \mid X]$ and $\text{Var}(Y \mid X)$ are random variables, we can take their means and variances. These give back the mean and variance of $Y$.
-
-::: {.callout-important title="Total expectation and total variance"}
-For random variables $X$ and $Y$, the *law of total expectation* is
-$$\mathbb{E}\big[\mathbb{E}[Y \mid X]\big] = \mathbb{E}[Y],$$
-and the *law of total variance* is
-$$\text{Var}(Y) = \text{Var}\big(\mathbb{E}[Y \mid X]\big) + \mathbb{E}\big[\text{Var}(Y \mid X)\big].$$
+a. Use the two rules above to find $\mathbb{E}[S \mid D_1]$ and $\text{Var}(S \mid D_1)$. Which of the two is random? What values does it take, and with what probabilities?
+b. Given $D_1 = x$, what are the possible values of $M$, and what are their probabilities? Find $m(x) = \mathbb{E}[M \mid D_1 = x]$. Check your formula at $x = 1$ and at $x = 6$, where you know the answer.
+c. Without computing, for which $x$ is $\text{Var}(M \mid D_1 = x)$ largest? For which $x$ is it zero?
+d. Find your answers to (a), (b) and (c) in @fig-pr-dice.
 :::
 
-The first law says that we may compute a mean in two stages: average $Y$ for each value of $X$, then average over $X$. It follows from the definitions, since $\int m(x)\, f_X(x)\,dx = \iint y\, f_{X,Y}(x, y)\,dy\,dx$.
+```{ojs}
+//| output: false
+prDicePanels = [
+  {key: "sum", label: "Sum of the two dice"},
+  {key: "max", label: "Larger of the two dice"}
+]
+```
 
-For the second law, write $m(X) = \mathbb{E}[Y \mid X]$ and split $Y - \mathbb{E}[Y] = (Y - m(X)) + (m(X) - \mathbb{E}[Y])$. Squaring and taking expectations, the cross term vanishes: given $X$, the factor $m(X) - \mathbb{E}[Y]$ is a constant, and $Y - m(X)$ has conditional mean zero. The two squares that remain are $\mathbb{E}[\text{Var}(Y \mid X)]$ and $\text{Var}(m(X))$. So the variance of $Y$ splits into the part that $X$ explains, and the part that is left once $X$ is known. For the dice, $\text{Var}(D_1 + \tfrac72) + \tfrac{35}{12} = \tfrac{35}{12} + \tfrac{35}{12} = \tfrac{35}{6}$, which is indeed the variance of a sum of two dice.
+:::: {#fig-pr-dice}
 
-Both terms of the second law are nonnegative, so
-$$\text{Var}\big(\mathbb{E}[Y \mid X]\big) \le \text{Var}(Y).$$
-In other words, replacing a random variable by its conditional expectation keeps its mean and can only lower its variance. This is why the sample mean beats hit-or-miss in [Estimating integrals](../estimating-integrals/#sec-int-compare), and it is a general way to improve an estimator: whatever part of the randomness we can average out exactly, we should.
+```{ojs}
+{
+  const labels = []
+  const outcomes = [], means = [], overall = []
+  for (const panel of prDicePanels) {
+    labels.push(panel.label)
+    const dice = twoDice(panel.key)
+    for (const p of dice.points) outcomes.push({panel: panel.label, d1: p.d1, value: p.value, count: p.count})
+    for (const row of dice.conditional) means.push({panel: panel.label, d1: row.d1, mean: row.mean})
+    overall.push({panel: panel.label, mean: dice.mean})
+  }
+  const outcomeFill = VM.plotting.alpha(chartColors.fn, 0.45)
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: 340, marginLeft: 36, marginBottom: 40, marginTop: 30,
+    fx: {domain: labels, label: null, padding: 0.12},
+    x: {domain: [0.4, 6.6], ticks: [1, 2, 3, 4, 5, 6], label: "first die D₁", labelAnchor: "center"},
+    y: {domain: [0, 12.6], ticks: [0, 2, 4, 6, 8, 10, 12], label: null},
+    // A dot's area counts the second dice that give that value.
+    r: {domain: [0, 6], range: [0, 8]},
+    marks: [
+      Plot.ruleY(overall, {fx: "panel", y: "mean", stroke: chartColors.muted, strokeWidth: 1.5, strokeDasharray: "6,4"}),
+      Plot.dot(outcomes, {fx: "panel", x: "d1", y: "value", r: "count", fill: outcomeFill}),
+      Plot.line(means, {fx: "panel", x: "d1", y: "mean", stroke: chartColors.alt, strokeWidth: 2}),
+      Plot.dot(means, {fx: "panel", x: "d1", y: "mean", fill: chartColors.alt, r: 3})
+    ]
+  }))
+  return prFigure(chart, [
+    {label: "The 36 outcomes", mark: "dot", fill: outcomeFill, r: 4},
+    {label: "Conditional mean given D₁", marks: [
+      {mark: "line", stroke: chartColors.alt, strokeWidth: 2},
+      {mark: "dot", fill: chartColors.alt, r: 3}
+    ]},
+    {label: "Mean", stroke: chartColors.muted, strokeWidth: 1.5, strokeDasharray: "6,4"}
+  ])
+}
+```
+
+Two functions of a pair of dice, against the first die. A larger dot stands for more of the six second dice.
+
+::::
+
+You should find $\mathbb{E}[S \mid D_1] = D_1 + \tfrac72$, which is random and takes the values $4.5, 5.5, \ldots, 9.5$ with probability $1/6$ each, while $\text{Var}(S \mid D_1) = \tfrac{35}{12}$ happens to be the same number whatever $D_1$ is. The maximum behaves differently: its conditional mean $m(x) = (x^2 - x + 42)/12$ is not a straight line, and its conditional variance shrinks from $35/12$ at $D_1 = 1$, where the first die tells us nothing about the maximum, to $0$ at $D_1 = 6$, where it tells us everything.
+
+### Total expectation and total variance {#sec-pr-total}
+
+Since $\mathbb{E}[Y \mid X]$ and $\text{Var}(Y \mid X)$ are random variables, we can take their means and variances. What do we get?
+
+::: {#exr-pr-tower}
+## Averaging in two stages
+Let $(X, Y)$ have joint density $f_{X,Y}$, and let $m(x) = \mathbb{E}[Y \mid X = x]$, so that $\mathbb{E}[Y \mid X] = m(X)$.
+
+a. Write $\mathbb{E}[m(X)]$ as an integral against the marginal density $f_X$, substitute the definition of $m(x)$, and show that $\mathbb{E}\big[\mathbb{E}[Y \mid X]\big] = \mathbb{E}[Y]$.
+b. Check the result for the sum $S$ and the maximum $M$ of two dice: average your conditional means from @exr-pr-dice over the six values of the first die. (You should get $\mathbb{E}[M] = 161/36$.)
+:::
+
+This is the *law of total expectation*: we may compute a mean in two stages, first averaging $Y$ for each value of $X$, and then averaging over $X$. The variance does not split so simply. Averaging the conditional variances misses something: the conditional mean itself moves around with $X$.
+
+::: {#exr-pr-total-variance}
+## The law of total variance
+Let $X$ and $Y$ be random variables, and write $m(X) = \mathbb{E}[Y \mid X]$ and $\mu = \mathbb{E}[Y]$.
+
+a. Split $Y - \mu = \big(Y - m(X)\big) + \big(m(X) - \mu\big)$, square, and take expectations. You get two squares and a cross term. Show that the cross term is zero by first conditioning on $X$: which factor is known given $X$, and what is the conditional mean of the other?
+b. Identify the two squares that remain, and conclude that
+$$\text{Var}(Y) = \mathbb{E}\big[\text{Var}(Y \mid X)\big] + \text{Var}\big(\mathbb{E}[Y \mid X]\big).$$
+c. Check this for the sum $S$ of two dice with $X = D_1$, using @exr-pr-dice (a). What fraction of the variance of $S$ does the first die explain?
+d. For the maximum $M$ of two dice, $\text{Var}(M) = 2555/1296 \approx 1.971$. Compute $\text{Var}\big(\mathbb{E}[M \mid D_1]\big)$ from your formula for $m(x)$ in @exr-pr-dice (b), and deduce $\mathbb{E}[\text{Var}(M \mid D_1)]$ without computing a single conditional variance. Does the first die explain more or less of $M$ than of $S$?
+:::
+
+::: {.callout-important title="Total expectation and total variance"}
+For random variables $X$ and $Y$,
+$$\mathbb{E}[Y] = \mathbb{E}\big[\mathbb{E}[Y \mid X]\big], \qquad \text{Var}(Y) = \text{Var}\big(\mathbb{E}[Y \mid X]\big) + \mathbb{E}\big[\text{Var}(Y \mid X)\big].$$
+The variance of $Y$ splits into the part that $X$ explains, and the part that is left once $X$ is known.
+:::
+
+You should find that the first die explains exactly half of the variance of the sum, $\tfrac{35}{12}$ out of $\tfrac{35}{6}$, but only $0.772$ out of the $1.971$ of the maximum, which is about 39%.
+
+::: {#rem-pr-pythagoras .remark}
+## The same computation, again and again
+The argument of @exr-pr-total-variance (a) is worth remembering as a pattern: add and subtract a mean, square, and notice that the cross term vanishes. We used it in @exr-pr-die (b) to get $\text{Var}(X) = \mathbb{E}[X^2] - \mathbb{E}[X]^2$, and we will use it again for the mean squared error of an estimator and for the sample variance. Each time it splits a mean square into two mean squares, as Pythagoras' theorem splits the square of a hypotenuse.
+:::
+
+The two laws are most useful when the conditional distribution is simple even though the distribution of $Y$ itself is not.
+
+::: {#exr-pr-random-sum}
+## A random number of dice
+Roll one fair die and call the result $K$. Then roll $K$ more dice and let $T$ be their total, so $T$ is a sum of a random number of terms. Recall that one die has mean $7/2$ and variance $35/12$.
+
+a. Find $\mathbb{E}[T \mid K]$ and $\text{Var}(T \mid K)$.
+b. Use the law of total expectation to find $\mathbb{E}[T]$.
+c. Use the law of total variance to find $\text{Var}(T)$.
+d. A tempting guess for the variance is $\mathbb{E}[K] \cdot \tfrac{35}{12}$, the variance of a sum of $\mathbb{E}[K]$ dice. By what factor is it wrong? Which of the two sources of randomness, the number of dice or their values, contributes more to $\text{Var}(T)$?
+:::
+
+You should find $\mathbb{E}[T] = 49/4 = 12.25$ and $\text{Var}(T) \approx 10.21 + 35.73 = 45.94$. The tempting guess gives only the first term, and is too small by a factor of $4.5$: most of the variance of $T$ comes from not knowing how many dice were rolled.
+
+Finally, notice that both terms of the law of total variance are nonnegative. So we always have
+$$\text{Var}\big(\mathbb{E}[Y \mid X]\big) \le \text{Var}(Y),$$
+while the law of total expectation says that the two random variables have the same mean. In other words, replacing a random variable by its conditional expectation keeps its mean and can only lower its variance. This is why the sample mean beats hit-or-miss in [Estimating integrals](../estimating-integrals/#sec-int-compare), where the idea is worked out in full, and it is a general way to improve an estimator: whatever part of the randomness we can average out exactly, we should.
+
+::: {#exr-pr-predictor}
+## The best guess
+Let $X$ and $Y$ be random variables. We observe $X$ and want to guess $Y$ by some function $h(X)$, making the mean squared error $\mathbb{E}\big[(Y - h(X))^2\big]$ as small as possible. Write $m(X) = \mathbb{E}[Y \mid X]$.
+
+a. Use the pattern of @rem-pr-pythagoras to show that
+$$\mathbb{E}\big[(Y - h(X))^2\big] = \mathbb{E}\big[\text{Var}(Y \mid X)\big] + \mathbb{E}\big[(m(X) - h(X))^2\big].$$
+b. Which $h$ is best, and what is its mean squared error?
+c. What is the best guess, and its mean squared error, when we observe nothing at all, so that $h$ must be a constant?
+:::
+
 
 ## Estimators {#sec-estimation-theory}
 
-An *estimator* of an unknown number $\theta$ is a quantity $\hat\theta_N$ computed from $N$ random samples. It is itself a random variable: run the experiment again and you get a different value. Monte Carlo's main estimator is the sample mean.
+An *estimator* of an unknown number $\theta$ is a quantity $\hat\theta_N$ computed from $N$ random samples. It is itself a random variable: if we run the experiment again, we get a different value. The main estimator of Monte Carlo is the sample mean.
 
 ::: {#def-sample-mean}
 ## The sample mean
@@ -119,28 +535,87 @@ Let $X_1, \ldots, X_N$ be i.i.d. copies of a random variable $X$, and let $\thet
 $$\hat\theta_N = \frac{1}{N}\sum_{i=1}^{N} g(X_i).$$
 :::
 
-The circle estimator of $\pi$ is $4$ times a sample mean, with $g(X, Y) = \mathbf{1}_{\{X^2 + Y^2 \le 1\}}$.
-
-### Bias, standard error and MSE
-
-Three numbers measure how far an estimator is from $\theta$.
+For example, the average of 100 rolls of a die is a sample mean with $g(x) = x$, and the circle estimator of $\pi$ is $4$ times a sample mean with $g(X, Y) = \mathbf{1}_{\{X^2 + Y^2 \le 1\}}$. How do we measure how good an estimator is? Since it is a random variable, we describe its distribution, and three numbers do most of the work.
 
 ::: {#def-estimator-error}
 ## Bias, standard error, MSE
-For an estimator $\hat\theta_N$ of $\theta$, the *bias* is $\text{Bias}(\hat\theta_N) = \mathbb{E}[\hat\theta_N] - \theta$, and $\hat\theta_N$ is *unbiased* if the bias is $0$. The *standard error* is $\text{SE}(\hat\theta_N) = \sqrt{\text{Var}(\hat\theta_N)}$, and the *mean squared error* is $\text{MSE}(\hat\theta_N) = \mathbb{E}\big[(\hat\theta_N - \theta)^2\big]$.
+For an estimator $\hat\theta_N$ of $\theta$, the *bias* is
+$$\text{Bias}(\hat\theta_N) = \mathbb{E}[\hat\theta_N] - \theta,$$
+and $\hat\theta_N$ is *unbiased* if the bias is $0$. The *standard error* is the standard deviation of the estimator, $\text{SE}(\hat\theta_N) = \sqrt{\text{Var}(\hat\theta_N)}$, and the *mean squared error* is
+$$\text{MSE}(\hat\theta_N) = \mathbb{E}\big[(\hat\theta_N - \theta)^2\big].$$
 :::
 
-The MSE combines the other two. Expanding $\hat\theta_N - \theta = (\hat\theta_N - \mathbb{E}[\hat\theta_N]) + \text{Bias}(\hat\theta_N)$ and squaring, the cross term has expectation zero, so
-$$\text{MSE}(\hat\theta_N) = \text{Var}(\hat\theta_N) + \text{Bias}(\hat\theta_N)^2.$$
-For an unbiased estimator the MSE is the variance, and the standard error is the natural measure of uncertainty. For a biased one, the MSE is.
+The bias measures a systematic error, which does not go away when we repeat the experiment, and the standard error measures the scatter from one repetition to the next. The mean squared error measures the distance from $\theta$ itself, and so it has to account for both.
 
-The rules for sums give the sample mean's bias and standard error directly. Write $\sigma^2 = \text{Var}(g(X))$. Linearity gives $\mathbb{E}[\hat\theta_N] = \frac{1}{N}\sum_i \mathbb{E}[g(X_i)] = \theta$, so the sample mean is unbiased, and independence gives $\text{Var}(\hat\theta_N) = \frac{1}{N^2}\sum_i \text{Var}(g(X_i)) = \sigma^2/N$.
+::: {#exr-pr-mse}
+## Variance plus squared bias
+Let $\hat\theta_N$ be an estimator of a number $\theta$.
+
+a. Split $\hat\theta_N - \theta = \big(\hat\theta_N - \mathbb{E}[\hat\theta_N]\big) + \text{Bias}(\hat\theta_N)$ and show that
+$$\text{MSE}(\hat\theta_N) = \text{Var}(\hat\theta_N) + \text{Bias}(\hat\theta_N)^2.$$
+Why does the cross term vanish?
+b. An estimator has standard error $0.03$ and bias $0.01$. What is the square root of its MSE? How much of the error is due to the bias?
+:::
+
+So for an unbiased estimator the MSE is the variance, and the standard error is the natural measure of uncertainty. For a biased one we need the MSE. In part (b) the root mean squared error is $0.0316$, barely more than the standard error: because the two contributions add *in squares*, a bias a third the size of the standard error is nearly invisible.
+
+### The sample mean {#sec-pr-sample-mean}
+
+The rules for sums now give the bias and the standard error of the sample mean in two lines.
+
+::: {#exr-pr-sample-mean}
+## Bias and standard error of the sample mean
+Let $X_1, \ldots, X_N$ be i.i.d. copies of $X$, let $\theta = \mathbb{E}[g(X)]$ and $\sigma^2 = \text{Var}(g(X))$, and let $\hat\theta_N = \frac{1}{N}\sum_{i=1}^N g(X_i)$ be the sample mean (@def-sample-mean).
+
+a. Show that $\hat\theta_N$ is unbiased. Do you use independence?
+b. Compute $\text{Var}(\hat\theta_N)$ and $\text{SE}(\hat\theta_N)$. Where do you use independence?
+c. By what factor must $N$ grow to halve the standard error? To gain one more correct decimal digit?
+d. Take the average of $N = 100$ rolls of a fair die, for which $\sigma^2 = 35/12$. What is its standard error? How many standard errors away from $3.5$ is an average of $3.8$?
+e. How many rolls does it take to bring the standard error down to $0.01$?
+:::
 
 ::: {.callout-important title="The $N^{-1/2}$ rate"}
 The sample mean of $N$ i.i.d. samples with finite variance $\sigma^2$ is unbiased, with
 $$\text{SE}(\hat\theta_N) = \frac{\sigma}{\sqrt N}.$$
-The error falls like $N^{-1/2}$ whatever the problem, and whatever its dimension; only the constant $\sigma$ depends on the problem. Halving the error costs four times as many samples, and one more correct decimal digit costs a hundred times as many.
+The error falls like $N^{-1/2}$ whatever the problem; only the constant $\sigma$ depends on the problem.
 :::
+
+You should find that halving the error costs four times as many samples, and one more correct digit costs a hundred times as many. For the die, the average of 100 rolls has standard error $0.171$, so the $3.8$ of the opening question is about $1.76$ standard errors above $3.5$, and it takes $29{,}167$ rolls to reach a standard error of $0.01$. @fig-pr-rate rolls the dice: the error of the average follows $\sigma/\sqrt N$ closely.
+
+```{ojs}
+//| output: false
+prDieErrors = averageErrors(VM.sampling.seededRandom(51), rollDie, 3.5, prCounts, 200)
+prDieSeries = {
+  const formula = []
+  for (const n of prCounts) formula.push({n, value: Math.sqrt(35 / 12 / n)})
+  return [
+    {label: "RMS error and middle 80% of runs", token: "fn", points: prDieErrors.points, key: "rms", kind: "band"},
+    {label: "σ / √N", token: "ink", points: formula, key: "value", kind: "line"}
+  ]
+}
+```
+
+:::: {#fig-pr-rate}
+
+<div class="ojs-chart-block ojs-svg-block">
+
+```{ojs}
+prRateFigure({series: prDieSeries, xDomain: [10, 10000], yDomain: [0.001, 1], xLabel: "Rolls (N)", yLabel: "|average − 3.5|"})
+```
+
+```{ojs}
+VM.ui.statRow([
+  {label: "RMS error", value: prOrder(prDieErrors.points, "rms"), title: prOrderTitle}
+])
+```
+
+</div>
+
+The error of the average of $N$ rolls of a die, over 200 runs.
+
+::::
+
+### Relative error {#sec-pr-relative}
 
 The standard error is in the units of $\theta$, so whether $0.01$ is small depends on the size of $\theta$. Dividing by $\theta$ removes the units.
 
@@ -150,17 +625,76 @@ For an estimator $\hat\theta_N$ of $\theta \ne 0$, the *relative standard error*
 $$\text{RSE}(\hat\theta_N) = \frac{\text{SE}(\hat\theta_N)}{|\theta|}.$$
 :::
 
-A relative standard error of $0.01$ means a typical error of 1% of $\theta$. For the sample mean it is $\sigma/(|\theta|\sqrt N)$, so a relative standard error of $\varepsilon$ takes
-$$N = \frac{\sigma^2}{\theta^2\,\varepsilon^2}$$
-samples. The rate is still $N^{-1/2}$, but the constant is now $\sigma/|\theta|$, and it is large when $\theta$ is small compared to $\sigma$. The standard example is a small probability $p = P(A)$, estimated by the fraction of samples in $A$. Here $\sigma^2 = p(1 - p)$, so
-$$\text{RSE}(\hat p_N) = \sqrt{\frac{1 - p}{p\,N}} \approx \frac{1}{\sqrt{p\,N}},$$
-and we need about $1/(p\,\varepsilon^2)$ samples: the standard error shrinks as $p \to 0$, while the relative standard error grows without bound. [Estimating integrals](../estimating-integrals/) meets this in high dimensions.
+A relative standard error of $0.01$ means a typical error of 1% of $\theta$, that is, about two correct significant digits.
 
-So the two ways to make a Monte Carlo estimate more accurate are more samples, which is slow, and a smaller $\sigma$, which is the subject of [Variance reduction](../variance-reduction/).
+::: {#exr-pr-rare}
+## Rare events are expensive
+Let $A$ be an event of probability $p$, and estimate $p$ by the fraction $\hat p_N$ of $N$ independent samples that land in $A$, which is the sample mean of the indicator $\mathbf{1}_A$. The relative standard error of an estimator is its standard error divided by the quantity it estimates (@def-relative-standard-error).
+
+a. Find $\text{SE}(\hat p_N)$ and $\text{RSE}(\hat p_N)$ in terms of $p$ and $N$.
+b. As $p \to 0$ with $N$ fixed, what happens to the standard error? What happens to the relative standard error?
+c. Solve for the $N$ that gives a relative standard error $\varepsilon$. Evaluate it for $p = 10^{-6}$ and $\varepsilon = 0.1$.
+d. Your answer to (c) is close to $1/(p\,\varepsilon^2)$. The expected number of samples that land in $A$ is $Np$. Restate (c) as a rule about how many *hits* we need to see.
+:::
+
+You should find
+$$\text{RSE}(\hat p_N) = \sqrt{\frac{1 - p}{p\,N}} \approx \frac{1}{\sqrt{p\,N}},$$
+so the standard error shrinks as $p \to 0$ while the relative standard error grows without bound. A 10% relative error needs about 100 hits, whatever $p$ is, and for $p = 10^{-6}$ that means about $10^8$ samples. The rate is still $N^{-1/2}$, but the constant $\sigma/|\theta|$ is enormous when $\theta$ is small compared to $\sigma$. [Estimating integrals](../estimating-integrals/#sec-int-ball) meets this in high dimensions, where the ball fills a vanishing fraction of the cube around it.
+
+So there are two ways to make a Monte Carlo estimate more accurate: more samples, which is slow, and a smaller $\sigma$, which is the subject of [Variance reduction](../variance-reduction/).
+
+### Estimating the variance {#sec-pr-sample-variance}
+
+The standard error $\sigma/\sqrt N$ contains $\sigma$, which is usually as unknown as $\theta$ itself. So we estimate it from the same samples. The natural guess is to average the squared deviations from the sample mean, but there is a subtlety in what to divide by.
+
+::: {#exr-pr-sample-variance}
+## Why $N - 1$?
+Let $X_1, \ldots, X_N$ be i.i.d. with mean $\mu$ and variance $\sigma^2$, and let $\bar X = \frac{1}{N}\sum_{i=1}^N X_i$ be their average.
+
+a. Show that
+$$\sum_{i=1}^N (X_i - \bar X)^2 = \sum_{i=1}^N (X_i - \mu)^2 - N(\bar X - \mu)^2.$$
+(This is the pattern of @rem-pr-pythagoras once more: split $X_i - \mu = (X_i - \bar X) + (\bar X - \mu)$.)
+b. Take expectations of both sides, using @exr-pr-sample-mean (b) for the last term, to show that $\mathbb{E}\big[\sum_i (X_i - \bar X)^2\big] = (N - 1)\,\sigma^2$.
+c. What is the bias of the estimator $\frac{1}{N}\sum_i (X_i - \bar X)^2$ of $\sigma^2$? Does it overestimate or underestimate?
+d. Part (a) says that the deviations from $\bar X$ are, in total, smaller than the deviations from the true mean $\mu$. Why should that be? (Which number $c$ minimizes $\sum_i (X_i - c)^2$?)
+:::
+
+::: {#def-sample-variance}
+## Sample variance
+The *sample variance* of $X_1, \ldots, X_N$ is
+$$S_N^2 = \frac{1}{N - 1}\sum_{i=1}^{N}\big(X_i - \bar X\big)^2,$$
+and $S_N = \sqrt{S_N^2}$ is the *sample standard deviation*. By @exr-pr-sample-variance, $S_N^2$ is an unbiased estimator of $\sigma^2$.
+:::
+
+In practice we report $S_N/\sqrt N$ as the standard error of a sample mean. Is unbiasedness really what we want from an estimator, though? The next exercise shows that it is not sacred.
+
+::: {#exr-pr-shrink}
+## Unbiased is not the same as best
+Let $\bar X$ be the average of $N$ i.i.d. samples with mean $\mu \ne 0$ and variance $\sigma^2$. For a constant $c$, consider $c\,\bar X$ as an estimator of $\mu$.
+
+a. Find the bias, the variance and the MSE of $c\,\bar X$.
+b. Find the $c$ that minimizes the MSE. Is it larger or smaller than $1$? Can you see why shrinking $\bar X$ a little toward zero helps?
+c. Why can we not use the estimator from (b) in practice?
+d. For the average of $N = 100$ rolls of a die, with $\mu = 7/2$ and $\sigma^2 = 35/12$, by what percentage does the best $c$ lower the MSE?
+:::
+
+You should find that the best constant is $c^* = \mu^2/(\mu^2 + \sigma^2/N)$, slightly less than $1$: the biased estimator $c^*\bar X$ has a smaller mean squared error than the unbiased $\bar X$. It trades a little bias for a little less variance. For the die the gain is only $0.24\%$, and $c^*$ depends on the very number we are estimating, so nobody would use it. But the lesson is worth keeping: what we care about is the MSE, and an unbiased estimator is simply one whose MSE is easy to compute.
+
 
 ## Limit theorems {#sec-limit-theorems}
 
-The standard error says how large the error typically is. Two theorems say more: the error goes to zero, and for large $N$ its distribution is normal.
+The standard error says how large the error of a sample mean typically is. Can we turn "typically" into a probability? Let us first see how far the mean and the variance alone can take us.
+
+::: {#exr-pr-chebyshev}
+## Chebyshev's inequality
+a. Let $Y \ge 0$ be a random variable and $a > 0$. Explain why $a\,\mathbf{1}_{\{Y \ge a\}} \le Y$, and take expectations to get *Markov's inequality* $P(Y \ge a) \le \mathbb{E}[Y]/a$.
+b. Let $X$ have mean $\mu$ and variance $\sigma^2$. Apply (a) to $Y = (X - \mu)^2$ to get *Chebyshev's inequality*
+$$P(|X - \mu| \ge \varepsilon) \le \frac{\sigma^2}{\varepsilon^2}.$$
+c. Let $\bar X_N$ be the average of $N$ i.i.d. samples with mean $\mu$ and variance $\sigma^2$. Bound $P(|\bar X_N - \mu| \ge \varepsilon)$. What happens as $N \to \infty$, for a fixed $\varepsilon$?
+d. For the average of $N = 100$ rolls of a die ($\mu = 7/2$, $\sigma^2 = 35/12$), bound the probability that the average is at least $0.3$ away from $3.5$.
+:::
+
+Part (c) is the *weak law of large numbers*: the probability that the sample mean is off by more than any fixed $\varepsilon$ goes to zero. For the die, Chebyshev's inequality says that an average of $3.8$ or more, or of $3.2$ or less, has probability at most $0.324$. This is true, but as we will see it is far from sharp, because the inequality has to hold for every distribution with that variance. Two theorems say much more. The first strengthens the weak law.
 
 ::: {#thm-lln}
 ## Strong law of large numbers
@@ -168,7 +702,7 @@ Let $X_1, X_2, \ldots$ be i.i.d. with $\mathbb{E}[|X_1|] < \infty$ and $\mathbb{
 $$\frac{1}{N}\sum_{i=1}^{N} X_i \to \mu \quad \text{as } N \to \infty.$$
 :::
 
-An estimator $\hat\theta_N$ with $\hat\theta_N \to \theta$ is called *consistent*. The law of large numbers says the sample mean is consistent as soon as $\mathbb{E}[|g(X)|] < \infty$, even when $\sigma^2$ is infinite. It gives no rate.
+An estimator $\hat\theta_N$ with $\hat\theta_N \to \theta$ is called *consistent*. So the law of large numbers [@durrett2019, Section 2.4] says that the sample mean is consistent as soon as $\mathbb{E}[|g(X)|] < \infty$, even when the variance is infinite. But it gives no rate. The second theorem [@durrett2019, Section 3.4] gives the rate, and the whole shape of the error.
 
 ::: {#thm-clt}
 ## Central limit theorem
@@ -177,21 +711,190 @@ $$P\left(\frac{\bar X_N - \mu}{\sigma/\sqrt N} \le z\right) \to \Phi(z) \quad \t
 where $\Phi$ is the CDF of the standard normal distribution $\mathcal{N}(0, 1)$.
 :::
 
-In words: for large $N$, the sample mean is approximately $\mathcal{N}(\mu, \sigma^2/N)$. The variance $\sigma^2/N$ is exact for every $N$; the theorem adds that the *shape* becomes normal.
+In words: for large $N$, the sample mean is approximately $\mathcal{N}(\mu, \sigma^2/N)$. We already knew its mean $\mu$ and its variance $\sigma^2/N$, and these are exact for every $N$. What the theorem adds is that the *shape* of its distribution becomes normal, whatever the distribution of the samples.
 
-::: {#rem-heavy-tails .remark}
-## Infinite variance
-The central limit theorem needs $\sigma^2 < \infty$. Without it, the sample mean can still converge (by @thm-lln) but slower than $N^{-1/2}$, and without a normal limit. For example, if $U$ is uniform on $(0, 1)$, then $g(U) = U^{-2/3}$ has finite mean $3$ but infinite variance. Estimating $\int_0^1 x^{-2/3}\,dx = 3$ by a sample mean converges, but error bars computed from $\sigma/\sqrt N$ are meaningless. Importance sampling is one way out.
+The app below shows this happening. It repeats the same experiment 2,000 times: draw $N$ samples from the chosen distribution and average them. It then plots a histogram of the 2,000 averages, each one *standardized* by subtracting $\mu$ and dividing by $\sigma/\sqrt N$, against the standard normal density.
+
+
+```{ojs}
+//| output: false
+cltRuns = 2000
+cltMaxN = 500
+cltDefaultSeed = 1
+cltDefaultN = 10
+cltDefaultKey = "die"
+
+cltTraceOptions = ["Standardized averages", "Standard normal density"]
+cltTraceColors = new Map([
+  ["Standardized averages", chartColors.fn],
+  ["Standard normal density", chartColors.alt]
+])
+```
+
+
+<div class="vm-app" id="clt-app">
+
+<div class="ojs-panel ojs-row">
+
+```{ojs}
+// cltKey: a key of `distributions`. An unknown URL value falls back.
+viewof cltKey = {
+  const keys = Object.keys(distributions)
+  let initial = String(VM.ui.urlParam("clt_dist", cltDefaultKey))
+  if (!keys.includes(initial)) initial = cltDefaultKey
+  return Inputs.select(keys, {value: initial, label: "Distribution of one sample", format: key => distributions[key].label})
+}
+```
+
+```{ojs}
+// Draws fresh samples. The first draw (on page load) uses the seed in the
+// URL, so a shared link reproduces the same histogram.
+viewof cltRedraw = {
+  const button = Inputs.button("Draw new samples", {value: 0, reduce: v => v + 1})
+  button.classList.add("ojs-end")
+  return button
+}
+```
+
+</div>
+
+
+```{ojs}
+//| output: false
+cltSeed = {
+  if (cltRedraw === 0) return VM.ui.urlParam("clt_seed", cltDefaultSeed)
+  return Math.floor(Math.random() * 1e9)
+}
+```
+
+```{ojs}
+//| output: false
+cltDistribution = distributions[cltKey]
+```
+
+```{ojs}
+//| output: false
+// cltRunning: every experiment's running sums up to cltMaxN samples, drawn
+// once per seed and distribution. The N slider only chooses how many samples
+// of each experiment to average, so moving it never redraws them.
+cltRunning = runningSums(VM.sampling.seededRandom(cltSeed), cltDistribution, cltRuns, cltMaxN)
+```
+
+```{ojs}
+//| output: false
+cltSummary = averagesSummary(cltRunning, cltDistribution, cltN)
+```
+
+```{ojs}
+//| output: false
+cltPlot = VM.plotting.persistentPlot({height: "380px"})
+```
+
+```{ojs}
+//| output: false
+cltShow = new Set(cltTraces)
+```
+
+
+<div class="ojs-chart-block">
+
+```{ojs}
+{
+  // Bars about 1/4 wide from -4 to 4, lined up with the values a discrete
+  // average can take; an average further out is counted in the end bar.
+  const bins = standardizedHistogram(cltRunning, cltDistribution, cltN)
+  const curve = VM.distributions.sampleCurve(x => VM.distributions.normalPdf(x, 0, 1), -4, 4)
+
+  // The axis fits the normal density, and grows only when a bar is taller.
+  let top = 0.5
+  for (const density of bins.densities) top = Math.max(top, 1.05 * density)
+
+  const data = []
+  if (cltShow.has("Standardized averages")) {
+    data.push({x: bins.centers, y: bins.densities, type: "bar", width: bins.width, name: "Standardized averages", showlegend: false,
+      marker: {color: VM.plotting.alpha(chartColors.fn, 0.35), line: {color: chartColors.fn, width: 1}}, hoverinfo: "skip"})
+  }
+  if (cltShow.has("Standard normal density")) {
+    data.push({x: curve.xs, y: curve.ys, type: "scatter", mode: "lines", name: "Standard normal density", showlegend: false,
+      line: {color: chartColors.alt, width: 2.5}, hoverinfo: "skip"})
+  }
+
+  return cltPlot(data, {
+    xaxis: {range: [-4, 4], zeroline: false, title: "standardized average"},
+    yaxis: {range: [0, top], zeroline: false, title: "density"},
+    bargap: 0,
+    hovermode: false,
+    uirevision: "static",
+    autosize: true
+  })
+}
+```
+
+```{ojs}
+viewof cltTraces = {
+  const items = []
+  for (const label of cltTraceOptions) items.push({label, color: cltTraceColors.get(label)})
+  return VM.ui.legendOverlay(items, {value: cltTraceOptions})
+}
+```
+
+<div class="ojs-chart-controls">
+
+```{ojs}
+viewof cltN = {
+  const initial = Math.min(cltMaxN, Math.max(2, Math.round(VM.ui.urlParam("clt_n", cltDefaultN))))
+  const slider = Inputs.range([2, cltMaxN], {step: 1, value: initial, label: "Samples N"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+</div>
+
+```{ojs}
+VM.ui.statRow([
+  {label: "Mean of averages", value: cltSummary.mean.toFixed(4), title: "the mean of the 2,000 averages"},
+  {label: "SD of averages", value: cltSummary.sd.toFixed(4), title: "the standard deviation of the 2,000 averages"},
+  {label: "Covered, true σ", value: prPercent(cltSummary.coverage),
+    title: "the fraction of experiments whose interval average ± 1.96 σ/√N contains μ"},
+  {label: "Covered, using S", value: prPercent(cltSummary.coverageS),
+    title: "the fraction of experiments whose interval average ± 1.96 S/√N contains μ, S the experiment's own sample standard deviation"}
+])
+```
+
+</div>
+
+</div>
+
+
+```{ojs}
+//| output: false
+cltUrlSync = VM.ui.syncUrlParams({
+  clt_dist: [cltKey, cltDefaultKey],
+  clt_n: [cltN, cltDefaultN],
+  clt_seed: [cltSeed, cltDefaultSeed]
+})
+```
+
+
+::: {#exr-pr-clt}
+## The die, at last
+Let $\bar X_N$ be the average of $N$ rolls of a fair die, which has mean $\mu = 7/2$ and variance $\sigma^2 = 35/12$ per roll. Write $\Phi$ for the CDF of the standard normal distribution; you will need $\Phi(1.76) \approx 0.961$.
+
+a. Use the central limit theorem (@thm-clt) to approximate $P(|\bar X_{100} - 3.5| \ge 0.3)$. Compare with Chebyshev's bound from @exr-pr-chebyshev (d).
+b. A friend reports an average of $3.8$ over 100 rolls. Is that good evidence that the die is loaded?
+c. In [the app](#clt-app), choose *A fair die* and set *Samples N* to $100$. Predict *SD of averages* before you look. Does *Mean of averages* differ from $3.5$ by more than you would expect of an average of $2{,}000 \times 100$ rolls?
+d. Choose *Exponential, rate 1* and set *Samples N* to $2$, then $10$, then $100$. On which side is the histogram's long tail, and why? About how many samples does it take for the histogram to look normal? Compare with *Uniform on [0, 1]* at $N = 2$ and $N = 10$.
+e. The readout *Covered, true σ* is the fraction of the 2,000 experiments in which $|\bar X_N - \mu| \le 1.96\,\sigma/\sqrt N$. What does the central limit theorem predict for it, given that $\Phi(1.96) \approx 0.975$?
 :::
 
-### Confidence intervals
+You should find a probability of about $0.08$, four times smaller than Chebyshev's bound. The exact probability, which can be computed from the distribution of the sum of 100 dice, is $0.084$. So a fair die gives an average as far from $3.5$ as $3.8$ about one time in twelve: unusual, but hardly proof of a loaded die. Notice also how quickly the normal shape appears. The uniform distribution is symmetric, and its averages look normal by $N = 10$. The exponential distribution is skewed to the right, and its averages are still visibly skewed at $N = 10$, and much less so by $N = 100$.
+
+### Confidence intervals {#sec-pr-ci}
 
 The central limit theorem turns the standard error into a statement with a probability. For large $N$,
 $$P\left(|\hat\theta_N - \theta| \le z\,\frac{\sigma}{\sqrt N}\right) \approx P(|Z| \le z) = 2\Phi(z) - 1, \qquad Z \sim \mathcal{N}(0, 1).$$
-
-The standard deviation $\sigma$ is usually as unknown as $\theta$ itself. We replace it by the *sample standard deviation* $S_N$, the square root of the sample variance
-$$S_N^2 = \frac{1}{N - 1}\sum_{i=1}^{N}\big(g(X_i) - \hat\theta_N\big)^2.$$
-The factor $1/(N - 1)$ makes $S_N^2$ unbiased for $\sigma^2$. Since $S_N \to \sigma$, replacing $\sigma$ by $S_N$ does not change the limit.
+Since we don't know $\sigma$, we replace it by the sample standard deviation $S_N$ of the samples $g(X_1), \ldots, g(X_N)$ (@def-sample-variance). By the law of large numbers $S_N \to \sigma$, and so the replacement does not change the limit.
 
 ::: {#def-confidence-interval}
 ## Confidence interval
@@ -200,42 +903,333 @@ $$\left[\hat\theta_N - z_{1-\alpha/2}\,\frac{S_N}{\sqrt N},\; \hat\theta_N + z_{
 where $z_{1-\alpha/2} = \Phi^{-1}(1 - \alpha/2)$. For a 95% interval, $z_{0.975} \approx 1.96$.
 :::
 
-The interval is random; $\theta$ is not. A 95% interval means that if we repeat the experiment many times, about 95% of the intervals contain $\theta$. The half-width $1.96\,S_N/\sqrt N$ also tells us how many samples we need: for a half-width $\varepsilon$, about
-$$N \approx \left(\frac{1.96\,\sigma}{\varepsilon}\right)^2,$$
-with $\sigma$ estimated from a small pilot run.
-
 | Confidence level $1 - \alpha$ | 68% | 90% | 95% | 99% |
 |---|---|---|---|---|
 | $z_{1-\alpha/2}$ | $1.00$ | $1.645$ | $1.96$ | $2.576$ |
 
+Notice that it is the interval that is random, and not $\theta$. A 95% interval is the output of a recipe which, if the experiment is repeated many times, produces intervals that contain $\theta$ about 95% of the time. The readout *Covered, using S* in [the app](#clt-app) counts exactly this.
+
+::: {#exr-pr-ci}
+## How many samples?
+Let $\hat\theta_N$ be the sample mean of $N$ i.i.d. samples with standard deviation $\sigma$ (@def-sample-mean), and consider its 95% confidence interval (@def-confidence-interval).
+
+a. The *half-width* of the interval is $1.96\,S_N/\sqrt N$. Treating $S_N$ as equal to $\sigma$, how many samples give a half-width $\varepsilon$?
+b. How many rolls of a die ($\sigma^2 = 35/12$) give a 95% interval of half-width $0.01$ for its mean? Compare with @exr-pr-sample-mean (e), where the *standard error* was $0.01$.
+c. In practice $\sigma$ is unknown before the simulation is run. Describe a two-stage procedure that chooses $N$.
+d. Chebyshev's inequality (@exr-pr-chebyshev) also gives an interval that contains $\theta$ with probability at least 95%, without any appeal to a limit. Find its half-width in terms of $\sigma$ and $N$. How many times more samples does it need than the normal interval for the same half-width?
+:::
+
+You should find $N \approx (1.96\,\sigma/\varepsilon)^2$, which for the die is $112{,}047$ rolls. In practice one estimates $\sigma$ from a small pilot run and then chooses $N$. Chebyshev's interval has half-width $4.47\,\sigma/\sqrt N$, and so it needs $5.2$ times as many samples: that is the price of making no assumption on the shape of the distribution.
+
+### When the interval lies {#sec-pr-coverage}
+
+The confidence interval rests on two approximations: the distribution of the sample mean is nearly normal, and $S_N$ is nearly $\sigma$. Both are statements about large $N$. How large is large? It depends on the distribution, and the bad case is one we have already met.
+
+::: {#exr-pr-coverage}
+## A confident wrong answer
+Let $A$ be an event of probability $p = 0.02$. Draw $N = 50$ independent samples and let $\hat p$ be the fraction that land in $A$. The 95% confidence interval for $p$ is $\hat p \pm 1.96\,S_N/\sqrt N$, where $S_N$ is the sample standard deviation of the 50 indicators (@def-sample-variance).
+
+a. What is the probability that none of the 50 samples lands in $A$?
+b. When that happens, what are $\hat p$ and $S_N$? What interval does the recipe report, and does it contain $p$?
+c. Conclude that the "95%" interval contains $p$ at most 64% of the time.
+d. Check this in [the app](#clt-app): choose *Coin with p = 0.02* and set *Samples N* to $50$. Compare *Covered, using S* with *Covered, true σ*. Which of the two approximations has failed? Does the histogram look normal?
+e. Now move *Samples N* up to $500$. How many samples in $A$ do you expect at that $N$? What has happened to the coverage?
+:::
+
+You should find that 36% of the time no sample lands in $A$. The estimate is then $0$, the estimated standard error is also $0$, and the recipe reports the interval $[0, 0]$ with complete confidence. The exact coverage of the "95%" interval is $63.5\%$. It recovers slowly as the expected number of hits $Np$ grows: it is $92.8\%$ at $N = 500$, where we expect ten hits, and reaches $95\%$ only around $N = 1000$. This is the same failure as the missed ball of [Estimating integrals](../estimating-integrals/#sec-int-ball), and the rule of @exr-pr-rare (d) is the cure: do not trust an estimate of a probability, or its error bar, until it rests on a good number of hits.
+
+### Heavy tails {#sec-pr-heavy}
+
+The central limit theorem assumes $\sigma^2 < \infty$. This is not a technicality. Let $U$ be uniform on $(0, 1)$ and consider estimating
+$$\int_0^1 x^{-a}\,dx = \mathbb{E}[U^{-a}]$$
+by a sample mean, for an exponent $0 < a < 1$. The integrand blows up at $0$, so now and then a sample lands near $0$ and contributes an enormous value.
+
+::: {#exr-pr-heavy}
+## One sample dominates
+Let $U$ be uniform on $(0, 1)$ and $Y = U^{-a}$ with $0 < a < 1$. Let $\bar Y_N$ be the average of $N$ independent copies $Y_1, \ldots, Y_N$ of $Y$.
+
+a. Compute $\mathbb{E}[Y]$ and $\mathbb{E}[Y^2]$. For which $a$ is the variance of $Y$ finite?
+b. Which of the two limit theorems (@thm-lln, @thm-clt) applies when $a = 1/3$? When $a = 2/3$?
+c. Take $a = 2/3$ from now on. Show that $P(Y > y) = y^{-3/2}$ for $y \ge 1$.
+d. The largest of the $N$ samples is typically near the level $y_N$ that one sample exceeds with probability $1/N$. Find $y_N$. How much does that single sample contribute to the average $\bar Y_N$?
+e. Compare your answer to (d) with the $N^{-1/2}$ rate. Which is larger for large $N$?
+:::
+
+You should find that the variance is finite only for $a < 1/2$. For $a = 2/3$ the mean is $3$ and the sample mean still converges to it by the law of large numbers, but the largest sample alone is of order $N^{2/3}$, and it shifts the average by about $N^{-1/3}$. That is far more than $N^{-1/2}$: at $N = 10{,}000$ it is $0.046$ against $0.01$. The error of the sample mean is then dominated by its largest few terms, it falls only like $N^{-1/3}$, and its limiting distribution is not normal [@feller1971]. @fig-pr-heavy compares the two exponents. Since the mean squared error is infinite for $a = 2/3$, the figure shows the median of the error over the runs instead.
+
+```{ojs}
+//| output: false
+prLightErrors = averageErrors(VM.sampling.seededRandom(52), powerSample(1 / 3), 1.5, prCounts, 200)
+prHeavyErrors = averageErrors(VM.sampling.seededRandom(62), powerSample(2 / 3), 3, prCounts, 200)
+prHeavySeries = [
+  {label: "a = 2/3: infinite variance", token: "alt", points: prHeavyErrors.points, key: "median", kind: "band"},
+  {label: "a = 1/3: finite variance", token: "fn", points: prLightErrors.points, key: "median", kind: "band"}
+]
+```
+
+:::: {#fig-pr-heavy}
+
+<div class="ojs-chart-block ojs-svg-block">
+
+```{ojs}
+prRateFigure({series: prHeavySeries,
+  references: [{label: "N⁻¹ᐟ³", order: 1 / 3, at: 4}, {label: "N⁻¹ᐟ²", order: 0.5, at: 0.05}],
+  xDomain: [10, 10000], yDomain: [0.001, 10], xLabel: "Samples (N)", yLabel: "|average − mean|"})
+```
+
+```{ojs}
+VM.ui.statRow([
+  {label: "a = 1/3", value: prOrder(prLightErrors.points, "median"), title: prOrderTitle},
+  {label: "a = 2/3", value: prOrder(prHeavyErrors.points, "median"), title: prOrderTitle},
+  {label: "Covered, a = 1/3", value: prPercent(prLightErrors.coverage),
+    title: "the fraction of runs whose interval average ± 1.96 S/√N contains the mean, at N = 10,000"},
+  {label: "Covered, a = 2/3", value: prPercent(prHeavyErrors.coverage),
+    title: "the fraction of runs whose interval average ± 1.96 S/√N contains the mean, at N = 10,000"}
+])
+```
+
+</div>
+
+The sample mean of $U^{-a}$: the median error over 200 runs, and the band holding the middle 80% of runs.
+
+::::
+
+The two fitted orders are close to $1/2$ and $1/3$. The last two readouts are the fraction of runs in which the usual 95% interval, computed from $S_N$, contains the true mean at $N = 10{,}000$. With finite variance it is close to 95%. With infinite variance it is only about 80%, and no amount of extra samples repairs it: $S_N$ has no limit to converge to, so the error bars are meaningless. An integrand with a singularity is a warning sign, and [Variance reduction](../variance-reduction/) discusses importance sampling, which is one way out.
+
+
 ## The delta method {#sec-delta-method}
 
-Many estimators are not averages but smooth functions $g(\hat p)$ of an average $\hat p$ of mean $p$: Buffon's estimator of $\pi$ is $\frac{2\ell}{t}\cdot\frac{1}{\hat p}$. Since $g$ is not linear, in general
+Many estimators are not averages but smooth functions $g(\hat p)$ of an average $\hat p$ with mean $p$. Buffon's estimator of $\pi$ is $\frac{2\ell}{t}\cdot\frac{1}{\hat p}$, for example, and the sample standard deviation is the square root of an (almost) average. Since $g$ is not linear, in general
 $$\mathbb{E}[g(\hat p)] \ne g(\mathbb{E}[\hat p]),$$
-so $g(\hat p)$ is biased. A Taylor expansion of $g$ about $p$ approximates both its bias and its variance.
+so we should expect $g(\hat p)$ to be biased. How large is the bias, and what is the standard error? Let us start with an example in which everything can be computed exactly.
 
-For the bias, expand to second order: $g(\hat p) \approx g(p) + g'(p)(\hat p - p) + \tfrac12 g''(p)(\hat p - p)^2$. Taking expectations, the linear term vanishes, and
+Suppose we flip a coin with unknown success probability $p$ and want to estimate not $p$ but the variance $p(1 - p)$ of one flip. The obvious estimator plugs in the fraction of successes: $g(\hat p) = \hat p\,(1 - \hat p)$.
+
+::: {#exr-pr-plugin}
+## A plug-in estimator
+Let $\hat p$ be the fraction of successes in $N$ independent flips of a coin with success probability $p$, so that $\mathbb{E}[\hat p] = p$ and $\text{Var}(\hat p) = p(1 - p)/N$. Let $g(x) = x(1 - x)$.
+
+a. Compute $\mathbb{E}[\hat p^{\,2}]$ from the mean and the variance of $\hat p$.
+b. Compute $\mathbb{E}[g(\hat p)]$ and the bias of $g(\hat p)$ as an estimator of $p(1 - p)$. Does it overestimate or underestimate?
+c. Multiply $g(\hat p)$ by a constant to make it unbiased. Have you seen this constant before? (The flips are $0$s and $1$s. Compute $\sum_i (X_i - \bar X)^2$ for them.)
+d. Expand $g$ to second order about $p$, $g(\hat p) \approx g(p) + g'(p)(\hat p - p) + \tfrac12 g''(p)(\hat p - p)^2$, and take expectations. Compare with (b). Why is the approximation exact here?
+:::
+
+You should find that the bias is exactly $-p(1 - p)/N$, and that removing it turns the plug-in estimator into the sample variance $S_N^2$ of the flips: this is the $N - 1$ of @exr-pr-sample-variance from another direction. The computation in (d) works for any smooth $g$, with an error that is of smaller order.
+
+::: {.callout-important title="The bias of a function of an average"}
+For a smooth function $g$ and an average $\hat p$ with mean $p$,
 $$\text{Bias}(g(\hat p)) \approx \tfrac12\, g''(p)\,\text{Var}(\hat p).$$
-Since $\text{Var}(\hat p)$ is of order $1/N$, the bias shrinks like $1/N$. Its sign is the sign of $g''$: a convex $g$ overestimates on average (Jensen's inequality, $\mathbb{E}[g(\hat p)] \ge g(\mathbb{E}[\hat p])$).
+Since $\text{Var}(\hat p)$ is of order $1/N$, the bias is of order $1/N$. Its sign is the sign of $g''(p)$.
+:::
 
-For the variance, the first order is enough. This is the *delta method*:
+The sign has a name. If $g$ is convex then $\mathbb{E}[g(\hat p)] \ge g(\mathbb{E}[\hat p])$, which is *Jensen's inequality*, and so a convex function of an unbiased estimator overestimates on average, and a concave one underestimates.
+
+::: {#exr-pr-sd-bias}
+## The sample standard deviation is biased
+The sample variance $S_N^2$ is an unbiased estimator of $\sigma^2$ (@def-sample-variance). Is the sample standard deviation $S_N = \sqrt{S_N^2}$ an unbiased estimator of $\sigma$? If not, which way is it off, and how fast does its bias shrink with $N$? Assume that $\text{Var}(S_N^2)$ is of order $1/N$.
+:::
+
+For the standard error, the first-order term of the expansion is enough. Since $g(\hat p) \approx g(p) + g'(p)(\hat p - p)$, and the first term is a constant,
 $$\text{Var}(g(\hat p)) \approx g'(p)^2\,\text{Var}(\hat p), \qquad \text{SE}(g(\hat p)) \approx |g'(p)|\,\text{SE}(\hat p).$$
+This approximation is called the *delta method* [@casella2002, Section 5.5]. Let us try it on the coin.
 
-So the bias is of order $1/N$, while the standard error is of order $N^{-1/2}$. For large $N$ the squared bias is negligible in the MSE, and the error still falls at the $N^{-1/2}$ rate, with the constant multiplied by $|g'(p)|$. [Estimating $\pi$](../estimating-pi/) works this out for Buffon's needle.
+::: {#exr-pr-delta}
+## The delta method, and where it fails
+As in @exr-pr-plugin, $\hat p$ is the fraction of successes in $N$ flips of a coin with success probability $p$, and $g(\hat p) = \hat p\,(1 - \hat p)$ estimates $p(1 - p)$ with bias $-p(1 - p)/N$.
+
+a. Use the delta method to approximate $\text{SE}(g(\hat p))$ in terms of $p$ and $N$.
+b. Find the ratio $|\text{Bias}|/\text{SE}$ for $p \ne 1/2$. What happens to it as $N \to \infty$? Which term dominates the MSE?
+c. At $p = 1/2$ your formula in (a) gives a standard error of zero. Is $g(\hat p)$ really constant there? Write $g(\hat p) = \tfrac14 - (\hat p - \tfrac12)^2$ and explain what has gone wrong.
+d. For a fair coin, $\mathbb{E}\big[(\hat p - \tfrac12)^4\big] = (3N - 2)/(16N^3)$. Use this to find $\text{Var}(g(\hat p))$ at $p = 1/2$ exactly. How does the standard error depend on $N$ now?
+e. Find the limit of $|\text{Bias}|/\text{SE}$ at $p = 1/2$ as $N \to \infty$. Is the bias still negligible?
+:::
+
+You should find $\text{SE}(g(\hat p)) \approx |1 - 2p|\sqrt{p(1 - p)/N}$. For $p \ne 1/2$ this is of order $N^{-1/2}$ while the bias is of order $1/N$, so their ratio shrinks like $N^{-1/2}$: for large $N$ the squared bias is negligible in the MSE, and the error falls at the usual rate with the constant multiplied by $|g'(p)|$. This is the typical situation, and [Estimating $\pi$](../estimating-pi/#sec-buffon-estimator) works it out for Buffon's needle.
+
+But at $p = 1/2$ the function $g$ has its maximum, $g'(p) = 0$, and the first-order term vanishes. The estimator is then a *square* of the small quantity $\hat p - \tfrac12$, so its standard error is $\sqrt{(N - 1)/(8N^3)} \approx 0.354/N$. That is much smaller than $N^{-1/2}$, which is good news, but the bias $-0.25/N$ is now of the same order, and their ratio tends to $1/\sqrt2 \approx 0.71$ instead of zero. In other words, the bias can no longer be ignored! @fig-pr-delta shows the exact bias and standard error. Move the slider to $p = 0.5$ and watch the slope of the standard error change.
+
+<div class="ojs-panel ojs-grid">
+
+```{ojs}
+viewof prCoin = {
+  const slider = Inputs.range([0.05, 0.5], {step: 0.05, value: 0.3, label: "Success probability p"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+</div>
+
+```{ojs}
+//| output: false
+prCoinPaused = prPaused(viewof prCoin)
+```
+
+```{ojs}
+//| output: false
+// Exact sums over the binomial distribution: nothing here is simulated.
+prPlugin = pluginVarianceCurve(prCoinPaused, prCounts)
+prPluginSeries = [
+  {label: "Standard error", token: "fn", points: prPlugin, key: "stdError", kind: "exact"},
+  {label: "Delta method", token: "ink", points: prPlugin, key: "delta", kind: "line"},
+  {label: "|Bias|", token: "alt", points: prPlugin, key: "bias", kind: "exact"}
+]
+```
+
+:::: {#fig-pr-delta}
+
+<div class="ojs-chart-block ojs-svg-block">
+
+```{ojs}
+prRateFigure({series: prPluginSeries,
+  references: [{label: "N⁻¹ᐟ²", order: 0.5, at: 0.3}, {label: "N⁻¹", order: 1, at: 0.003}],
+  xDomain: [10, 10000], yDomain: [1e-6, 1], xLabel: "Flips (N)", yLabel: "bias and standard error",
+  title: `The plug-in estimator at p = ${prCoinPaused}`})
+```
+
+```{ojs}
+{
+  const last = prPlugin[prPlugin.length - 1]
+  return VM.ui.statRow([
+    {label: "Standard error", value: prOrder(prPlugin, "stdError"), title: prOrderTitle},
+    {label: "|Bias|", value: prOrder(prPlugin, "bias"), title: prOrderTitle},
+    {label: "|Bias| / SE", value: (last.bias / last.stdError).toFixed(3), title: "at N = 10,000"}
+  ])
+}
+```
+
+</div>
+
+The exact bias and standard error of $\hat p\,(1 - \hat p)$ as an estimator of $p(1 - p)$.
+
+::::
+
 
 ## Dependent samples {#sec-dependent-samples}
 
-Markov chain Monte Carlo produces samples $X_1, X_2, \ldots$ that are identically distributed (in the long run) but *not* independent: each sample is a small step from the previous one. Linearity still makes their average unbiased in the long run, but the variance of a sum now includes the covariances, and positively correlated samples have a larger variance than independent ones,
+Everything so far has assumed independent samples. Markov chain Monte Carlo produces samples $X_1, X_2, \ldots$ that are identically distributed, at least in the long run, but *not* independent: each sample is a small step from the previous one. What survives?
+
+The mean does. Linearity needs no independence, so the average of identically distributed samples is unbiased however they depend on each other. The variance does not: the variance of a sum includes the covariances, as in the callout of [Independence and sums](#sec-pr-sums). If every $X_i$ has variance $\sigma^2$, then dividing each covariance by $\sigma^2$ turns it into the *correlation* $\text{Corr}(X_i, X_j) = \text{Cov}(X_i, X_j)/\sigma^2$, a number between $-1$ and $1$, and the rule reads
 $$\text{Var}(\bar X_N) = \frac{\sigma^2}{N}\Big(1 + \frac{2}{N}\sum_{i < j}\text{Corr}(X_i, X_j)\Big).$$
-The *effective sample size* is the number of independent samples that would give the same variance. A strongly correlated chain of length $N$ can be worth far fewer than $N$ independent samples; [Markov chains](../markov-chains/) and the MCMC chapters measure this.
+So positively correlated samples have a larger variance than independent ones. How much larger? Let us look at two extreme ways in which samples can be correlated.
+
+::: {#exr-pr-shared}
+## Shared noise does not average out
+Let $X_1, \ldots, X_N$ each have mean $\mu$ and variance $\sigma^2$, and suppose every pair has the same correlation $\rho$: $\text{Corr}(X_i, X_j) = \rho$ for all $i \ne j$. Let $\bar X_N$ be their average.
+
+a. Compute $\text{Var}(\bar X_N)$ in terms of $\sigma^2$, $\rho$ and $N$.
+b. For $\rho > 0$, what happens as $N \to \infty$? Does the average converge to $\mu$?
+c. Here is a way to make such samples: $X_i = \mu + \sigma\big(\sqrt{\rho}\;W + \sqrt{1 - \rho}\;Z_i\big)$, where $W, Z_1, \ldots, Z_N$ are independent with mean $0$ and variance $1$. Check that each $X_i$ has variance $\sigma^2$ and each pair has correlation $\rho$. Use this model to explain your answer to (b).
+d. A variance cannot be negative. What does (a) then say about how negative $\rho$ can be? Interpret this for $N = 2$, and for large $N$.
+:::
+
+You should find $\text{Var}(\bar X_N) = \frac{\sigma^2}{N}\big(1 + (N - 1)\rho\big)$, which tends to $\rho\,\sigma^2$ and not to zero. A source of randomness that all the samples share, such as the $W$ of part (c), cannot be averaged away, no matter how many samples we take. Part (d) has a happier reading for $N = 2$: two samples with *negative* correlation average better than two independent ones, which is the idea behind the antithetic variates of [Variance reduction](../variance-reduction/).
+
+In a Markov chain the dependence is of a milder kind: each sample remembers the previous one, but the memory fades. The simplest model with this feature is the following chain. Let $Z_1, Z_2, \ldots$ be i.i.d. $\mathcal{N}(0, 1)$, let $-1 < \rho < 1$, and define
+$$X_1 = Z_1, \qquad X_{i+1} = \rho\,X_i + \sqrt{1 - \rho^2}\;Z_{i+1}.$$
+Each new sample is a fraction $\rho$ of the old one plus fresh noise.
+
+::: {#exr-pr-chain}
+## A chain with fading memory
+Let $Z_1, Z_2, \ldots$ be i.i.d. $\mathcal{N}(0, 1)$ and $-1 < \rho < 1$. Let $X_1 = Z_1$ and $X_{i+1} = \rho\,X_i + \sqrt{1 - \rho^2}\,Z_{i+1}$, and let $\bar X_N$ be the average of $X_1, \ldots, X_N$.
+
+a. Show that every $X_i$ has mean $0$ and variance $1$. Why was the factor $\sqrt{1 - \rho^2}$ chosen?
+b. Show that $\text{Cov}(X_i, X_{i+1}) = \rho$, and then that $\text{Cov}(X_i, X_{i+k}) = \rho^k$ for $k \ge 1$.
+c. For large $N$, almost every sample has neighbours at every distance $k$ on both sides. Use this to approximate the sum of all covariances and show that
+$$\text{Var}(\bar X_N) \approx \frac{1}{N}\cdot\frac{1 + \rho}{1 - \rho}.$$
+d. Compare with independent samples. Does the rate change? Does the constant?
+e. How many independent samples have the same variance as a chain of length $N$ with $\rho = 0.9$? With $\rho = 0.99$? What happens for $\rho < 0$?
+f. Suppose we ignore the dependence and report the usual 95% interval $\bar X_N \pm 1.96\,S_N/\sqrt N$, where $S_N \approx 1$ is the sample standard deviation of the chain. For $\rho = 0.9$ the interval is too narrow by what factor? About how often does it contain the true mean $0$? You will need $\Phi(0.45) \approx 0.674$, where $\Phi$ is the standard normal CDF.
+:::
+
+::: {#def-pr-ess}
+## Effective sample size
+The *effective sample size* $N_{\text{eff}}$ of dependent samples $X_1, \ldots, X_N$, each with variance $\sigma^2$, is the number of independent samples whose average would have the same variance:
+$$\text{Var}(\bar X_N) = \frac{\sigma^2}{N_{\text{eff}}}.$$
+:::
+
+You should find that the rate is still $N^{-1/2}$, and that the dependence changes only the constant: the chain's effective sample size is $N(1 - \rho)/(1 + \rho)$. For $\rho = 0.9$ a chain of length $N$ is worth $N/19$ independent samples, and for $\rho = 0.99$ only $N/199$. The naive interval at $\rho = 0.9$ is too narrow by a factor of $\sqrt{19} \approx 4.36$, and it contains the true mean only about 35% of the time: one more confident wrong answer! @fig-pr-chain runs the chain. Move the slider to change $\rho$, and compare the readouts with your answers.
+
+<div class="ojs-panel ojs-grid">
+
+```{ojs}
+viewof prRho = {
+  const slider = Inputs.range([-0.5, 0.95], {step: 0.05, value: 0.9, label: "Correlation ρ of neighbours"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+</div>
+
+```{ojs}
+//| output: false
+prRhoPaused = prPaused(viewof prRho)
+```
+
+```{ojs}
+//| output: false
+// Fixed seed, so the same ρ always draws the same picture.
+prChain = chainAverageErrors(VM.sampling.seededRandom(61), prRhoPaused, prCounts, 200)
+prChainSeries = {
+  const exact = [], independent = []
+  for (const n of prCounts) {
+    exact.push({n, value: Math.sqrt(chainAverageVariance(prRhoPaused, n))})
+    independent.push({n, value: 1 / Math.sqrt(n)})
+  }
+  return [
+    {label: "Chain: RMS error and middle 80% of runs", token: "fn", points: prChain.points, key: "rms", kind: "band"},
+    {label: "Chain: exact standard error", token: "alt", points: exact, key: "value", kind: "line"},
+    {label: "Independent samples: 1 / √N", token: "ink", points: independent, key: "value", kind: "line"}
+  ]
+}
+```
+
+:::: {#fig-pr-chain}
+
+<div class="ojs-chart-block ojs-svg-block">
+
+```{ojs}
+prRateFigure({series: prChainSeries, xDomain: [10, 10000], yDomain: [1e-4, 10], xLabel: "Chain length (N)", yLabel: "|average|",
+  title: `The average of a chain with ρ = ${prRhoPaused}`})
+```
+
+```{ojs}
+{
+  const last = prChain.points[prChain.points.length - 1]
+  return VM.ui.statRow([
+    {label: "RMS error", value: prOrder(prChain.points, "rms"), title: prOrderTitle},
+    {label: "Error ratio", value: (last.rms * Math.sqrt(last.n)).toFixed(2),
+      title: "RMS error of the chain's average divided by 1/√N, the standard error of independent samples, at N = 10,000"},
+    {label: "Naive 95% covers", value: prPercent(prChain.coverage),
+      title: "the fraction of chains whose interval average ± 1.96 S/√N, which ignores the dependence, contains the true mean 0, at N = 10,000"}
+  ])
+}
+```
+
+</div>
+
+The error of the average of a correlated chain, over 200 chains.
+
+::::
+
+The chain of @exr-pr-chain is the simplest example of a Markov chain, and what we found for it is typical: the samples of a well-behaved chain give an average with the $N^{-1/2}$ rate and a constant inflated by the correlations. [Markov chains](../markov-chains/) and the chapters on [Gibbs sampling](../gibbs-sampling/) and [Metropolis-Hastings](../metropolis-hastings/) measure this for the chains that are used in practice.
+
 
 ## Summary
 
-- In [Random variables](#sec-random-variables) we reviewed distributions, expectation and variance, saw that probabilities and integrals are expectations, and collected the rules for means and variances of sums. Linearity needs no independence; the variance of a sum drops its covariances only for independent terms.
-- In [Conditioning](#sec-conditioning) we defined $\mathbb{E}[Y \mid X]$ and $\text{Var}(Y \mid X)$ as random variables that are functions of $X$, and saw that the variance of $Y$ splits into $\text{Var}(\mathbb{E}[Y \mid X]) + \mathbb{E}[\text{Var}(Y \mid X)]$. So conditioning keeps the mean and can only lower the variance.
-- In [Estimators](#sec-estimation-theory) we measured an estimator by its bias, standard error and mean squared error, with $\text{MSE} = \text{Var} + \text{Bias}^2$, and showed that the sample mean is unbiased with standard error $\sigma/\sqrt N$, whatever the dimension. The relative standard error $\text{SE}/|\theta|$ measures the error against the size of $\theta$, and is large when $\theta$ is small compared to $\sigma$.
-- In [Limit theorems](#sec-limit-theorems) the law of large numbers made the sample mean consistent, and the central limit theorem made it approximately normal, which, with $S_N$ in place of $\sigma$, gave confidence intervals. With infinite variance the theorem and the intervals fail.
-- In [The delta method](#sec-delta-method) a Taylor expansion of a nonlinear estimator $g(\hat p)$ gave a bias of order $1/N$ and a standard error of about $|g'(p)|\,\text{SE}(\hat p)$, so the rate stays $N^{-1/2}$.
-- In [Dependent samples](#sec-dependent-samples) we saw that positive correlations inflate the variance of an average, and that the effective sample size counts how many independent samples a chain is worth.
+- In [Random variables](#sec-random-variables) we reviewed distributions, expectation and variance, and saw that probabilities and integrals are expectations. In [Independence and sums](#sec-pr-sums) we found that means always add, while variances add only when the covariances vanish. A shuffled deck has one match on average, with variance one, whatever its size, and it is the covariances that make it so.
+- In [Conditioning](#sec-conditioning) we defined $\mathbb{E}[Y \mid X]$ and $\text{Var}(Y \mid X)$ as random variables that are functions of $X$, and split the variance of $Y$ into the part $X$ explains and the part it leaves. So conditioning keeps the mean and can only lower the variance.
+- In [Estimators](#sec-estimation-theory) we measured an estimator by its bias, standard error and mean squared error, with $\text{MSE} = \text{Var} + \text{Bias}^2$, and showed that the sample mean is unbiased with standard error $\sigma/\sqrt N$. The relative standard error is large when $\theta$ is small compared to $\sigma$, as for a rare event, and the sample variance divides by $N - 1$ to be unbiased.
+- In [Limit theorems](#sec-limit-theorems) the law of large numbers made the sample mean consistent, and the central limit theorem made it approximately normal, which gave [confidence intervals](#sec-pr-ci). We also saw [two ways](#sec-pr-coverage) in which a 95% interval can be wrong far more often than 5% of the time: too few hits of a rare event, and a [heavy tail](#sec-pr-heavy), where the error falls only like $N^{-1/3}$.
+- In [The delta method](#sec-delta-method) a Taylor expansion of a nonlinear estimator $g(\hat p)$ gave a bias of order $1/N$ and a standard error of about $|g'(p)|\,\text{SE}(\hat p)$, so the rate stays $N^{-1/2}$. Where $g'(p) = 0$ the standard error drops to order $1/N$, and the bias is no longer negligible.
+- In [Dependent samples](#sec-dependent-samples) we saw that noise shared by all the samples never averages out, and that a chain with fading memory keeps the $N^{-1/2}$ rate with an effective sample size of $N(1 - \rho)/(1 + \rho)$.
 
 The next appendix, [Markov chains](../markov-chains/), reviews the chains that MCMC samples from.
+
+
+## References
+
+::: {#refs}
+:::
