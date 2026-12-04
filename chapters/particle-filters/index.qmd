@@ -5,610 +5,1202 @@ execute:
   echo: false
 ---
 
-## Introduction
+A sensor reports the position of a moving object once a second, and each reading is off by about a metre. The object wanders: between two readings it moves by about a metre, in a direction we do not know. After fifty readings, how well do we know where the object is *now*? The latest reading alone is off by a metre. Averaging all fifty is no use, because the old readings say where the object used to be. It turns out that the best possible guess is off by about $0.79$ metres, and behind this number sits the golden ratio!
 
-Particle filtering, also known as Sequential Monte Carlo (SMC) or Sequential Importance Sampling, is a powerful computational method for performing inference in dynamic systems where we have:
+For this model the best guess can be computed exactly. But change the model a little, say let the sensor measure the square of the position, and the exact answer is gone. In this chapter we build a Monte Carlo method that handles both models, the *particle filter*. It keeps a cloud of weighted guesses, called particles, and updates the cloud each time a reading arrives. We build it out of importance sampling, watch the first attempt fail, and find the one extra step that repairs it.
 
-1. **Sequential observations** arriving over time
-2. **Hidden state variables** that evolve according to some dynamics
-3. **Nonlinear or non-Gaussian** relationships that make analytical solutions intractable
-
-Consider a hidden Markov model where we observe a sequence $\mathbf{y}_{1:T} = \{\mathbf{y}_1, \mathbf{y}_2, \ldots, \mathbf{y}_T\}$ and want to infer the hidden states $\mathbf{x}_{1:T} = \{\mathbf{x}_1, \mathbf{x}_2, \ldots, \mathbf{x}_T\}$. The system is characterized by:
-
-- **State transition model**: $p(\mathbf{x}_t | \mathbf{x}_{t-1})$ - how the hidden state evolves
-- **Observation model**: $p(\mathbf{y}_t | \mathbf{x}_t)$ - how observations relate to hidden states  
-- **Initial state distribution**: $p(\mathbf{x}_0)$
-
-Our goal is to compute the **filtering distribution** $p(\mathbf{x}_t | \mathbf{y}_{1:t})$, which represents our belief about the current state given all observations up to time $t$.
-
-### The Challenge
-
-For linear-Gaussian systems, the Kalman filter provides an exact analytical solution. However, for nonlinear or non-Gaussian systems, the filtering distribution cannot be computed analytically. The key challenges are:
-
-1. **Intractable integrals**: Computing $p(\mathbf{x}_t | \mathbf{y}_{1:t})$ requires high-dimensional integration
-2. **Sequential nature**: We need real-time updates as new observations arrive
-3. **Curse of dimensionality**: Grid-based methods become infeasible in high dimensions
-
-### The Particle Filter Solution
-
-Particle filters address these challenges by representing the filtering distribution using a set of **particles** (samples) with associated **weights**:
-
-$$
-p(\mathbf{x}_t | \mathbf{y}_{1:t}) \approx \sum_{i=1}^{N} w_t^{(i)} \delta(\mathbf{x}_t - \mathbf{x}_t^{(i)}),
-$$
-
-where:
-
-- $\{\mathbf{x}_t^{(i)}\}_{i=1}^{N}$ are particles representing possible states
-- $\{w_t^{(i)}\}_{i=1}^{N}$ are normalized weights such that $\sum_{i=1}^{N} w_t^{(i)} = 1$
-- $\delta(\cdot)$ is the Dirac delta function
-
-This Monte Carlo approximation allows us to:
-
-- Handle arbitrary nonlinearities and noise distributions
-- Update beliefs sequentially as new data arrives
-- Compute expectations: $\mathbb{E}[f(\mathbf{x}_t) | \mathbf{y}_{1:t}] \approx \sum_{i=1}^{N} w_t^{(i)} f(\mathbf{x}_t^{(i)})$
-
-::: {.callout-note}
-**Key Insight**: Particle filters extend importance sampling to sequential settings, where we maintain and update a particle approximation over time rather than drawing fresh samples for each time step.
-:::
-
-### Applications
-
-Particle filters are widely used in:
-
-- **Object tracking** in computer vision
-- **Robot localization** and SLAM (Simultaneous Localization and Mapping)
-- **Financial modeling** with stochastic volatility
-- **Signal processing** and communications
-- **Epidemiological modeling** and disease spread
-- **Weather forecasting** and climate modeling
-
-The flexibility to handle complex, nonlinear dynamics makes particle filters indispensable when Kalman filters fail.
-
-## Background: State-Space Models and Hidden Markov Models
-
-### State-Space Model Framework
-
-A **state-space model** (SSM) provides a general framework for modeling dynamic systems with hidden states. The model consists of two key components:
-
-**State Evolution (Process Model)**:
-$$
-\mathbf{x}_t = \mathbf{f}_t(\mathbf{x}_{t-1}, \mathbf{v}_t),
-$$
-
-where:
-
-- $\mathbf{x}_t \in \mathbb{R}^{d_x}$ is the hidden state at time $t$
-- $\mathbf{f}_t(\cdot, \cdot)$ is the state transition function (possibly time-varying)
-- $\mathbf{v}_t$ is the process noise
-
-**Observation Model (Measurement Model)**:
-$$
-\mathbf{y}_t = \mathbf{h}_t(\mathbf{x}_t, \mathbf{w}_t),
-$$
-
-where:
-
-- $\mathbf{y}_t \in \mathbb{R}^{d_y}$ is the observation at time $t$
-- $\mathbf{h}_t(\cdot, \cdot)$ is the observation function (possibly time-varying)
-- $\mathbf{w}_t$ is the observation noise
-
-The noise terms $\mathbf{v}_t$ and $\mathbf{w}_t$ are typically assumed to be independent across time and mutually independent, though their distributions can be arbitrary.
-
-### Probabilistic Formulation
-
-In probabilistic terms, the state-space model is characterized by:
-
-**State Transition Density**:
-$$
-p(\mathbf{x}_t | \mathbf{x}_{t-1}) = p(\mathbf{x}_t | \mathbf{x}_{t-1}, \boldsymbol{\theta}),
-$$
-
-**Observation Density**:
-$$
-p(\mathbf{y}_t | \mathbf{x}_t) = p(\mathbf{y}_t | \mathbf{x}_t, \boldsymbol{\theta}),
-$$
-
-**Initial State Distribution**:
-$$
-p(\mathbf{x}_0) = p(\mathbf{x}_0 | \boldsymbol{\theta}),
-$$
-
-where $\boldsymbol{\theta}$ represents model parameters (assumed known for now).
-
-### Markov Assumptions
-
-The state-space model embodies two crucial Markov assumptions:
-
-::: {.callout-important}
-**Markov Property for States**: The future state depends only on the current state, not the entire history:
-$$
-p(\mathbf{x}_t | \mathbf{x}_{0:t-1}) = p(\mathbf{x}_t | \mathbf{x}_{t-1})
-$$
-
-**Conditional Independence of Observations**: Given the current state, the observation is independent of all other states and observations:
-$$
-p(\mathbf{y}_t | \mathbf{x}_{0:t}, \mathbf{y}_{1:t-1}) = p(\mathbf{y}_t | \mathbf{x}_t)
-$$
-:::
-
-These assumptions lead to the **joint distribution** of states and observations:
-
-$$
-p(\mathbf{x}_{0:T}, \mathbf{y}_{1:T}) = p(\mathbf{x}_0) \prod_{t=1}^{T} p(\mathbf{x}_t | \mathbf{x}_{t-1}) p(\mathbf{y}_t | \mathbf{x}_t)
-$$
-
-### Hidden Markov Models (HMMs)
-
-When the state space is **discrete** and **finite**, i.e., $x_t \in \{1, 2, \ldots, K\}$, the state-space model becomes a **Hidden Markov Model**. HMMs are characterized by:
-
-**Transition Matrix**:
-$$
-A_{ij} = P(x_t = j | x_{t-1} = i), \quad \sum_{j=1}^{K} A_{ij} = 1
-$$
-
-**Emission Matrix**:
-$$
-B_{jk} = P(y_t = k | x_t = j) \quad \text{(for discrete observations)}
-$$
-
-**Initial Distribution**:
-$$
-\pi_i = P(x_0 = i), \quad \sum_{i=1}^{K} \pi_i = 1
-$$
-
-::: {.callout-tip}
-## Example: Weather Tracking
-Consider a simple weather model where:
-
-- Hidden states: $x_t \in \{\text{Sunny}, \text{Rainy}\}$
-- Observations: $y_t \in \{\text{Dry}, \text{Wet}\}$ (ground condition)
-
-The transition matrix might be:
-$$
-\mathbf{A} = \begin{pmatrix}
-0.8 & 0.2 \\
-0.3 & 0.7
-\end{pmatrix}
-$$
-
-The emission matrix might be:
-$$
-\mathbf{B} = \begin{pmatrix}
-0.9 & 0.1 \\
-0.2 & 0.8
-\end{pmatrix}
-$$
-
-This captures the intuition that sunny days tend to follow sunny days, and wet ground is more likely when it's raining.
-:::
-
-::: {#exm-object-tracking}
-## Example: 2D Object Tracking
-
-Consider tracking a moving object (e.g., aircraft, vehicle, or person) in a 2D plane using noisy position measurements from sensors like radar or GPS.
-
-**State**: Position and velocity $\mathbf{x}_t = [p_x, p_y, v_x, v_y]^{\top} \in \mathbb{R}^4$
-
-**State Evolution**: The object follows a constant velocity model with random acceleration disturbances:
-$$
-\mathbf{x}_t = \mathbf{F} \mathbf{x}_{t-1} + \mathbf{G} \mathbf{a}_t
-$$
-
-where:
-$$
-\mathbf{F} = \begin{pmatrix}
-1 & 0 & \Delta t & 0 \\
-0 & 1 & 0 & \Delta t \\
-0 & 0 & 1 & 0 \\
-0 & 0 & 0 & 1
-\end{pmatrix}, \quad
-\mathbf{G} = \begin{pmatrix}
-\frac{(\Delta t)^2}{2} & 0 \\
-0 & \frac{(\Delta t)^2}{2} \\
-\Delta t & 0 \\
-0 & \Delta t
-\end{pmatrix}
-$$
-
-and $\mathbf{a}_t = [a_x, a_y]^{\top} \sim \mathcal{N}(\mathbf{0}, \sigma_a^2 \mathbf{I})$ represents random acceleration.
-
-**Observations**: Noisy position measurements from sensors:
-$$
-\mathbf{y}_t = \mathbf{H} \mathbf{x}_t + \mathbf{w}_t = \begin{pmatrix} 1 & 0 & 0 & 0 \\ 0 & 1 & 0 & 0 \end{pmatrix} \mathbf{x}_t + \mathbf{w}_t
-$$
-
-where $\mathbf{w}_t \sim \mathcal{N}(\mathbf{0}, \mathbf{R})$ with $\mathbf{R} = \text{diag}(\sigma_x^2, \sigma_y^2)$.
-:::
-
-### Inference Problems
-
-Given the state-space model, we are interested in several inference problems:
-
-**1. Filtering**: Estimate the current state given past and current observations:
-$$
-p(\mathbf{x}_t | \mathbf{y}_{1:t})
-$$
-
-**2. Prediction**: Predict future states given current information:
-$$
-p(\mathbf{x}_{t+k} | \mathbf{y}_{1:t}), \quad k > 0
-$$
-
-**3. Smoothing**: Estimate past states given all observations:
-$$
-p(\mathbf{x}_t | \mathbf{y}_{1:T}), \quad t < T
-$$
-
-**4. Marginal Likelihood**: Compute the probability of the observed sequence:
-$$
-p(\mathbf{y}_{1:T}) = \int p(\mathbf{x}_{0:T}, \mathbf{y}_{1:T}) d\mathbf{x}_{0:T}
-$$
-
-## Particle Filtering Algorithm
-
-### The Bootstrap Filter - The Simple Case
-
-The most intuitive approach is the bootstrap filter. Here, we generate new particles by simply following the natural dynamics of the system (the state evolution model), then update weights based on how well each particle explains the new observation.
-
-**Bootstrap Weight Update**:
-$$
-\boxed{\tilde{w}_t^{(i)} \propto w_{t-1}^{(i)} \cdot p(\mathbf{y}_t | \mathbf{x}_t^{(i)})}
-$$
-
-**What this means**:
-
-- $w_{t-1}^{(i)}$: Previous weight of particle $i$
-- $p(\mathbf{y}_t | \mathbf{x}_t^{(i)})$: **Likelihood** - How well particle $i$ explains the new observation
-- Particles that better match the observation get higher weights
-- We normalize so all weights sum to 1: $w_t^{(i)} = \tilde{w}_t^{(i)} / \sum_{j=1}^N \tilde{w}_t^{(j)}$
-
-**Why This Works**: 
-We're essentially asking "given what we observed, which particles were in the right place?" Particles that predicted something close to the actual observation become more important.
-
-### General Formula - Correcting for Different Proposals
-
-Sometimes we want to be smarter about where we place new particles instead of just following the natural dynamics. We might use a **proposal distribution** $q(\mathbf{x}_t^{(i)} | \cdot)$ that incorporates the current observation to guide particles toward more promising regions.
-
-**Why Use a Different Proposal?**
-
-- **Bootstrap problem**: If the observation is very informative but the system dynamics are very noisy, most particles following natural dynamics will end up far from where the observation suggests they should be.
-- **Efficiency**: We waste computational effort on particles that will get very low weights.
-- **Better exploration**: A good proposal can guide particles toward regions that are both dynamically plausible AND consistent with the observation.
-- **Computational efficiency**: It might be computationally expensive to evolve many particles according to the state evolution model. 
-
-**Example**: If you are tracking an object in the 2D plane that usually moves slowly, but you suddenly observe it far from where you expected. The bootstrap filter would propose particles near the previous location (following slow dynamics), but they'd all get low weights. A smarter proposal would generate particles closer to where the observation suggests the object actually is.
-
-When we do this, we need to correct our weights using **importance sampling**:
-
-$$
-\boxed{\tilde{w}_t^{(i)} \propto w_{t-1}^{(i)} \cdot p(\mathbf{y}_t | \mathbf{x}_t^{(i)}) \cdot \frac{ p(\mathbf{x}_t^{(i)} | \mathbf{x}_{t-1}^{(i)})}{q(\mathbf{x}_t^{(i)} | \mathbf{x}_{0:t-1}^{(i)}, \mathbf{y}_{1:t})}}
-$$
-
-**What the correction does**:
-
-- $p(\mathbf{x}_t^{(i)} | \mathbf{x}_{t-1}^{(i)})$: **Transition probability** - How likely this particle movement is under the true dynamics
-- $q(\mathbf{x}_t^{(i)} | \cdot)$: **Proposal probability** - How likely this particle movement is under our artificial proposal
-- The ratio $\frac{p(\cdot)}{q(\cdot)}$ corrects for the bias introduced by not sampling from the natural dynamics
-
-**Intuition**: If we artificially push particles toward certain regions (high $q$), we need to down-weight them proportionally. If we place particles in regions that are naturally likely (high $p$), we up-weight them.
-
-The bootstrap filter is the special case where $q(\mathbf{x}_t^{(i)} | \cdot) = p(\mathbf{x}_t^{(i)} | \mathbf{x}_{t-1}^{(i)})$, so the transition probabilities cancel out and we get the simpler formula.
-
-### Effective Sample Size and Resampling
-
-The **effective sample size** $N_{\text{eff}} = 1/\sum_{i=1}^N (w_t^{(i)})^2$ measures particle diversity, with $N_{\text{eff}} = 1$ indicating complete degeneracy (one particle has weight 1) and $N_{\text{eff}} = N$ indicating uniform weights.
-
-**Connection to Variance**: The effective sample size is inversely related to the variance of the weight distribution. For a discrete probability mass function with weights $\{w^{(i)}\}$, the variance is:
-
-$$\text{Var}(w) = \sum_{i=1}^N (w^{(i)})^2 - \left(\sum_{i=1}^N w^{(i)}\right)^2$$
-
-Since the weights are normalized ($\sum_{i=1}^N w^{(i)} = 1$), this becomes:
-
-$$\text{Var}(w) = \sum_{i=1}^N (w^{(i)})^2 - 1$$
-
-Therefore: $\sum_{i=1}^N (w^{(i)})^2 = \text{Var}(w) + 1$
-
-This shows that $N_{\text{eff}} = \frac{1}{\text{Var}(w) + 1}$, meaning:
-
-- **High variance** in weights → **Low** $N_{\text{eff}}$ → Few effective particles
-- **Low variance** in weights → **High** $N_{\text{eff}}$ → Many effective particles
-
-When weights are highly unequal (high variance), most particles contribute little to the approximation, reducing the effective sample size. When weights are nearly uniform (low variance), all particles contribute meaningfully.
-
-**Resampling** fixes the weight imbalance by creating a new set of particles $\{\tilde{\mathbf{x}}_t^{(i)}\}_{i=1}^N$. We randomly select particles based on their weights - particles with higher weights get picked more often, while particles with low weights may be discarded.
-
-We draw $N$ new particles from the current set, where each particle's chance of being selected equals its weight. A particle with weight 0.4 has a 40% chance of being chosen on each draw. After resampling all particles get equal weight $w_t^{(i)} = 1/N$ since they now represent an unweighted sample from our belief distribution.
-
-Resampling solves the weight problem (restores $N_{\text{eff}} = N$) but introduces randomness. Sometimes good particles are lost by bad luck, and we end up with multiple copies of the same particle, reducing diversity.
-
-::: {.callout-note}
-## Bootstrap Particle Filter Algorithm
-
-**Input**: $\{\mathbf{x}_0^{(i)}, w_0^{(i)} = 1/N\}_{i=1}^N$, observations $\mathbf{y}_{1:T}$
-
-**For** $t = 1, \ldots, T$:
-
-1. **Predict**: For $i = 1, \ldots, N$: $\mathbf{x}_t^{(i)} \sim p(\mathbf{x}_t | \mathbf{x}_{t-1}^{(i)})$
-2. **Weight**: For $i = 1, \ldots, N$: $\tilde{w}_t^{(i)} = w_{t-1}^{(i)} \cdot p(\mathbf{y}_t | \mathbf{x}_t^{(i)})$
-3. **Normalize**: For $i = 1, \ldots, N$: $w_t^{(i)} = \tilde{w}_t^{(i)} / \sum_{j=1}^N \tilde{w}_t^{(j)}$
-4. **Resample**: If $N_{\text{eff}} = 1/\sum_{i=1}^N (w_t^{(i)})^2 < N_{\text{threshold}}$:
-   - Draw $\{\tilde{\mathbf{x}}_t^{(i)}\}_{i=1}^N$ from $\{\mathbf{x}_t^{(i)}\}_{i=1}^N$ with probabilities $\{w_t^{(i)}\}_{i=1}^N$
-   - Set $\mathbf{x}_t^{(i)} = \tilde{\mathbf{x}}_t^{(i)}$ and $w_t^{(i)} = 1/N$ for all $i$
-
-**Output**: $p(\mathbf{x}_t | \mathbf{y}_{1:t}) \approx \sum_{i=1}^N w_t^{(i)} \delta(\mathbf{x}_t - \mathbf{x}_t^{(i)})$
-:::
-
-
-### Particle Filtering for 2D Object Tracking
-
-**Weight Update Derivation**: For the bootstrap proposal $q(\mathbf{x}_t | \mathbf{x}_{t-1}, \mathbf{y}_{1:t}) = p(\mathbf{x}_t | \mathbf{x}_{t-1})$, the weight update simplifies to:
-
-$$
-\tilde{w}_t^{(i)} = w_{t-1}^{(i)} \cdot p(\mathbf{y}_t | \mathbf{x}_t^{(i)})
-$$
-
-For the tracking model, the likelihood is:
-
-$$
-p(\mathbf{y}_t | \mathbf{x}_t^{(i)}) = \mathcal{N}(\mathbf{y}_t; \mathbf{H} \mathbf{x}_t^{(i)}, \mathbf{R})
-$$
-
-where $\mathbf{H} \mathbf{x}_t^{(i)} = [p_x^{(i)}, p_y^{(i)}]^{\top}$ extracts the position components from the state vector $\mathbf{x}_t^{(i)} = [p_x^{(i)}, p_y^{(i)}, v_x^{(i)}, v_y^{(i)}]^{\top}$. The observation residual is:
-
-$$
-\mathbf{r}_t^{(i)} = \mathbf{y}_t - \mathbf{H} \mathbf{x}_t^{(i)} = \begin{pmatrix} y_{x,t} - p_x^{(i)} \\ y_{y,t} - p_y^{(i)} \end{pmatrix}
-$$
-
-Therefore, the weight update becomes:
-
-$$
-\tilde{w}_t^{(i)} = w_{t-1}^{(i)} \cdot \mathcal{N}(\mathbf{y}_t; \mathbf{H} \mathbf{x}_t^{(i)}, \mathbf{R}) = w_{t-1}^{(i)} \cdot \frac{1}{\sqrt{(2\pi)^2 |\mathbf{R}|}} \exp\left(-\frac{1}{2} (\mathbf{r}_t^{(i)})^{\top} \mathbf{R}^{-1} \mathbf{r}_t^{(i)}\right)
-$$
-
-**Bootstrap Particle Filter Algorithm for Object Tracking**:
-
-**Input**: $\{\mathbf{x}_0^{(i)}, w_0^{(i)} = 1/N\}_{i=1}^N$, observations $\mathbf{y}_{1:T}$
-
-**For** $t = 1, \ldots, T$:
-
-1. **Predict**: For $i = 1, \ldots, N$:
-   $$\mathbf{x}_t^{(i)} = \mathbf{F} \mathbf{x}_{t-1}^{(i)} + \boldsymbol{\epsilon}_t^{(i)}, \quad \boldsymbol{\epsilon}_t^{(i)} \sim \mathcal{N}(\mathbf{0}, \mathbf{Q})$$
-
-2. **Weight**: For $i = 1, \ldots, N$:
-   $$\tilde{w}_t^{(i)} = w_{t-1}^{(i)} \cdot \mathcal{N}(\mathbf{y}_t; \mathbf{H} \mathbf{x}_t^{(i)}, \mathbf{R})$$
-
-3. **Normalize**: For $i = 1, \ldots, N$:
-   $$w_t^{(i)} = \frac{\tilde{w}_t^{(i)}}{\sum_{j=1}^N \tilde{w}_t^{(j)}}$$
-
-4. **Estimate**: 
-   $$\hat{\mathbf{x}}_t = \sum_{i=1}^N w_t^{(i)} \mathbf{x}_t^{(i)}$$
-
-5. **Resample**: If $N_{\text{eff}} = 1/\sum_{i=1}^N (w_t^{(i)})^2 < N_{\text{threshold}}$:
-   - Draw $\{\tilde{\mathbf{x}}_t^{(i)}\}_{i=1}^N$ from $\{\mathbf{x}_t^{(i)}\}_{i=1}^N$ with probabilities $\{w_t^{(i)}\}_{i=1}^N$
-   - Set $\mathbf{x}_t^{(i)} = \tilde{\mathbf{x}}_t^{(i)}$ and $w_t^{(i)} = 1/N$ for all $i$
-
-**Output**: Position estimate $\hat{\mathbf{p}}_t = [\hat{p}_{x,t}, \hat{p}_{y,t}]^{\top}$ and velocity estimate $\hat{\mathbf{v}}_t = [\hat{v}_{x,t}, \hat{v}_{y,t}]^{\top}$
-
-## Particle Filter Implementation
-
-The following implementation demonstrates a complete particle filter for 2D object tracking. The demonstration tracks an object moving in 2D space with:
-
-- **Process noise**: Models random accelerations ($\sigma_a = 0.5$)
-- **Observation noise**: GPS-like position measurements ($\sigma_r = 1.0$)
-- **Particles**: 500 particles provide good approximation quality
-- **Duration**: 30 time steps with unit time intervals
-
-The visualization shows the particle filter's ability to track the true trajectory despite noisy observations, with automatic resampling maintaining particle diversity throughout the simulation.
 
 ```{ojs}
 //| output: false
+// VM is the mathviz library, loaded on every page by the mathviz extension.
 VM = window.VM
+
+// vmTheme re-runs every cell that bakes a palette color into a trace when
+// the reader toggles dark mode; chartColors is that palette.
 vmTheme = Generators.observe(notify => VM.plotting.onThemeChange(notify))
 chartColors = VM.plotting.colors(vmTheme)
 
-import {runParticleFilter, pfEllipse} from "./method.js"
+// The filters themselves live in method.js, where method.test.js checks them
+// against exact answers.
+import {effectiveSampleSize, resampleMultinomial, resampleSystematic, offspringCounts, oneStepWeights, linearModel, standardNoise,
+  linearData, exactFilter, steadyVariance, meanEssFraction, sisEssFraction, particleFilter, signSummary, checkpoints, rmsDistance,
+  filterErrors, convergenceFit, decayFactor, proposalStudy, benchmarkModel, simulateModel} from "./method.js"
+```
 
-// A constant-velocity model in 2-D: state [x, y, vx, vy], dt = 1. The
-// process noise is a random acceleration a ~ N(0, sigma_a²) per axis, which
-// moves the position by a dt²/2 and the velocity by a dt -- exactly the
-// covariance Q = sigma_a² [[dt⁴/4, dt³/2], [dt³/2, dt²]] per axis.
-// Observations are the position plus N(0, sigma_r² I) noise.
-pfModel = ({dt: 1, T: 30, nParticles: 500, sigmaA: 0.5, sigmaR: 1.0, start: [0, 0, 1, 0.5], initialVariances: [2, 2, 1, 1]})
-
-// The model, the simulation and the filter live in method.js,
-// where method.test.js checks them. The truth, the
-// observations and the filter share one seeded stream.
-pfRun = runParticleFilter(VM.sampling.seededRandom(18), pfModel)
+```{=html}
+<style>
+/* The analysis figures (pfFigure): an Observable Plot chart with its title
+   above and its key under, centered in the column. */
+.pf-figure { width: fit-content; max-width: 100%; margin-inline: auto; }
+.pf-figure-title { font-weight: 600; text-align: center; color: var(--vm-text); }
+</style>
 ```
 
 ```{ojs}
 //| output: false
-pfTrajectoryPlot = VM.plotting.persistentPlot({height: "480px"})
-pfErrorPlot = VM.plotting.persistentPlot({height: "360px"})
-pfVelocityPlot = VM.plotting.persistentPlot({height: "360px"})
-pfEssPlot = VM.plotting.persistentPlot({height: "360px"})
+// The analysis figures are static Observable Plot charts with a key under
+// them. These functions read chartColors, so every figure built with them
+// redraws on a dark-mode toggle.
 
-pfSteps = {
-  const out = []
-  for (let t = 0; t < pfModel.T; t++) out.push(t)
-  return out
-}
-
-// Dotted vertical lines at the steps where the filter resampled.
-function pfResampleShapes() {
-  const shapes = []
-  for (const step of pfRun.resampledSteps) {
-    shapes.push({type: "line", x0: step, x1: step, yref: "paper", y0: 0, y1: 1, line: {color: chartColors.warn, dash: "dot", width: 1.5}})
+// A chart with a key under it (VM.ui.staticKey) and an optional title above.
+function pfFigure(chart, key, title) {
+  const figure = document.createElement("div")
+  figure.className = "pf-figure"
+  if (title) {
+    const heading = document.createElement("div")
+    heading.className = "pf-figure-title"
+    heading.textContent = title
+    figure.append(heading)
   }
-  return shapes
+  figure.append(chart, VM.ui.staticKey(key))
+  return figure
 }
+
+// "10⁻³" for 0.001: tick labels for a log axis whose ticks are powers of ten.
+function pfPowerOfTen(value) {
+  const superscripts = {"-": "⁻", "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹"}
+  let exponent = ""
+  for (const ch of String(Math.round(Math.log10(value)))) exponent += superscripts[ch]
+  return `10${exponent}`
+}
+
+// A log axis over [lo, hi] with a tick at each power of ten inside it.
+function pfLogAxis(lo, hi, options) {
+  const ticks = []
+  for (let k = Math.ceil(Math.log10(lo) - 1e-9); k <= Math.floor(Math.log10(hi) + 1e-9); k++) ticks.push(10 ** k)
+  return {type: "log", domain: [lo, hi], ticks, tickFormat: pfPowerOfTen, ...options}
+}
+
+// Every figure and app follows the state for 50 steps.
+pfT = 50
+
+// The data the figures share: one path of the random-walk model with
+// q = r = 1, its readings, and the exact (Kalman) filter on them. The app's
+// default seed draws the same path.
+pfDemo = linearData(standardNoise(VM.sampling.seededRandom(1), pfT), 1, 1)
+pfDemoExact = exactFilter(pfDemo.ys, 1, 1)
 ```
+
+
+## Filtering {#sec-pf-filtering}
+
+Let us first say precisely what the problem is. There is a *state* $X_t$ that changes over time and that we cannot see, such as the position of the object, and there are *observations* $Y_t$ that we can see, such as the readings of the sensor. We need a model for how the state moves, and a model for how an observation depends on the state.
+
+::: {#def-pf-model}
+## State-space model
+A *state-space model* consists of hidden states $X_0, X_1, X_2, \ldots$ and observations $Y_1, Y_2, \ldots$ such that the initial state $X_0$ has density $\mu(x_0)$, each state $X_t$ depends on the past only through $X_{t-1}$, with *transition density* $f(x_t \mid x_{t-1})$, and each observation $Y_t$ depends on everything else only through $X_t$, with density $g(y_t \mid x_t)$, called the *likelihood*.
+:::
+
+In other words, the joint density of the states and the observations up to time $t$ is the product
+$$
+p(x_{0:t}, y_{1:t}) = \mu(x_0)\prod_{s=1}^{t} f(x_s \mid x_{s-1})\, g(y_s \mid x_s),
+$$
+where $x_{0:t}$ is short for $(x_0, x_1, \ldots, x_t)$ and $y_{1:t}$ for $(y_1, \ldots, y_t)$. Our opening question is the simplest example. We call it the *random-walk model*: the object starts at $X_0 = 0$, and for $t \ge 1$
+$$
+X_t = X_{t-1} + V_t, \qquad Y_t = X_t + W_t,
+$$ {#eq-pf-walk}
+where the steps $V_t \sim \mathcal{N}(0, q)$ and the sensor errors $W_t \sim \mathcal{N}(0, r)$ are all independent. The opening question has $q = r = 1$.
+
+What we are after is the *filtering distribution*, the conditional distribution of the current state given every observation so far. We write its density as
+$$
+\pi_t(x_t) = p(x_t \mid y_{1:t}).
+$$
+Before we look at continuous states, let us compute a filtering distribution by hand in a model with only two states, where every integral is a sum of two terms.
+
+::: {#exr-pf-weather}
+## Filtering by hand
+The weather $X_t$ on day $t$ is either sunny or rainy. A sunny day is followed by a sunny day with probability $0.8$, and a rainy day by a rainy day with probability $0.7$. We cannot see the weather, only whether the ground is wet: it is wet with probability $0.1$ on a sunny day and $0.8$ on a rainy day. Before any observation, $P(X_0 = \text{rainy}) = 0.4$.
+
+a. Show that $P(X_1 = \text{rainy}) = 0.4$ too.
+b. On day 1 the ground is wet. Use Bayes' rule to find $P(X_1 = \text{rainy} \mid Y_1 = \text{wet})$.
+c. Before looking at the ground on day 2, find $P(X_2 = \text{rainy} \mid Y_1 = \text{wet})$. Which property of the model do you use?
+d. On day 2 the ground is wet again. Find $P(X_2 = \text{rainy} \mid Y_1 = \text{wet}, Y_2 = \text{wet})$. Which property of the model do you use this time?
+e. In (b) to (d) you alternated between two operations. Describe each of them in one sentence.
+:::
+
+You should find that the probability of rain goes from $0.4$ to $16/19 \approx 0.84$ after one wet day, drops back to about $0.62$ when we predict a day ahead, and rises to $118/127 \approx 0.93$ after the second wet day. The two operations are called *predict* and *update*, and they work in the same way for any state-space model.
+
+::: {#exr-pf-recursion}
+## Predict and update
+Consider a state-space model (@def-pf-model) with transition density $f(x_t \mid x_{t-1})$ and likelihood $g(y_t \mid x_t)$. Write $\pi_t(x_t) = p(x_t \mid y_{1:t})$ for the filtering density and $\pi_{t \mid t-1}(x_t) = p(x_t \mid y_{1:t-1})$ for the *predictive density*, which describes the state at time $t$ before the observation $y_t$ arrives.
+
+a. Show that
+$$
+\pi_{t \mid t-1}(x_t) = \int f(x_t \mid x_{t-1})\,\pi_{t-1}(x_{t-1})\,dx_{t-1}.
+$$
+Where do you use the assumption on the states?
+b. Show that
+$$
+\pi_t(x_t) = \frac{g(y_t \mid x_t)\,\pi_{t \mid t-1}(x_t)}{\int g(y_t \mid x)\,\pi_{t \mid t-1}(x)\,dx}.
+$$
+Where do you use the assumption on the observations?
+c. Once $\pi_t$ is known, are the observations $y_1, \ldots, y_t$ needed again to compute $\pi_{t+1}$?
+:::
+
+::: {.callout-important title="Predict, then update"}
+The filtering distribution at time $t$ is computed from the one at time $t-1$ and the new observation alone. First we push it through the dynamics, which is an integral against $f$. Then we multiply by the likelihood $g$ and normalize, which is another integral.
+:::
+
+So filtering comes down to two integrals per time step. For the weather they were sums of two terms. When the state is continuous, can we still compute them?
+
+
+## The Kalman filter {#sec-pf-kalman}
+
+For the random-walk model (@eq-pf-walk) we can, because every distribution in sight is normal, and a normal distribution is described by just two numbers.
+
+::: {#exr-pf-kalman}
+## The Kalman filter
+In the random-walk model, $X_t = X_{t-1} + V_t$ and $Y_t = X_t + W_t$ with $V_t \sim \mathcal{N}(0, q)$ and $W_t \sim \mathcal{N}(0, r)$ all independent. Suppose that, given $y_{1:t-1}$, the state $X_{t-1}$ is $\mathcal{N}(m, P)$.
+
+a. *Predict.* Show that, given $y_{1:t-1}$, the state $X_t$ is $\mathcal{N}(m, P^-)$ with $P^- = P + q$.
+b. *Update.* Multiply the $\mathcal{N}(m, P^-)$ density by the likelihood $\exp\!\big(-(y_t - x)^2/2r\big)$ and complete the square in $x$, to show that given $y_{1:t}$ the state $X_t$ is normal with variance $P'$ and mean $m'$, where
+$$
+\frac{1}{P'} = \frac{1}{P^-} + \frac{1}{r}, \qquad m' = m + K\,(y_t - m), \qquad K = \frac{P^-}{P^- + r}.
+$$
+c. The reciprocal of a variance is called a *precision*. State the first formula in (b) in words. What is $m'$ when $r \to 0$? When $r \to \infty$?
+d. Show that $P' = K r = (1 - K)\,P^-$. Conclude that $P'$ is smaller than both $P^-$ and $r$.
+e. Which of the numbers $m'$, $P'$ and $K$ depend on the observations?
+:::
+
+The number $K$ is called the *Kalman gain*, and the recursion of @exr-pf-kalman is the *Kalman filter* [@kalman1960]. The new mean moves from the old mean $m$ toward the reading $y_t$ by the fraction $K$, which is large when we trust the sensor more than our prediction. Notice that the variance $P'$ does not depend on the readings at all! So we can tell how accurate the filter will be before the sensor is even switched on, and this is how we answer the question we started with.
+
+::: {#exr-pf-golden}
+## Fibonacci and the golden ratio
+Take $q = r = 1$ in the random-walk model, with $X_0 = 0$ known. Let $P_t$ be the variance of $X_t$ given $y_{1:t}$, so that $P_0 = 0$, and let $K_t$ be the Kalman gain used at step $t$ (@exr-pf-kalman).
+
+a. Compute $P_1, P_2, P_3$ and $K_1, K_2, K_3$ as fractions. Do you recognize the numbers?
+b. Show that $P_t = \dfrac{P_{t-1} + 1}{P_{t-1} + 2}$. Let $F_0 = 0, F_1 = 1, F_2 = 1, F_3 = 2, \ldots$ be the Fibonacci numbers. Show by induction that $P_t = F_{2t}/F_{2t+1}$.
+c. Find the limit $P_\infty$ of $P_t$ by solving $P = (P+1)/(P+2)$, and express it through the golden ratio $\varphi = (1 + \sqrt 5)/2$.
+d. After fifty readings, what is the standard deviation of $X_{50}$ given all of them? Compare it with the standard deviation of the last reading alone.
+e. From which $t$ on is $P_t$ within $0.001$ of $P_\infty$?
+:::
+
+You should find the gains $\tfrac12, \tfrac35, \tfrac{8}{13}, \ldots$, ratios of Fibonacci numbers, which converge to $P_\infty = 1/\varphi \approx 0.618$. So the best guess is off by $\sqrt{0.618} \approx 0.79$ metres, against $1$ metre for the last reading alone. Notice also how quickly the limit is reached: from the fourth reading on, the variance is within $0.001$ of it. So fifty readings tell us hardly more about the present than five do.
+
+::: {#exr-pf-forget}
+## The filter forgets
+Take the random-walk model with step variance $q$ and sensor variance $r$, and let $P_\infty$ be the limit of the variances $P_t$ of @exr-pf-golden, now for general $q$ and $r$.
+
+a. Find $P_\infty$ by solving $P = \dfrac{(P + q)\,r}{P + q + r}$. How does it behave as $r \to 0$? As $r \to \infty$?
+b. Once the gain has settled to a constant $K$, the filter's mean obeys $m_t = (1 - K)\,m_{t-1} + K\,y_t$. What weight does $m_t$ give to the reading $y_{t-k}$ from $k$ steps ago?
+c. For $q = r = 1$, how far back is the first reading whose weight is below $1\%$?
+:::
+
+You should find $P_\infty = \tfrac12\big(\sqrt{q^2 + 4qr} - q\big)$, which is about $r$ for a precise sensor and about $\sqrt{qr}$ for a poor one. The weight of an old reading falls geometrically, by the factor $1 - K \approx 0.38$ per step when $q = r = 1$, so a reading from five steps ago already counts for less than $1\%$. This is why averaging all fifty readings was a bad idea: the filter is an average too, but one that forgets. @fig-pf-kalman shows it at work.
+
+:::: {#fig-pf-kalman}
 
 ```{ojs}
 {
-  const r = pfRun
-  const trueX = [], trueY = [], estX = [], estY = [], obsX = [], obsY = []
-  for (let t = 0; t < pfModel.T; t++) {
-    trueX.push(r.truth[t + 1][0])
-    trueY.push(r.truth[t + 1][1])
-    estX.push(r.estimates[t][0])
-    estY.push(r.estimates[t][1])
-    obsX.push(r.observations[t][0])
-    obsY.push(r.observations[t][1])
+  const rows = []
+  for (let t = 1; t <= pfT; t++) {
+    const mean = pfDemoExact.means[t - 1]
+    const sd = Math.sqrt(pfDemoExact.variances[t - 1])
+    rows.push({t, truth: pfDemo.xs[t], reading: pfDemo.ys[t - 1], mean, lo: mean - 1.96 * sd, hi: mean + 1.96 * sd})
   }
-  const traces = [
-    {x: trueX, y: trueY, type: "scatter", mode: "lines", name: "True trajectory", line: {color: chartColors.ok, width: 3}},
-    {x: estX, y: estY, type: "scatter", mode: "lines", name: "PF estimate", line: {color: chartColors.alt, width: 2, dash: "dash"}},
-    {x: obsX, y: obsY, type: "scatter", mode: "markers", name: "Observations", marker: {color: chartColors.fn, symbol: "x", size: 7}}
-  ]
-  let first = true
-  for (const t of [5, 10, 15, 20, 25]) {
-    const e = pfEllipse(r.estimates[t], r.positionCovs[t])
-    traces.push({x: e.xs, y: e.ys, type: "scatter", mode: "lines", name: "95% ellipse", showlegend: first,
-      line: {color: VM.plotting.alpha(chartColors.alt, 0.6), dash: "dot", width: 1.5}, hoverinfo: "skip"})
-    first = false
-  }
-  return VM.plotting.plotWithLegend(pfTrajectoryPlot, traces, {title: {text: "2D trajectory tracking"}, margin: {t: 40},
-    xaxis: {title: "X position"}, yaxis: {title: "Y position", scaleanchor: "x"}, legend: {orientation: "h", y: -0.2}})
-}
-```
-
-```{ojs}
-{
-  const mean = VM.distributions.sampleStats(pfRun.errors).mean
-  return VM.plotting.plotWithLegend(pfErrorPlot, [
-    {x: pfSteps, y: pfRun.errors, type: "scatter", mode: "lines", name: "Position error", line: {color: chartColors.fn, width: 2}},
-    {x: [0, pfModel.T - 1], y: [mean, mean], type: "scatter", mode: "lines", name: `Mean error: ${mean.toFixed(2)}`,
-      line: {color: chartColors.alt, dash: "dash", width: 2}}
-  ], {title: {text: "Tracking error over time"}, margin: {t: 40}, shapes: pfResampleShapes(),
-    xaxis: {title: "Time step"}, yaxis: {title: "Position error", rangemode: "tozero"}, legend: {orientation: "h", y: -0.2}})
-}
-```
-
-```{ojs}
-{
-  const r = pfRun
-  const series = [[], [], [], []]
-  for (let t = 0; t < pfModel.T; t++) {
-    series[0].push(r.truth[t + 1][2])
-    series[1].push(r.estimates[t][2])
-    series[2].push(r.truth[t + 1][3])
-    series[3].push(r.estimates[t][3])
-  }
-  return VM.plotting.plotWithLegend(pfVelocityPlot, [
-    {x: pfSteps, y: series[0], type: "scatter", mode: "lines", name: "True Vx", line: {color: chartColors.ok, width: 2}},
-    {x: pfSteps, y: series[1], type: "scatter", mode: "lines", name: "Estimated Vx", line: {color: chartColors.alt, width: 2, dash: "dash"}},
-    {x: pfSteps, y: series[2], type: "scatter", mode: "lines", name: "True Vy", line: {color: chartColors.ok, width: 2, dash: "dot"}},
-    {x: pfSteps, y: series[3], type: "scatter", mode: "lines", name: "Estimated Vy", line: {color: chartColors.alt, width: 2, dash: "dot"}}
-  ], {title: {text: "Velocity estimation"}, margin: {t: 40}, xaxis: {title: "Time step"}, yaxis: {title: "Velocity"},
-    legend: {orientation: "h", y: -0.2}})
-}
-```
-
-```{ojs}
-VM.plotting.plotWithLegend(pfEssPlot, [
-  {x: pfSteps, y: pfRun.ess, type: "scatter", mode: "lines+markers", name: "Effective sample size", line: {color: chartColors.accent2, width: 2}},
-  {x: [0, pfModel.T - 1], y: [pfModel.nParticles / 2, pfModel.nParticles / 2], type: "scatter", mode: "lines",
-    name: "Resampling threshold N/2", line: {color: chartColors.alt, dash: "dash", width: 2}}
-], {title: {text: "Particle degeneracy and resampling"}, margin: {t: 40}, shapes: pfResampleShapes(),
-  xaxis: {title: "Time step"}, yaxis: {title: "Effective sample size", range: [0, pfModel.nParticles * 1.05]},
-  legend: {orientation: "h", y: -0.2}})
-```
-
-```{ojs}
-{
-  const errors = pfRun.errors
-  return VM.ui.statRow([
-    {label: "Particles", value: String(pfModel.nParticles)},
-    {label: "Final position error", value: errors[errors.length - 1].toFixed(3)},
-    {label: "Mean position error", value: VM.distributions.sampleStats(errors).mean.toFixed(3)},
-    {label: "Resampled", value: `${pfRun.resampledSteps.length}/${pfModel.T} steps`, title: "Dotted orange lines in the plots above"}
+  const band = VM.plotting.alpha(chartColors.fn, 0.18)
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: 300, marginLeft: 40, marginBottom: 40,
+    x: {domain: [0, pfT], label: "time t", labelAnchor: "center"},
+    y: {label: null},
+    marks: [
+      Plot.areaY(rows, {x: "t", y1: "lo", y2: "hi", fill: band}),
+      Plot.line(rows, {x: "t", y: "truth", stroke: chartColors.ink, strokeWidth: 2}),
+      Plot.line(rows, {x: "t", y: "mean", stroke: chartColors.fn, strokeWidth: 2}),
+      Plot.dot(rows, {x: "t", y: "reading", fill: chartColors.warn, r: 2.5})
+    ]
+  }))
+  return pfFigure(chart, [
+    {label: "True state", stroke: chartColors.ink, strokeWidth: 2},
+    {label: "Readings", mark: "dot", fill: chartColors.warn, r: 2.5},
+    {label: "Kalman filter: mean and 95% band", marks: [
+      {mark: "area", fill: band},
+      {mark: "line", stroke: chartColors.fn, strokeWidth: 2}
+    ]}
   ])
 }
 ```
 
-## Conclusion
+The Kalman filter on the random-walk model with $q = r = 1$.
 
-Particle filters provide a powerful and flexible framework for tracking hidden states in complex dynamic systems. Unlike the Kalman filter, which requires linear dynamics and Gaussian noise, particle filters can handle arbitrary nonlinearities and any noise distribution by representing beliefs as a cloud of weighted samples.
+::::
 
-### Key Strengths
+So is the filtering problem solved? Only for this model, and others like it. The computation in @exr-pf-kalman worked because the dynamics were linear and the noise was normal, so that a normal density stayed normal under both predict and update. Suppose instead that the sensor measures the square of the position, $Y_t = X_t^2/20 + W_t$. Then the likelihood, as a function of $x$, has two bumps, one near $+\sqrt{20\,y_t}$ and one near $-\sqrt{20\,y_t}$, and its product with a normal density is no longer normal. After a few steps no finite list of numbers describes $\pi_t$.
 
-- **Flexibility**: Works with any state evolution and observation model.
-- **Intuitive**: The particle representation mirrors how we naturally think about uncertainty.
-- **Scalable**: Performance degrades gracefully as system complexity increases.
-- **Real-time capable**: Sequential updates make it suitable for online applications.
-
-### Limitations and Challenges
-
-- **Computational cost**: Requires many particles for good approximation, especially in high dimensions.
-- **Sample impoverishment**: Resampling can reduce particle diversity over time.
-- **Curse of dimensionality**: Performance degrades exponentially with state dimension.
-- **Tuning required**: Number of particles and resampling thresholds need careful selection.
-
-### When to Use Particle Filters
-
-Particle filters excel when:
-
-- The system is **nonlinear** or has **non-Gaussian noise**.
-- You need **real-time** state estimation.
-- The state space is **moderate dimensional** (typically < 10-20 dimensions).
-- **Computational resources** are available for running many particles.
-
-Consider alternatives when:
-
-- The system is linear-Gaussian (use Kalman filter).
-- The state space is very high-dimensional (consider ensemble methods).
-- Computational resources are severely limited.
-
-## Connection Between Kalman Filter and Particle Filter
+We could fall back on a grid: store $\pi_t$ at $m$ points and compute the two integrals of @exr-pf-recursion by the midpoint rule. For a single coordinate this works well. But the state of an object moving in space has three coordinates of position and three of velocity, and we know what a grid costs in six dimensions: the [curse of dimensionality](../estimating-integrals/#sec-int-curse) turns $m = 100$ points per axis into $10^{12}$ points. So let us try random points instead.
 
 
-The variance-minimizing proposal is:
+## Importance sampling over paths {#sec-pf-sis}
+
+The [Monte Carlo principle](../estimating-pi/) asks us to write what we want as an expectation and to average over samples. What we want is $\mathbb{E}[\varphi(X_t) \mid y_{1:t}]$ for some function $\varphi$, for instance the conditional mean, with $\varphi(x) = x$. We cannot sample from $\pi_t$, since we do not even have a formula for it. But there is something we can sample very easily: a path $X_0, X_1, \ldots, X_t$ of the model itself, drawn step by step from $\mu$ and $f$ without looking at the observations.
+
+Recall *importance sampling* from [Variance reduction](../variance-reduction/): to average over a target density $p$ using samples drawn from another density $q$, we give each sample $x$ the weight $p(x)/q(x)$. Here the target is the distribution of the path given the observations, and the samples come from the distribution of the path alone. Their ratio is easy to find.
+
+::: {#exr-pf-weights}
+## Weights are likelihoods
+Consider a state-space model (@def-pf-model) with likelihood $g(y_t \mid x_t)$. Write $p(x_{0:t})$ for the density of a path of the model and $p(y_{1:t})$ for the density of the observations.
+
+a. Show that
 $$
-q^\star(\mathbf{x}_t \mid \mathbf{x}_{t-1}, \mathbf{y}_t) = p(\mathbf{x}_t \mid \mathbf{x}_{t-1}, \mathbf{y}_t).
+p(x_{0:t} \mid y_{1:t}) = \frac{p(x_{0:t})\,\prod_{s=1}^{t} g(y_s \mid x_s)}{p(y_{1:t})}.
+$$
+b. Let $X_{0:t}$ be a path drawn from the model, and let $\tilde w_t = \prod_{s=1}^{t} g(y_s \mid X_s)$. Show that $\mathbb{E}[\tilde w_t] = p(y_{1:t})$, where the observations are held fixed and the expectation is over the path.
+c. Show that $\tilde w_t = \tilde w_{t-1}\,g(y_t \mid X_t)$. How much work does a new observation cost for $N$ paths? Do we need to store the old observations, or the old states?
+:::
+
+So the weight of a path is the product of the likelihoods of the observations along it, up to the constant $p(y_{1:t})$ that we do not know. By part (b), the average of the weights estimates this constant, and so we can get rid of it by dividing each weight by the sum of all of them.
+
+::: {#def-pf-sis}
+## Sequential importance sampling
+Draw $N$ paths $X^i_{0:t}$, $i = 1, \ldots, N$, independently from the model. Give path $i$ the weight $\tilde w^i_t = \tilde w^i_{t-1}\, g(y_t \mid X^i_t)$, starting from $\tilde w^i_0 = 1$, and normalize: $w^i_t = \tilde w^i_t \big/ \sum_{j} \tilde w^j_t$. Estimate $\mathbb{E}[\varphi(X_t) \mid y_{1:t}]$ by
+$$
+\hat\varphi_t = \sum_{i=1}^{N} w^i_t\, \varphi(X^i_t).
+$$
+:::
+
+The points $X^i_t$ are called *particles*. Notice that the estimator divides by a random sum, just as [Buffon's estimator](../estimating-pi/#sec-buffon-estimator) divided by a random count. So it is biased, and as there the bias is of order $1/N$ and negligible next to the standard error. The serious trouble lies elsewhere. Every path was drawn without looking at the data, and so the weights have to do all of the work. Are they up to it?
+
+### The effective sample size {#sec-pf-ess}
+
+If one particle carries nearly all of the weight, then $\hat\varphi_t$ is an average over nearly one sample, however large $N$ is. We need a number that says how many samples a weighted sample is really worth.
+
+::: {#exr-pf-ess}
+## What is a weighted sample worth?
+Let $w_1, \ldots, w_N$ be fixed nonnegative weights with $\sum_i w_i = 1$, and let $Z_1, \ldots, Z_N$ be i.i.d. random variables with variance $\sigma^2$.
+
+a. Compute $\text{Var}\big(\sum_i w_i Z_i\big)$.
+b. The plain average of $n$ of the $Z_i$ has variance $\sigma^2/n$. For which $n$ do the two variances agree?
+c. Call your answer to (b) $N_{\text{eff}}$. Show that $1 \le N_{\text{eff}} \le N$. For which weights is each bound attained?
+d. Suppose $k$ of the weights equal $1/k$ and the rest are zero. What is $N_{\text{eff}}$?
+e. Let $c^2 = \frac1N \sum_i (N w_i - 1)^2$ be the variance of the rescaled weights $N w_i$, whose mean is 1. Show that $N_{\text{eff}} = N/(1 + c^2)$.
+:::
+
+::: {#def-pf-ess}
+## Effective sample size
+The *effective sample size* of normalized weights $w_1, \ldots, w_N$ is
+$$
+N_{\text{eff}} = \frac{1}{\sum_{i=1}^{N} w_i^2}.
+$$
+:::
+
+::: {.callout-important title="The sum of squared weights"}
+A weighted sample is worth about $1/\sum_i w_i^2$ equally weighted samples: $N$ of them when the weights are equal, and one when a single particle has all of the weight.
+:::
+
+This number, due to @kong1994, will follow us through the rest of the chapter. In a filter the weights are not independent of the particles, so $N_{\text{eff}}$ is a diagnostic and not an exact variance, but it is the diagnostic everyone uses. How much of it does a single observation cost?
+
+::: {#exr-pf-rho}
+## One observation
+Let the particles $X^1, \ldots, X^N$ be i.i.d. $\mathcal{N}(m, s^2)$ with equal weights. An observation $y$ arrives, with likelihood $g(x)$ equal to the $\mathcal{N}(x, r)$ density at $y$, and the weights become $w^i = g(X^i)/\sum_j g(X^j)$. Let $N_{\text{eff}} = 1/\sum_i (w^i)^2$ be their effective sample size.
+
+a. Write $N_{\text{eff}}/N$ in terms of the averages $\frac1N\sum_i g(X^i)$ and $\frac1N\sum_i g(X^i)^2$, and use the law of large numbers to show that, for large $N$,
+$$
+\frac{N_{\text{eff}}}{N} \approx \frac{1}{\rho}, \qquad \rho = \frac{\mathbb{E}[g(X)^2]}{\mathbb{E}[g(X)]^2}.
+$$
+b. Show that $\mathbb{E}[g(X)]$ is the $\mathcal{N}(m, s^2 + r)$ density at $y$. Show that $g(x)^2$ is $\frac{1}{2\sqrt{\pi r}}$ times the $\mathcal{N}(x, r/2)$ density at $y$, and conclude that
+$$
+\rho = \frac{s^2 + r}{\sqrt{r\,(2s^2 + r)}}\;\exp\!\left(\frac{(y-m)^2}{s^2 + r} - \frac{(y-m)^2}{2s^2 + r}\right).
+$$
+c. Take $s^2 = r = 1$ and $y = m$, an observation exactly where the particles expected it. What fraction of the particles is the weighted sample worth?
+d. Keep $y = m$ and $s^2 = 1$, and let $r \to 0$. How does $\rho$ grow? Is a more precise sensor good or bad for the weights?
+e. Take $s^2 = r = 1$ again and $y - m = 3$. What fraction is the sample worth now?
+:::
+
+You should find $\rho = 2/\sqrt 3 \approx 1.15$ in (c), so that an observation right where we expected it already costs 13% of the sample. A surprising observation costs far more: in (e), $\rho \approx 5.2$, and four particles in five are wasted. And (d) says that $\rho$ grows like $s/\sqrt{2r}$ as the sensor gets more precise. A better sensor makes the weights *worse*! This is not as strange as it sounds: a precise reading rules out nearly all of the particles, which were placed without knowing it. We will come back to this in [the last section](#sec-pf-limits).
+
+### Weights that multiply {#sec-pf-degeneracy}
+
+One observation costs a factor $\rho$, and by @exr-pf-weights (c) the weights are multiplied by a new factor at every step. @fig-pf-sis shows what happens: it runs sequential importance sampling with $N = 1000$ paths on the data of @fig-pf-kalman. For this model we can also compute the limit of $N_{\text{eff}}/N$ as $N \to \infty$ exactly, since the expectations in $\rho$ are Gaussian integrals over the whole path.
+
+```{ojs}
+//| output: false
+pfSisN = 1000
+pfSisRun = particleFilter(VM.sampling.seededRandom(2), pfDemo.ys, linearModel(1, 1), {n: pfSisN, resample: "never"})
+// The N → ∞ limit of ESS / N at each step, from two Kalman filters.
+pfSisLimit = sisEssFraction(pfDemo.ys, 1, 1)
+```
+
+:::: {#fig-pf-sis}
+
+<div class="ojs-chart-block ojs-svg-block">
+
+```{ojs}
+{
+  const rows = []
+  for (let t = 1; t <= pfT; t++) rows.push({t, ess: pfSisRun.ess[t - 1], limit: pfSisN * pfSisLimit[t - 1]})
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: 300, marginLeft: 46, marginBottom: 40,
+    x: {domain: [0, pfT], label: "time t", labelAnchor: "center"},
+    y: pfLogAxis(0.7, 1000, {label: "effective sample size"}),
+    marks: [
+      Plot.line(rows, {x: "t", y: "limit", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4", clip: true}),
+      Plot.line(rows, {x: "t", y: "ess", stroke: chartColors.fn, strokeWidth: 2, clip: true}),
+      Plot.dot(rows, {x: "t", y: "ess", fill: chartColors.fn, r: 2, clip: true})
+    ]
+  }))
+  return pfFigure(chart, [
+    {label: "1000 paths", marks: [
+      {mark: "line", stroke: chartColors.fn, strokeWidth: 2},
+      {mark: "dot", fill: chartColors.fn, r: 2}
+    ]},
+    {label: "1000 × the limit of ESS / N", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4"}
+  ])
+}
+```
+
+```{ojs}
+VM.ui.statRow([
+  {label: "Shrinks per step", value: `× ${decayFactor(pfSisLimit, 1, pfT).toFixed(2)}`,
+    title: "the factor by which the N → ∞ limit of ESS / N falls per step, fitted over the 50 steps"},
+  {label: "ESS at t = 10", value: pfSisRun.ess[9].toFixed(1)},
+  {label: "ESS at t = 50", value: pfSisRun.ess[pfT - 1].toFixed(1)},
+  {label: "RMS to exact", value: rmsDistance(pfSisRun.means, pfDemoExact.means).toFixed(2),
+    title: "root mean square, over the 50 steps, of the weighted mean of the particles minus the Kalman filter's mean"}
+])
+```
+
+</div>
+
+The effective sample size of sequential importance sampling.
+
+::::
+
+::: {#exr-pf-collapse}
+## Exponential collapse
+In @fig-pf-sis, *Shrinks per step* is the factor $c$ by which the effective sample size falls at each step, on average, when $N$ is large.
+
+a. Starting from $N = 1000$ paths and losing the factor $c$ at every step, after how many steps is the effective sample size below 10? Below 1?
+b. The effective sample size computed from the 1000 paths themselves follows the limit for a few steps and then stays above it: *ESS at t = 10* is still about 10. The sample can only compare the weights of the paths it has. Which paths is it not counting?
+c. How many paths would it take to have an effective sample size of 100 at $t = 50$? At $10^9$ paths a second, how long would the computation run?
+d. By @exr-pf-ess (c) the effective sample size cannot fall below 1, and the simulated curve flattens there. What is the estimate $\hat\varphi_t$ then? Why is it a poor one?
+e. Compare (c) with the cost $\rho^d$ of a [product integrand](../estimating-integrals/#sec-int-constant) in $d$ dimensions. What plays the role of the dimension here?
+:::
+
+You should find that a thousand paths are worth fewer than ten after 7 steps and less than one after 11. The sample's own count is more optimistic, and it is the one that is wrong: the heaviest paths are so rare that a thousand draws are unlikely to contain one, and a sample cannot weigh paths it never drew. So a low effective sample size is a reliable warning, but a comfortable one is not a guarantee. Keeping a hundred effective paths alive for fifty steps would take about $10^{17}$ of them, a few years of computing for a problem the Kalman filter solves with fifty steps of arithmetic. Once the effective sample size is down to 1, the estimate is the endpoint of a single path that was drawn without looking at the data, and so its distance from the exact filter in @fig-pf-sis is more than a metre, more than the error of a single reading.
+
+::: {.callout-important title="Time is a dimension"}
+Importance sampling over paths of length $t$ is importance sampling in $t$ dimensions. The weights are products of $t$ factors, the effective sample size falls geometrically in $t$, and the number of paths needed grows exponentially in $t$.
+:::
+
+
+## Resampling {#sec-pf-resampling}
+
+Where exactly does the effort go? At time $t$ most of the paths have a weight near zero, since the data ruled them out long ago, and yet at each step we dutifully move every one of them and multiply its weight by one more factor. Meanwhile the few paths that the data support get no more attention than the rest. Can we move the effort to where the weight is? The idea is to throw away the light particles and put copies of the heavy ones in their place.
+
+::: {.callout-important title="The particle filter principle"}
+Carry a weighted sample of the current state forward one observation at a time: move the particles, reweight them by the new observation, and resample them, so that the heavy particles multiply and the light ones die out.
+:::
+
+The simplest way to resample is to draw from the particles themselves, with their weights as probabilities.
+
+::: {#def-pf-resampling}
+## Multinomial resampling
+Given particles $x^1, \ldots, x^N$ with normalized weights $w_1, \ldots, w_N$, draw indices $A_1, \ldots, A_N$ independently with $P(A_k = i) = w_i$, and replace the weighted particles by $\tilde x^k = x^{A_k}$, $k = 1, \ldots, N$, each with weight $1/N$. The number $O_i$ of indices equal to $i$ is the number of *offspring* of particle $i$.
+:::
+
+The copies of a heavy particle are identical at first, but at the next step each one moves independently, and so they spread out again around a place that the data support. Before we rely on this, we should ask what resampling does to the estimate we already have.
+
+::: {#exr-pf-resample-variance}
+## Resampling adds noise
+Let $x^1, \ldots, x^N$ be particles with normalized weights $w_1, \ldots, w_N$, and let $\tilde x^1, \ldots, \tilde x^N$ be the result of multinomial resampling (@def-pf-resampling). For a function $\varphi$, compare the estimates before and after:
+$$
+\hat\varphi = \sum_{i=1}^{N} w_i\,\varphi(x^i), \qquad \tilde\varphi = \frac1N\sum_{k=1}^{N} \varphi(\tilde x^k).
 $$
 
-In general, we do not know how to sample from this proposal as $p(\mathbf{x}_t \mid \mathbf{x}_{t-1}, \mathbf{y}_t)$ is exactly the quantity we are trying to estimate. However, for linear-Gaussian models
-$$
-\mathbf{x}_t = \mathbf{F}\mathbf{x}_{t-1} + \boldsymbol{\eta}_t, \quad \boldsymbol{\eta}_t \sim \mathcal{N}(\mathbf{0}, \mathbf{Q}),
-$$
-$$
-\mathbf{y}_t = \mathbf{H}\mathbf{x}_t + \boldsymbol{\epsilon}_t, \quad \boldsymbol{\epsilon}_t \sim \mathcal{N}(\mathbf{0}, \mathbf{R}),
-$$
-this proposal is Gaussian for each parent particle $\mathbf{x}_{t-1}^{(i)}$:
-$$
-q^\star(\mathbf{x}_t \mid \mathbf{x}_{t-1}^{(i)}, \mathbf{y}_t)=\mathcal{N}(\mathbf{x}_t; \boldsymbol{\mu}_t^{(i)}, \mathbf{\Sigma}_t),
-$$
-with
-$$
-\mathbf{\Sigma}_t = \left(\mathbf{Q}^{-1} + \mathbf{H}^\top \mathbf{R}^{-1} \mathbf{H}\right)^{-1},
-$$
-$$
-\boldsymbol{\mu}_t^{(i)} = \mathbf{\Sigma}_t\left(\mathbf{Q}^{-1}\mathbf{F}\mathbf{x}_{t-1}^{(i)} + \mathbf{H}^\top\mathbf{R}^{-1}\mathbf{y}_t\right).
-$$
+a. What is the distribution of the number of offspring $O_i$ of particle $i$? What is its mean?
+b. Treat the particles and weights as fixed. Show that $\mathbb{E}[\tilde\varphi] = \hat\varphi$.
+c. Still with the particles and weights fixed, show that $\text{Var}(\tilde\varphi) = \frac1N\Big(\sum_i w_i\,\varphi(x^i)^2 - \hat\varphi^{\,2}\Big)$.
+d. Now let the particles and weights be random too. Use the [law of total variance](../probability-review/) to show that $\text{Var}(\tilde\varphi) \ge \text{Var}(\hat\varphi)$.
+e. Should a filter report its estimate before or after it resamples?
+:::
 
-These are exactly the same algebraic objects as a one-step Kalman conditioning update, but applied **per particle parent state** rather than to one global Gaussian. With this optimal proposal, the weight update collapses to:
-$$
-    \tilde{w}_t^{(i)} \propto w_{t-1}^{(i)}\, p(\mathbf{y}_t \mid \mathbf{x}_{t-1}^{(i)}),
-$$
-where
-$$
-p(\mathbf{y}_t \mid \mathbf{x}_{t-1}^{(i)}) = \mathcal{N}\!\left(\mathbf{y}_t;\, \mathbf{H}\mathbf{F}\mathbf{x}_{t-1}^{(i)},\, \mathbf{S}_t\right), \quad
-\mathbf{S}_t = \mathbf{H}\mathbf{Q}\mathbf{H}^\top + \mathbf{R}.
-$$
+You should find that resampling leaves the estimate right on average and makes its variance larger, never smaller. We have seen this before from the other side. In [Estimating integrals](../estimating-integrals/#sec-int-compare) we replaced a random variable by its conditional expectation and the variance went down. Here $\hat\varphi$ is the conditional expectation of $\tilde\varphi$, and we are replacing it by the noisier $\tilde\varphi$: resampling is that trick run backwards! So it cannot help the estimate at the present time, and a filter should always report $\hat\varphi$, computed before resampling. Resampling is an investment in the *future*: it pays off at the next steps, when the copies have moved apart.
 
-This makes the KF connection explicit:
+How much does the investment cost?
 
-- **Kalman filter**: propagates one Gaussian $\mathcal{N}(\mathbf{m}_t, \mathbf{P}_t)$ exactly.
-- **PF + optimal proposal**: propagates many particles with local Kalman-style conditional proposals and importance weights.
+::: {#exr-pf-resample-loss}
+## Who survives?
+Apply multinomial resampling (@def-pf-resampling) to $N$ particles with normalized weights $w_1, \ldots, w_N$.
 
-As $N \to \infty$, the particle filter with optimal proposal converges to the Kalman filter in the linear-Gaussian case:
+a. Show that particle $i$ has no offspring with probability $(1 - w_i)^N$.
+b. Suppose the weights are all equal. What fraction of the particles is lost, for large $N$?
+c. Write the expected number of distinct particles that survive, for general weights. Evaluate it for $N = 1000$ equal weights.
+d. Pick two of the new particles, $\tilde x^k$ and $\tilde x^l$ with $k \ne l$. Show that they are copies of the same old particle with probability $\sum_i w_i^2$. Where have you seen this number?
+:::
+
+You should find that with equal weights a fraction $1/e \approx 37\%$ of the particles is lost, although there was nothing to repair! The same number appears in the [bootstrap](../bootstrap-method/), where a resample of a data set leaves out about 37% of the data points, and the filter we are building is called the *bootstrap filter* after its resampling step. Part (d) gives the effective sample size a second meaning: two particles share a parent with probability $1/N_{\text{eff}}$.
+
+Can we resample with less noise? The offspring numbers must average $N w_i$ for the estimate to stay right on average, but they need not be binomial.
+
+::: {#def-pf-systematic}
+## Systematic resampling
+Lay the weights end to end on $[0, 1)$, so that particle $i$ owns an interval of length $w_i$. Draw a single $U$ uniformly from $[0, 1/N)$, and give particle $i$ one offspring for each of the $N$ evenly spaced points $U, U + \tfrac1N, \ldots, U + \tfrac{N-1}{N}$ that falls in its interval.
+:::
+
+::: {#exr-pf-systematic}
+## One uniform instead of $N$
+In systematic resampling (@def-pf-systematic), let $O_i$ be the number of offspring of a particle whose weight is $w_i$.
+
+a. Show that $O_i$ is either $\lfloor N w_i \rfloor$ or $\lceil N w_i \rceil$.
+b. Show that $\mathbb{E}[O_i] = N w_i$, so that part (b) of @exr-pf-resample-variance still holds.
+c. Use (a) and (b) to show that $\text{Var}(O_i) \le \tfrac14$. Compare with the variance of $O_i$ in multinomial resampling when $w_i = 1/N$.
+d. What does systematic resampling do when the weights are all equal?
+:::
+
+The app below resamples $N$ particles both ways and counts how many particles got $0, 1, 2, \ldots$ offspring. With *Weights* on *Equal* you can check your answers to @exr-pf-resample-loss (c) and @exr-pf-systematic (d). The other two options take the weights that $N$ particles from $\mathcal{N}(0, 1)$ get from one observation at $y = 0$, as in @exr-pf-rho, with sensor variance $r = 1$ and $r = 0.04$.
+
+```{ojs}
+//| output: false
+rsMaxN = 2000
+rsDefaultN = 1000
+rsDefaultSeed = 1
+rsWeightOptions = [
+  {key: "equal", label: "Equal"},
+  {key: "one", label: "After one reading, r = 1", r: 1},
+  {key: "sharp", label: "After a sharp reading, r = 0.04", r: 0.04}
+]
+// Offspring counts are binned 0, 1, ..., 5 and "6 or more".
+rsMaxCount = 6
+```
+
+<div class="vm-app" id="resample-app">
+
+<div class="ojs-panel ojs-row">
+
+```{ojs}
+// rsWeightChoice: one of rsWeightOptions. An unknown URL value falls back.
+viewof rsWeightChoice = {
+  const param = String(VM.ui.urlParam("rs_w", "equal"))
+  let initial = rsWeightOptions[0]
+  for (const option of rsWeightOptions) {
+    if (option.key === param) initial = option
+  }
+  return Inputs.select(rsWeightOptions, {value: initial, label: "Weights", format: option => option.label})
+}
+```
+
+```{ojs}
+// Resamples the same weighted particles again. The first draw (on page load)
+// uses the seed in the URL, so a shared link reproduces the same counts.
+viewof rsRedraw = {
+  const button = Inputs.button("Resample again", {value: 0, reduce: v => v + 1})
+  button.classList.add("ojs-end")
+  return button
+}
+```
+
+</div>
+
+```{ojs}
+//| output: false
+rsSeed = {
+  if (rsRedraw === 0) return VM.ui.urlParam("rs_seed", rsDefaultSeed)
+  return Math.floor(Math.random() * 1e9)
+}
+```
+
+```{ojs}
+//| output: false
+// The weights to resample. Their seed is fixed, so "Resample again" changes
+// only the resampling.
+rsParticleWeights = {
+  if (rsWeightChoice.key === "equal") return new Array(rsN).fill(1 / rsN)
+  return oneStepWeights(VM.sampling.seededRandom(7), rsN, 1, rsWeightChoice.r)
+}
+```
+
+```{ojs}
+//| output: false
+// Offspring numbers under each scheme, from one stream.
+rsOffspring = {
+  const rng = VM.sampling.seededRandom(rsSeed)
+  return {
+    multinomial: offspringCounts(resampleMultinomial(rsParticleWeights, rng), rsN),
+    systematic: offspringCounts(resampleSystematic(rsParticleWeights, rng), rsN)
+  }
+}
+```
+
+```{ojs}
+//| output: false
+// For each scheme: the share of particles with 0, 1, ..., 6+ offspring, and
+// the number of particles with at least one.
+rsSummary = {
+  const out = {}
+  for (const scheme of ["multinomial", "systematic"]) {
+    const shares = new Array(rsMaxCount + 1).fill(0)
+    let kept = 0
+    for (const count of rsOffspring[scheme]) {
+      shares[Math.min(count, rsMaxCount)] += 1 / rsN
+      if (count > 0) kept++
+    }
+    out[scheme] = {shares, kept}
+  }
+  return out
+}
+```
+
+<div class="ojs-chart-block ojs-svg-block">
+
+```{ojs}
+{
+  const bars = []
+  for (let k = 0; k <= rsMaxCount; k++) {
+    bars.push({scheme: "multinomial", x1: k - 0.38, x2: k - 0.02, share: rsSummary.multinomial.shares[k]})
+    bars.push({scheme: "systematic", x1: k + 0.02, x2: k + 0.38, share: rsSummary.systematic.shares[k]})
+  }
+  const multinomial = [], systematic = []
+  for (const bar of bars) {
+    if (bar.scheme === "multinomial") multinomial.push(bar)
+    else systematic.push(bar)
+  }
+  const ticks = []
+  for (let k = 0; k <= rsMaxCount; k++) ticks.push(k)
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: 280, marginLeft: 46, marginBottom: 40,
+    x: {domain: [-0.5, rsMaxCount + 0.5], ticks, label: "number of offspring", labelAnchor: "center",
+      tickFormat: k => {
+        if (k === rsMaxCount) return `${rsMaxCount}+`
+        return String(k)
+      }},
+    y: {domain: [0, 1], label: "share of particles"},
+    marks: [
+      Plot.rect(multinomial, {x1: "x1", x2: "x2", y1: 0, y2: "share", fill: chartColors.warn}),
+      Plot.rect(systematic, {x1: "x1", x2: "x2", y1: 0, y2: "share", fill: chartColors.fn}),
+      Plot.ruleY([0], {stroke: chartColors.muted})
+    ]
+  }))
+  return pfFigure(chart, [
+    {label: "Multinomial", mark: "area", fill: chartColors.warn},
+    {label: "Systematic", mark: "area", fill: chartColors.fn}
+  ])
+}
+```
+
+<div class="ojs-chart-controls">
+
+```{ojs}
+viewof rsN = {
+  const initial = Math.min(rsMaxN, Math.max(10, Math.round(VM.ui.urlParam("rs_n", rsDefaultN))))
+  const slider = Inputs.range([10, rsMaxN], {step: 10, value: initial, label: "Particles N"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+</div>
+
+```{ojs}
+VM.ui.statRow([
+  {label: "ESS before", value: effectiveSampleSize(rsParticleWeights).toFixed(1), title: "1 / Σ wᵢ², before resampling"},
+  {label: "Kept, multinomial", value: rsSummary.multinomial.kept.toLocaleString(), title: "particles with at least one offspring under multinomial resampling"},
+  {label: "Kept, systematic", value: rsSummary.systematic.kept.toLocaleString(), title: "particles with at least one offspring under systematic resampling"}
+])
+```
+
+</div>
+
+</div>
+
+```{ojs}
+//| output: false
+rsUrlSync = VM.ui.syncUrlParams({rs_w: [rsWeightChoice.key, "equal"], rs_n: [rsN, rsDefaultN], rs_seed: [rsSeed, rsDefaultSeed]})
+```
+
+::: {#exr-pf-resample-app}
+## Resampling in the app
+a. In [the app](#resample-app), leave *Weights* on *Equal* and $N = 1000$, and click *Resample again* a few times. Do *Kept, multinomial* and *Kept, systematic* agree with your answers to @exr-pf-resample-loss (c) and @exr-pf-systematic (d)?
+b. Switch *Weights* to *After a sharp reading*. Now both schemes lose most of the particles. Is this a defect of resampling? Compare *Kept, systematic* with *ESS before*.
+:::
+
+::: {#rem-pf-genealogy .remark}
+## The family tree
+Follow the particles of a filter back in time through their parents. By @exr-pf-resample-loss (d), at each resampling any two lines of descent merge with probability $1/N_{\text{eff}}$, so far enough back all $N$ particles descend from a single ancestor. The particles at time $t$ are therefore a good sample of the present state $X_t$, but their histories are a poor sample of the past. Estimating past states from later observations, which is called *smoothing*, needs more than the filter itself [@doucet2011].
+:::
+
+
+## The bootstrap filter {#sec-pf-bootstrap}
+
+We now have all the pieces. Resampling is noisy (@exr-pf-resample-variance), so we do it only when the weights have become unequal enough to need it, and the usual rule is to resample when the effective sample size has fallen below half the number of particles [@liu1998].
+
+::: {#def-pf-bootstrap}
+## The bootstrap filter
+Start with particles $X^i_0 \sim \mu$, $i = 1, \ldots, N$, with weights $w^i_0 = 1/N$. When the observation $y_t$ arrives, *move* each particle by the model, $X^i_t \sim f(\,\cdot \mid X^i_{t-1})$, and *reweight* it by the likelihood, $w^i_t \propto w^i_{t-1}\, g(y_t \mid X^i_t)$, normalized to sum to 1. Estimate $\mathbb{E}[\varphi(X_t) \mid y_{1:t}]$ by $\hat\varphi_t = \sum_i w^i_t\,\varphi(X^i_t)$. Then, if $N_{\text{eff}} = 1/\sum_i (w^i_t)^2$ is below $N/2$, *resample* the particles and reset every weight to $1/N$.
+:::
+
+This is the filter of @gordon1993. Compare it with the recursion of @exr-pf-recursion: moving the particles is the predict step, with the integral against $f$ replaced by one random draw per particle, and reweighting is the update step, with the normalizing integral replaced by the sum of the weights. Notice also what the filter asks of the model: we must be able to *simulate* a step of the dynamics and to *evaluate* the likelihood, and nothing else. No linearity, no normal distributions.
+
+Before we take the filter to a model that needs it, let us test it where we know the answer. The app below runs it on the random-walk model with $q = 1$, next to the Kalman filter. Each particle is drawn with an area proportional to its weight. The lower chart shows the effective sample size at each step, before any resampling, with a <span class="vm-swatch vm-swatch-alt">red</span> dot at each step where the filter then resampled.
+
+```{ojs}
+//| output: false
+pfMaxN = 2000
+pfDefaultN = 500
+pfDefaultSeed = 1
+pfDefaultSd = 1
+pfResampleOptions = [
+  {key: "adaptive", label: "When ESS < N/2"},
+  {key: "always", label: "Every step"},
+  {key: "never", label: "Never"}
+]
+// At most this many particles are drawn per step.
+pfShownParticles = 150
+
+pfTraceItems = [
+  {label: "Particles", color: chartColors.muted},
+  {label: "Readings", color: chartColors.warn},
+  {label: "Kalman filter", color: chartColors.ok},
+  {label: "True state", color: chartColors.ink},
+  {label: "Particle mean", color: chartColors.fn}
+]
+```
+
+<div class="vm-app" id="pf-app">
+
+<div class="ojs-panel ojs-row">
+
+```{ojs}
+// pfResampleChoice: one of pfResampleOptions. An unknown URL value falls back.
+viewof pfResampleChoice = {
+  const param = String(VM.ui.urlParam("pf_rs", "adaptive"))
+  let initial = pfResampleOptions[0]
+  for (const option of pfResampleOptions) {
+    if (option.key === param) initial = option
+  }
+  return Inputs.select(pfResampleOptions, {value: initial, label: "Resample", format: option => option.label})
+}
+```
+
+```{ojs}
+// Draws a new path, new readings and new particles. The first draw (on page
+// load) uses the seed in the URL, so a shared link reproduces the same run.
+viewof pfRedraw = {
+  const button = Inputs.button("New data", {value: 0, reduce: v => v + 1})
+  button.classList.add("ojs-end")
+  return button
+}
+```
+
+</div>
+
+```{ojs}
+//| output: false
+pfSeed = {
+  if (pfRedraw === 0) return VM.ui.urlParam("pf_seed", pfDefaultSeed)
+  return Math.floor(Math.random() * 1e9)
+}
+```
+
+```{ojs}
+//| output: false
+// The standard normals behind the path and the sensor errors, drawn once per
+// seed. The noise slider only rescales the sensor errors, so the same path
+// keeps its shape while the readings move toward it or away from it.
+pfNoise = standardNoise(VM.sampling.seededRandom(pfSeed), pfT)
+```
+
+```{ojs}
+//| output: false
+pfData = linearData(pfNoise, 1, pfSd * pfSd)
+pfExact = exactFilter(pfData.ys, 1, pfSd * pfSd)
+```
+
+```{ojs}
+//| output: false
+// The filter has its own stream, so the same seed gives the same particles'
+// random numbers for every N, noise level and resampling rule.
+pfRun = particleFilter(VM.sampling.seededRandom(pfSeed + 7919), pfData.ys, linearModel(1, pfSd * pfSd),
+  {n: pfN, resample: pfResampleChoice.key, record: true})
+```
+
+```{ojs}
+//| output: false
+pfPlot = VM.plotting.persistentPlot({height: "440px"})
+pfEssPlot = VM.plotting.persistentPlot({height: "220px"})
+```
+
+```{ojs}
+//| output: false
+pfShow = new Set(pfTraces)
+```
+
+<div class="ojs-chart-block">
+
+```{ojs}
+{
+  const steps = [], truth = [], lower = [], upper = []
+  for (let t = 1; t <= pfT; t++) {
+    const sd = Math.sqrt(pfExact.variances[t - 1])
+    steps.push(t)
+    truth.push(pfData.xs[t])
+    lower.push(pfExact.means[t - 1] - 1.96 * sd)
+    upper.push(pfExact.means[t - 1] + 1.96 * sd)
+  }
+
+  // An evenly spaced subset of the particles at each step, each marker's
+  // area proportional to its weight (a weight of 1/N gives size 3).
+  const shown = Math.min(pfN, pfShownParticles)
+  const particleT = [], particleX = [], particleSize = []
+  for (let t = 1; t <= pfT; t++) {
+    for (let k = 0; k < shown; k++) {
+      const i = Math.floor(k * pfN / shown)
+      particleT.push(t)
+      particleX.push(pfRun.particles[t - 1][i])
+      particleSize.push(Math.max(1.5, Math.min(14, 3 * Math.sqrt(pfN * pfRun.weights[t - 1][i]))))
+    }
+  }
+
+  const data = []
+  if (pfShow.has("Particles")) {
+    data.push({x: particleT, y: particleX, type: "scattergl", mode: "markers", name: "Particles", showlegend: false,
+      marker: {color: chartColors.muted, size: particleSize, opacity: 0.45, line: {width: 0}}, hoverinfo: "skip"})
+  }
+  if (pfShow.has("Kalman filter")) {
+    data.push({x: steps, y: lower, type: "scatter", mode: "lines", showlegend: false, line: {width: 0}, hoverinfo: "skip"})
+    data.push({x: steps, y: upper, type: "scatter", mode: "lines", showlegend: false, line: {width: 0}, hoverinfo: "skip",
+      fill: "tonexty", fillcolor: VM.plotting.alpha(chartColors.ok, 0.18)})
+    data.push({x: steps, y: pfExact.means, type: "scatter", mode: "lines", name: "Kalman filter", showlegend: false,
+      line: {color: chartColors.ok, width: 2.5}, hoverinfo: "skip"})
+  }
+  if (pfShow.has("True state")) {
+    data.push({x: steps, y: truth, type: "scatter", mode: "lines", name: "True state", showlegend: false,
+      line: {color: chartColors.ink, width: 2}, hoverinfo: "skip"})
+  }
+  if (pfShow.has("Readings")) {
+    data.push({x: steps, y: pfData.ys, type: "scatter", mode: "markers", name: "Readings", showlegend: false,
+      marker: {color: chartColors.warn, size: 6, symbol: "x"}, hoverinfo: "skip"})
+  }
+  if (pfShow.has("Particle mean")) {
+    data.push({x: steps, y: pfRun.means, type: "scatter", mode: "lines", name: "Particle mean", showlegend: false,
+      line: {color: chartColors.fn, width: 2.5}, hoverinfo: "skip"})
+  }
+
+  // The axis fits the path and its readings, not the particles, so the view
+  // stays put when the resampling rule changes.
+  const range = VM.plotting.paddedRange(truth.concat(pfData.ys, lower, upper), {relativePadding: 0.08})
+  return pfPlot(data, {
+    xaxis: {range: [0, pfT + 0.5], zeroline: false, title: "time t"},
+    yaxis: {range: [range.lo, range.hi], zeroline: false, title: "state"},
+    hovermode: false,
+    uirevision: pfSeed + ":" + pfSd,
+    autosize: true
+  })
+}
+```
+
+```{ojs}
+viewof pfTraces = {
+  const labels = []
+  for (const item of pfTraceItems) labels.push(item.label)
+  return VM.ui.legendOverlay(pfTraceItems, {value: labels})
+}
+```
+
+<div class="ojs-chart-controls ojs-grid">
+
+```{ojs}
+viewof pfN = {
+  const initial = Math.min(pfMaxN, Math.max(10, Math.round(VM.ui.urlParam("pf_n", pfDefaultN))))
+  const slider = Inputs.range([10, pfMaxN], {step: 10, value: initial, label: "Particles N"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+```{ojs}
+// pfSd: the sensor's standard deviation, so r = pfSd². A URL value outside
+// the slider's range falls back.
+viewof pfSd = {
+  let initial = Number(VM.ui.urlParam("pf_sd", pfDefaultSd))
+  if (!(initial >= 0.1 && initial <= 3)) initial = pfDefaultSd
+  const slider = Inputs.range([0.1, 3], {step: 0.1, value: initial, label: "Sensor error √r"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+</div>
+
+```{ojs}
+{
+  let essSum = 0, resampled = 0
+  for (let t = 0; t < pfT; t++) {
+    essSum += pfRun.ess[t]
+    if (pfRun.resampled[t]) resampled++
+  }
+  const truth = pfData.xs.slice(1)
+  return VM.ui.statRow([
+    {label: "RMS to exact", value: rmsDistance(pfRun.means, pfExact.means).toFixed(3),
+      title: "root mean square, over the 50 steps, of the particle mean minus the Kalman filter's mean"},
+    {label: "RMS to truth", value: rmsDistance(pfRun.means, truth).toFixed(3),
+      title: "root mean square, over the 50 steps, of the particle mean minus the true state"},
+    {label: "Mean ESS / N", value: (essSum / pfT / pfN).toFixed(2), title: "the effective sample size before resampling, averaged over the 50 steps, as a fraction of N"},
+    {label: "Resampled", value: `${resampled} of ${pfT} steps`}
+  ])
+}
+```
+
+</div>
+
+<div class="ojs-chart-block">
+
+```{ojs}
+{
+  const steps = [], resampledT = [], resampledEss = []
+  for (let t = 1; t <= pfT; t++) {
+    steps.push(t)
+    if (pfRun.resampled[t - 1]) {
+      resampledT.push(t)
+      resampledEss.push(pfRun.ess[t - 1])
+    }
+  }
+  const data = [
+    {x: steps, y: pfRun.ess, type: "scatter", mode: "lines+markers", showlegend: false, line: {color: chartColors.fn, width: 2}, marker: {size: 4}, hoverinfo: "skip"},
+    {x: resampledT, y: resampledEss, type: "scatter", mode: "markers", showlegend: false, marker: {color: chartColors.alt, size: 8}, hoverinfo: "skip"}
+  ]
+  // The threshold of the adaptive rule, labelled at its right end.
+  const annotations = []
+  if (pfResampleChoice.key === "adaptive") {
+    data.unshift({x: [0, pfT + 0.5], y: [pfN / 2, pfN / 2], type: "scatter", mode: "lines", showlegend: false,
+      line: {color: chartColors.muted, width: 1.5, dash: "dash"}, hoverinfo: "skip"})
+    annotations.push({x: pfT + 0.5, y: pfN / 2, text: "N / 2", xanchor: "right", yanchor: "bottom", showarrow: false, font: {color: chartColors.muted}})
+  }
+  return pfEssPlot(data, {
+    margin: {t: 12},
+    xaxis: {range: [0, pfT + 0.5], zeroline: false, title: "time t"},
+    yaxis: {range: [0, 1.05 * pfN], zeroline: false, title: "ESS"},
+    annotations,
+    showlegend: false,
+    hovermode: false,
+    uirevision: "static"
+  })
+}
+```
+
+</div>
+
+</div>
+
+```{ojs}
+//| output: false
+pfUrlSync = VM.ui.syncUrlParams({
+  pf_seed: [pfSeed, pfDefaultSeed],
+  pf_n: [pfN, pfDefaultN],
+  pf_sd: [pfSd, pfDefaultSd],
+  pf_rs: [pfResampleChoice.key, "adaptive"]
+})
+```
+
+::: {#exr-pf-app}
+## Watching the filter
+[The app](#pf-app) runs the bootstrap filter (@def-pf-bootstrap) on the random-walk model with step variance $q = 1$ and sensor variance $r$, for 50 steps. *RMS to exact* is the root mean square, over the 50 steps, of the difference between the particle mean and the Kalman filter's mean, and *RMS to truth* is the same for the difference between the particle mean and the true state.
+
+a. Leave $N = 500$, *Sensor error* $\sqrt r = 1$ and *Resample* on *When ESS < N/2*. Use @exr-pf-golden to predict *RMS to truth*, and compare. Could more particles bring it down?
+b. Set *Resample* to *Never*. What happens to the particles, to the effective sample size and to the two errors? Around which step does the particle mean leave the Kalman filter's band?
+c. Go back to *When ESS < N/2*. Predict the ratio of *RMS to exact* at $N = 100$ to its value at $N = 2000$, if the filter has the Monte Carlo rate. Then measure it.
+d. Set *Sensor error* to $0.2$. What happens to *Mean ESS / N* and to *Resampled*? Explain it with @exr-pf-rho (d).
+e. Set *Sensor error* to $3$, and compare *When ESS < N/2* with *Every step*. How often does the first rule resample? Does *RMS to exact* change much?
+:::
+
+You should find that the particle filter does about as well as the Kalman filter: its error against the truth is close to $0.79$, and no number of particles can bring it lower, because that part of the error belongs to the problem and not to the method. What the particles control is the distance to the exact filter, and it falls by a factor of about $\sqrt{20} \approx 4.5$ when $N$ goes from 100 to 2000. With *Never* we are back to sequential importance sampling: the particles fan out like the random walks they are, the weight collects on one of them, and the estimate drifts away.
+
+So the error of the filter seems to fall like $N^{-1/2}$, as for every Monte Carlo method so far. But our earlier arguments do not apply: after resampling the particles are no longer independent, since many of them are copies of one another. That the rate survives is a theorem.
+
+::: {#thm-pf-convergence}
+## Convergence of the bootstrap filter
+Consider the bootstrap filter with multinomial resampling at every step, and suppose that the likelihood $g(y_t \mid x)$ is a bounded function of $x$ for each $t$. Fix the observations $y_{1:t}$. Then there is a constant $C_t$, which does not depend on $N$, such that for every bounded function $\varphi$
 $$
-\sum_{i=1}^N w_t^i \, \delta_{\mathbf{x}_t^i} \xrightarrow{N \to \infty} \mathcal{N}(\mathbf{m}_t^{KF}, \mathbf{P}_t^{KF}).
+\mathbb{E}\Big[\big(\hat\varphi_t - \mathbb{E}[\varphi(X_t) \mid y_{1:t}]\big)^2\Big] \le \frac{C_t\,\sup|\varphi|^2}{N}.
 $$
+:::
 
-In this regime, the particle filter can be interpreted as a Monte Carlo approximation to the exact filtering solution computed analytically by the Kalman filter.
+This is proved in @crisan2002; see also @delmoral2004 and @chopin2020. The constant $C_t$ may grow with $t$ in general. But for models that forget their past quickly enough, in the sense of @exr-pf-forget, it can be bounded for all $t$ at once [@delmoral2004], so that the filter can run forever with a fixed number of particles. Compare this with the exponential growth of @exr-pf-collapse! @fig-pf-rate measures the error of the particle mean against the Kalman filter on the data of @fig-pf-kalman, with and without resampling.
 
-In purely linear-Gaussian systems, Kalman filtering remains the exact and computationally preferred method. PF with optimal proposals is most useful once you need particle flexibility: nonlinear dynamics/observations, non-Gaussian noise, etc.
+```{ojs}
+//| output: false
+// The filter's error against the Kalman means on the shared data, over 20
+// runs at each N, with the adaptive rule and with no resampling.
+pfRateCounts = checkpoints(1000)
+pfRateSeries = [
+  {label: "Bootstrap filter", token: "fn",
+    points: filterErrors(VM.sampling.seededRandom(11), pfDemo.ys, linearModel(1, 1), pfDemoExact.means, pfRateCounts, 20)},
+  {label: "No resampling", token: "warn",
+    points: filterErrors(VM.sampling.seededRandom(12), pfDemo.ys, linearModel(1, 1), pfDemoExact.means, pfRateCounts, 20, {resample: "never"})}
+]
+```
+
+:::: {#fig-pf-rate}
+
+<div class="ojs-chart-block ojs-svg-block">
+
+```{ojs}
+{
+  const xDomain = [10, 1000]
+  const yDomain = [0.01, 10]
+  const marks = []
+  const key = []
+  for (const s of pfRateSeries) {
+    const color = chartColors[s.token]
+    const bandColor = VM.plotting.alpha(color, 0.15)
+    marks.push(Plot.areaY(s.points, {x: "n", y1: "lo", y2: "hi", fill: bandColor, clip: true}))
+    marks.push(Plot.line(s.points, {x: "n", y: "error", stroke: color, strokeWidth: 2, clip: true}))
+    marks.push(Plot.dot(s.points, {x: "n", y: "error", fill: color, r: 2, clip: true}))
+    key.push({label: s.label, marks: [
+      {mark: "area", fill: bandColor},
+      {mark: "line", stroke: color, strokeWidth: 2},
+      {mark: "dot", fill: color, r: 2}
+    ]})
+  }
+  // A slope −1/2 to compare with, labelled at its right end.
+  const reference = [{n: xDomain[0], error: 1.2}, {n: xDomain[1], error: 1.2 * Math.sqrt(xDomain[0] / xDomain[1])}]
+  marks.push(Plot.line(reference, {x: "n", y: "error", stroke: chartColors.muted, strokeWidth: 1, strokeDasharray: "2,3"}))
+  marks.push(Plot.text([reference[1]], {x: "n", y: "error", text: () => "N⁻¹ᐟ²", textAnchor: "start", dx: 4, fill: chartColors.muted}))
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: 300, marginLeft: 50, marginRight: 44, marginBottom: 40,
+    x: pfLogAxis(xDomain[0], xDomain[1], {label: "Particles (N)", labelAnchor: "center"}),
+    y: pfLogAxis(yDomain[0], yDomain[1], {label: "RMS to exact"}),
+    marks
+  }))
+  return pfFigure(chart, key)
+}
+```
+
+```{ojs}
+{
+  const stats = []
+  for (const s of pfRateSeries) {
+    stats.push({label: s.label, value: `order ≈ ${convergenceFit(s.points).order.toFixed(2)}`,
+      title: "minus the slope of the least-squares line through the log-log points"})
+  }
+  const last = pfRateCounts.length - 1
+  stats.push({label: "Error ratio", value: (pfRateSeries[1].points[last].error / pfRateSeries[0].points[last].error).toFixed(0),
+    title: "RMS error without resampling divided by RMS error of the bootstrap filter, at N = 1000"})
+  return VM.ui.statRow(stats)
+}
+```
+
+</div>
+
+Distance from the particle mean to the Kalman filter's mean: the RMS over 20 runs, and the band holding the middle 80% of runs.
+
+::::
+
+::: {#exr-pf-rate}
+## The rate
+a. Compare the fitted order of the bootstrap filter in @fig-pf-rate with @thm-pf-convergence. The figure uses $\varphi(x) = x$, which is not bounded. Does the rate seem to care?
+b. Suppose the error without resampling fell like $N^{-1/2}$ too. Using *Error ratio*, how many times more paths would it then need to match the bootstrap filter at $N = 1000$?
+c. Now use the fitted order of *No resampling* in place of $1/2$ in (b). How many times more paths is it now?
+:::
+
+You should find that resampling is worth a factor of about 25 in accuracy at $N = 1000$. At the Monte Carlo rate that would already mean several hundred times more paths, and at the rate the figure actually shows for paths without resampling, an order of about $0.2$, it means millions of times more.
+
+### A nonlinear model {#sec-pf-nonlinear}
+
+Now we can return to the kind of model that defeated the Kalman filter. A standard test [@gordon1993; @kitagawa1996] is
+$$
+X_t = \frac{X_{t-1}}{2} + \frac{25\,X_{t-1}}{1 + X_{t-1}^2} + 8\cos(1.2\,t) + V_t, \qquad Y_t = \frac{X_t^2}{20} + W_t,
+$$ {#eq-pf-benchmark}
+with $X_0 \sim \mathcal{N}(0, 10)$, $V_t \sim \mathcal{N}(0, 10)$ and $W_t \sim \mathcal{N}(0, 1)$. The dynamics are far from linear, and the sensor sees only the square of the state. The bootstrap filter does not mind: we simulate the first equation to move the particles, and we evaluate the $\mathcal{N}(x^2/20, 1)$ density at $y_t$ to weight them. @fig-pf-nonlinear shows one run with $N = 1000$ particles, drawn as in the app, each with an area proportional to its weight.
+
+```{ojs}
+//| output: false
+nlN = 1000
+nlData = simulateModel(VM.sampling.seededRandom(1), benchmarkModel, pfT)
+nlRun = particleFilter(VM.sampling.seededRandom(51), nlData.ys, benchmarkModel, {n: nlN, record: true})
+nlSummary = signSummary(nlRun)
+nlPlot = VM.plotting.persistentPlot({height: "440px"})
+```
+
+:::: {#fig-pf-nonlinear}
+
+```{ojs}
+{
+  const steps = [], truth = []
+  for (let t = 1; t <= pfT; t++) {
+    steps.push(t)
+    truth.push(nlData.xs[t])
+  }
+  // An evenly spaced subset of the particles, areas proportional to weights.
+  const shown = 200
+  const particleT = [], particleX = [], particleSize = []
+  for (let t = 1; t <= pfT; t++) {
+    for (let k = 0; k < shown; k++) {
+      const i = Math.floor(k * nlN / shown)
+      particleT.push(t)
+      particleX.push(nlRun.particles[t - 1][i])
+      particleSize.push(Math.max(1, Math.min(14, 3 * Math.sqrt(nlN * nlRun.weights[t - 1][i]))))
+    }
+  }
+  return VM.plotting.plotWithLegend(nlPlot, [
+    {x: particleT, y: particleX, type: "scattergl", mode: "markers", name: "Particles",
+      marker: {color: chartColors.muted, size: particleSize, opacity: 0.45, line: {width: 0}}, hoverinfo: "skip"},
+    {x: steps, y: truth, type: "scatter", mode: "lines", name: "True state", line: {color: chartColors.ink, width: 2}, hoverinfo: "skip"},
+    {x: steps, y: nlRun.means, type: "scatter", mode: "lines", name: "Particle mean", line: {color: chartColors.fn, width: 2.5}, hoverinfo: "skip"}
+  ], {
+    margin: {t: 12},
+    xaxis: {range: [0, pfT + 0.5], zeroline: false, title: "time t"},
+    yaxis: {range: [-30, 38], title: "state"},
+    hovermode: false,
+    uirevision: "static"
+  })
+}
+```
+
+```{ojs}
+{
+  const truth = nlData.xs.slice(1)
+  const absTruth = []
+  for (const x of truth) absTruth.push(Math.abs(x))
+  let split = 0, essSum = 0
+  for (let t = 0; t < pfT; t++) {
+    if (nlSummary.positive[t] > 0.1 && nlSummary.positive[t] < 0.9) split++
+    essSum += nlRun.ess[t]
+  }
+  return VM.ui.statRow([
+    {label: "RMS error of X", value: rmsDistance(nlRun.means, truth).toFixed(2),
+      title: "root mean square, over the 50 steps, of the particle mean minus the true state"},
+    {label: "RMS error of |X|", value: rmsDistance(nlSummary.absMeans, absTruth).toFixed(2),
+      title: "root mean square, over the 50 steps, of the weighted mean of |particle| minus |true state|"},
+    {label: "Two-sided steps", value: `${split} of ${pfT}`,
+      title: "steps at which the particles with x > 0 hold between 10% and 90% of the weight"},
+    {label: "Mean ESS / N", value: (essSum / pfT / nlN).toFixed(2), title: "the effective sample size before resampling, averaged over the 50 steps, as a fraction of N"}
+  ])
+}
+```
+
+The bootstrap filter on the nonlinear model (@eq-pf-benchmark).
+
+::::
+
+::: {#exr-pf-bimodal}
+## Two answers at once
+In the model (@eq-pf-benchmark), the observation is $Y_t = X_t^2/20 + W_t$ with $W_t \sim \mathcal{N}(0, 1)$.
+
+a. Suppose $y_t = 5$. Sketch the likelihood $g(5 \mid x)$ as a function of $x$. Where are its peaks? Could a normal density in $x$ describe it?
+b. In @fig-pf-nonlinear the cloud of particles often splits into two branches, mirror images of each other. Why? Which term of the dynamics eventually tells the two branches apart?
+c. When the cloud has two branches of similar weight, where is the particle mean? Is it a good guess for $X_t$? What would you report instead?
+d. *RMS error of |X|* is much smaller than *RMS error of X*. What does the filter know well, and what does it not know?
+:::
+
+You should find that the filter knows the *size* of the state to within about $1.2$, while the state itself swings between $-20$ and $20$. What it often does not know is the sign, and at those times the cloud has two branches and the mean falls between them, where the state almost never is. No single normal distribution can say "near $10$ or near $-10$", and so no Kalman filter can either. The particle cloud says it without effort. Notice also that the *filter* is not wrong at such times: the data really do not determine the sign. A filtering distribution is the answer, and the mean is only one summary of it.
+
+
+## Where the bootstrap filter struggles {#sec-pf-limits}
+
+Resampling cured the collapse of the weights over time. But the cost $\rho$ of a single observation (@exr-pf-rho) is still there at every step, and there are two ways for it to become large.
+
+### Sharp observations and better proposals {#sec-pf-proposal}
+
+The first we have met already, in @exr-pf-rho (d) and @exr-pf-app (d): a precise sensor. The bootstrap filter moves its particles blindly, by the dynamics alone, and only then looks at the reading. When the reading is sharp, most particles have landed in the wrong place.
+
+Importance sampling leaves us free to move the particles in any way we like, as long as the weights correct for it. Suppose we draw $X^i_t$ from a *proposal* density $q(x_t \mid X^i_{t-1}, y_t)$, which is allowed to look at the new reading. Then the weight picks up the usual ratio of target to proposal,
+$$
+w^i_t \;\propto\; w^i_{t-1}\;\frac{g(y_t \mid X^i_t)\, f(X^i_t \mid X^i_{t-1})}{q(X^i_t \mid X^i_{t-1}, y_t)},
+$$
+and the bootstrap filter is the case $q = f$. Which proposal is best? The weights are least unequal when the ratio does not depend on where the particle lands at all, which happens for
+$$
+q^\star(x_t \mid x_{t-1}, y_t) = \frac{g(y_t \mid x_t)\, f(x_t \mid x_{t-1})}{p(y_t \mid x_{t-1})}, \qquad p(y_t \mid x_{t-1}) = \int g(y_t \mid x)\, f(x \mid x_{t-1})\,dx.
+$$
+This is the conditional density of $X_t$ given both $X_{t-1}$ and $y_t$, and it is called the *optimal proposal* [@doucet2000]. With it the weight is multiplied by $p(y_t \mid X^i_{t-1})$. In most models we cannot use it, because we can neither sample from $q^\star$ nor compute the integral. In the random-walk model we can do both.
+
+::: {#exr-pf-optimal}
+## The optimal proposal
+In the random-walk model, $X_t = X_{t-1} + V_t$ and $Y_t = X_t + W_t$ with $V_t \sim \mathcal{N}(0, q)$ and $W_t \sim \mathcal{N}(0, r)$. A particle sits at $X_{t-1} = x$, and the reading $y_t = y$ arrives.
+
+a. Use @exr-pf-kalman (b), with the $\mathcal{N}(x, q)$ distribution of $X_t$ given $X_{t-1} = x$ in place of the predictive distribution, to show that the optimal proposal $q^\star$ is normal with mean $\dfrac{r\,x + q\,y}{q + r}$ and variance $\dfrac{qr}{q + r}$. Where does the particle go when $r \to 0$?
+b. Show that the weight factor $p(y \mid x)$ is the $\mathcal{N}(x, q + r)$ density at $y$.
+c. Suppose the particles at time $t - 1$ are i.i.d. $\mathcal{N}(m, P)$ with equal weights, and that $y = m$. Use the formula of @exr-pf-rho (b), with suitable values in place of $s^2$ and $r$, to find the ratio $\rho$ for the bootstrap proposal and for the optimal proposal.
+d. Take $q = 1$ and $P = r$, which is roughly where a precise sensor leaves the filter (@exr-pf-forget). What happens to the two ratios as $r \to 0$?
+:::
+
+You should find
+$$
+\rho_{\text{bootstrap}} = \frac{P + q + r}{\sqrt{r\,(2P + 2q + r)}}, \qquad \rho_{\text{optimal}} = \frac{P + q + r}{\sqrt{(q + r)(2P + q + r)}}.
+$$
+As $r \to 0$ the first grows without bound, like $1/\sqrt{2r}$, while the second tends to 1: with the optimal proposal, a precise sensor is good news again. Notice that part (a) is a Kalman update carried out separately for each particle. @fig-pf-proposal compares the two proposals in simulation. The curves are the average of $1/\rho$ over the readings the filter can expect, computed in closed form as in @exr-pf-rho.
+
+```{ojs}
+//| output: false
+// Twelve sensor errors from 0.05 to 5, evenly spaced on a log scale.
+propSds = {
+  const sds = []
+  for (let k = 0; k < 12; k++) sds.push(0.05 * 100 ** (k / 11))
+  return sds
+}
+propStudy = proposalStudy(VM.sampling.seededRandom(21), propSds, 1, 400, 150)
+```
+
+:::: {#fig-pf-proposal}
+
+```{ojs}
+{
+  // The closed form on a fine grid of sensor errors.
+  const curve = []
+  for (let k = 0; k <= 80; k++) {
+    const sd = 0.05 * 100 ** (k / 80)
+    const P = steadyVariance(1, sd * sd)
+    curve.push({sd, bootstrap: meanEssFraction(P + 1, sd * sd), optimal: meanEssFraction(P, 1 + sd * sd)})
+  }
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: 300, marginLeft: 46, marginBottom: 40,
+    x: {type: "log", domain: [0.05, 5], ticks: [0.05, 0.1, 0.2, 0.5, 1, 2, 5], tickFormat: String, label: "sensor error √r", labelAnchor: "center"},
+    y: {domain: [0, 1], label: "ESS / N after one step"},
+    marks: [
+      Plot.line(curve, {x: "sd", y: "bootstrap", stroke: chartColors.warn, strokeWidth: 2}),
+      Plot.line(curve, {x: "sd", y: "optimal", stroke: chartColors.fn, strokeWidth: 2}),
+      Plot.dot(propStudy, {x: "sd", y: "bootstrap", fill: chartColors.warn, r: 3.5}),
+      Plot.dot(propStudy, {x: "sd", y: "optimal", fill: chartColors.fn, r: 3.5})
+    ]
+  }))
+  return pfFigure(chart, [
+    {label: "Bootstrap proposal", marks: [
+      {mark: "line", stroke: chartColors.warn, strokeWidth: 2},
+      {mark: "dot", fill: chartColors.warn, r: 3.5}
+    ]},
+    {label: "Optimal proposal", marks: [
+      {mark: "line", stroke: chartColors.fn, strokeWidth: 2},
+      {mark: "dot", fill: chartColors.fn, r: 3.5}
+    ]}
+  ])
+}
+```
+
+Effective sample size after one step of the random-walk model with $q = 1$: simulation with $N = 400$ (dots) and the closed form (curves).
+
+::::
+
+When the optimal proposal is out of reach, any proposal that takes the new reading into account is usually better than none, and a good part of the particle filter literature is about building such proposals [@doucet2000; @chopin2020].
+
+### Many dimensions {#sec-pf-dimension}
+
+The second way is one we should have expected. We turned to random points because grids fail in many dimensions. Do the particles escape?
+
+::: {#exr-pf-dimension}
+## The curse returns
+Suppose the state has $d$ coordinates, each one following its own independent copy of the same one-dimensional model, with its own sensor. A particle is a vector of $d$ coordinates, and its weight is the product of the $d$ weights of its coordinates. Let $\rho$ be the ratio of @exr-pf-rho for one coordinate.
+
+a. Show that the ratio for the whole particle is $\rho^d$. Where do you use independence?
+b. Take $\rho = 2/\sqrt 3$, the value of @exr-pf-rho (c). What fraction of the particles is the sample worth after one observation when $d = 10$? When $d = 100$?
+c. How many particles does it take to have an effective sample size of 100 after one observation at $d = 100$?
+d. Compare with @exr-pf-collapse and with the [product integrand](../estimating-integrals/#exr-int-product) of Estimating integrals. Which of the three exponential costs did resampling remove?
+:::
+
+You should find that the sample is worth 24% of its size at $d = 10$ and less than a millionth of it at $d = 100$, where a hundred effective particles cost about $1.8 \times 10^8$ real ones. Resampling removed the exponential cost in *time*, by never letting more than a few factors accumulate. It does nothing about the exponential cost in *dimension*, which is paid within a single step: the number of particles a bootstrap filter needs grows exponentially with the dimension of what is observed [@bengtsson2008]. So particle filters are the method of choice for nonlinear models with a handful of state variables, and filtering in thousands of dimensions, as in weather forecasting, still relies on approximations of the Kalman filter.
+
+
+## Summary
+
+- In [Filtering](#sec-pf-filtering) we set up the state-space model and saw that the filtering distribution is updated by two operations, predict and update, each of which is an integral.
+- In [The Kalman filter](#sec-pf-kalman) we computed both integrals exactly for the random-walk model, where precisions add, the gains are ratios of Fibonacci numbers, and the best guess after many readings is off by $\sqrt{1/\varphi} \approx 0.79$. A nonlinear sensor breaks the computation.
+- In [Importance sampling over paths](#sec-pf-sis) we weighted paths of the model by the likelihood of the readings, measured a weighted sample by its [effective sample size](#sec-pf-ess) $1/\sum_i w_i^2$, and watched it [fall geometrically](#sec-pf-degeneracy) in time, because weights that multiply degenerate.
+- In [Resampling](#sec-pf-resampling) we replaced the light particles by copies of the heavy ones. This adds noise to the present estimate, by conditioning run backwards, and loses a fraction $1/e$ of the particles even when the weights are equal, which systematic resampling avoids.
+- In [The bootstrap filter](#sec-pf-bootstrap) we put move, reweight and resample together, checked the filter against the Kalman filter, saw the $N^{-1/2}$ rate stated as a theorem, and ran it on a [nonlinear model](#sec-pf-nonlinear) whose filtering distribution has two peaks.
+- In [Where the bootstrap filter struggles](#sec-pf-limits) we saw that a precise sensor wastes particles unless the [proposal](#sec-pf-proposal) looks at the new reading, and that the cost of one observation grows like $\rho^d$ in [dimension](#sec-pf-dimension) $d$, which resampling cannot repair.
+
+This is the last chapter of these notes. The appendices, [Probability review](../probability-review/) and [Markov chains](../markov-chains/), collect the background that the chapters rely on.
+
+
+## References
+
+::: {#refs}
+:::
