@@ -584,7 +584,9 @@ $$
 Let $d(t) = \max_i \|P^t(i, \cdot) - \pi\|_{\text{TV}}$ as in @def-mc-mixing-time. Show that $\|\mu_0 P^t - \pi\|_{\text{TV}} \le d(t)$ for every initial distribution $\mu_0$. (Write $\mu_0 P^t$ as an average of the rows of $P^t$.)
 :::
 
-Why $\tfrac14$? Any threshold below $\tfrac12$ would do, because once the distance is below $\tfrac12$ it keeps halving.
+For the walk of @exm-random-walk the worst start is $A$, the vertex with a single neighbour. In @exr-mc-tv (c) you should find that after four steps from $A$ the distance is $5/24 \approx 0.21$, and after three steps it is still $7/24$, so $t_{\text{mix}} = 4$.
+
+Why the threshold $\tfrac14$? Any threshold below $\tfrac12$ would do, because once the distance is below $\tfrac12$ it keeps halving.
 
 ::: {#thm-mc-halving}
 ## After the mixing time
@@ -844,7 +846,7 @@ c. Find the mixing time for $n = 15$. Check it in [the app](#graph-walk-app): se
 d. How does the mixing time behave as $n \to \infty$?
 :::
 
-You should find $\|\mu_t - \pi\|_{\text{TV}} = \big(1 - \frac1n\big)\lambda^t$ with $\lambda = \frac{n-2}{2(n-1)}$, which is just below $\tfrac12$. So on the complete graph the walk mixes in two steps, however many vertices there are! Once more the distance is a power of an eigenvalue. The cycle is at the other extreme.
+You should find $\|\mu_t - \pi\|_{\text{TV}} = \big(1 - \frac1n\big)\lambda^t$ with $\lambda = \frac{n-2}{2(n-1)}$, which is just below $\tfrac12$. So on the complete graph the walk mixes in at most two steps, however many vertices there are! Once more the distance is a power of an eigenvalue. The cycle is at the other extreme.
 
 ::: {#exr-mc-cycle}
 ## The cycle
@@ -857,7 +859,7 @@ d. Use @exr-mc-lazy (b) to find the eigenvalues of the lazy walk on the cycle wi
 e. Check your prediction in [the app](#graph-walk-app): set *Graph* to *Cycle (n = 15)*, and read *Mixing time* with *Lazy walk* on and off.
 :::
 
-You should find a surprise: on the cycle with 15 vertices the lazy walk mixes in 22 steps and the walk that never rests takes 43, about twice as long! The reason is $\lambda_{\min} = \cos(14\pi/15) \approx -0.978$. A cycle with an odd number of vertices is not bipartite, but it is close to it: the walker can change the parity of its position only by going all the way around. So the walk is aperiodic but only barely, and it remembers the parity of its starting time for a long while. Laziness destroys this memory at once. This also answers the first question of the introduction: the walker on the cycle needs 43 steps to forget its start.
+You should find a surprise: on the cycle with 15 vertices the lazy walk mixes in 22 steps and the walk that never rests takes 43, about twice as long! The reason is $\lambda_{\min} = \cos(14\pi/15) \approx -0.978$. A cycle with an odd number of vertices is not bipartite, but it is close to it: the walker can change the parity of its position only by going all the way around. So the walk is aperiodic but only barely: for a long while, the parity of its position gives away whether it has taken an even or an odd number of steps. Laziness destroys this memory at once. This also answers the first question of the introduction: the walker on the cycle needs 43 steps to forget its start.
 
 The exercises suggest that the eigenvalue furthest from 0, other than 1 itself, sets the time scale. For a reversible chain write
 $$
@@ -1108,9 +1110,9 @@ cycleUniform = {
 // The functions averaged along the path, as tables over the vertices, with
 // their means under the uniform distribution.
 cycleFunctions = [
-  {key: "slow", label: "cos(2πx/15)", table: cycleMode(cycleSize, 1), mean: 0},
-  {key: "fast", label: "cos(14πx/15)", table: cycleMode(cycleSize, 7), mean: 0},
-  {key: "vertex", label: "1 at vertex 0, else 0", table: vertexIndicator(cycleSize, 0), mean: 1 / cycleSize}
+  {key: "slow", label: "cos(2πx/15)", table: cycleMode(cycleSize, 1), mean: 0, meanText: "0"},
+  {key: "fast", label: "cos(14πx/15)", table: cycleMode(cycleSize, 7), mean: 0, meanText: "0"},
+  {key: "vertex", label: "1 at vertex 0, else 0", table: vertexIndicator(cycleSize, 0), mean: 1 / cycleSize, meanText: "1/15"}
 ]
 cycleTraceOptions = ["Sample autocorrelation", "Exact autocorrelation", "g along the path"]
 cycleTraceColors = new Map([
@@ -1247,7 +1249,7 @@ viewof cycleSteps = {
 VM.ui.statRow([
   {label: "Average of g", value: cycleStats.mean.toFixed(4), title: "The average of g over the first N steps of the walk"},
   {label: "Naive SE", value: cycleStats.naiveError.toFixed(4), title: "s / √N, the standard error if the N values were independent"},
-  {label: "|average − mean|", value: Math.abs(cycleStats.mean - cycleFunction.mean).toFixed(4), title: `The mean of g under the uniform distribution is ${cycleFunction.mean === 0 ? "0" : "1/15"}`},
+  {label: "|average − mean|", value: Math.abs(cycleStats.mean - cycleFunction.mean).toFixed(4), title: `The mean of g under the uniform distribution is ${cycleFunction.meanText}`},
   {label: "Lag-1 autocorr.", value: cycleStats.lagOne.toFixed(3), title: "The sample autocorrelation of g at lag 1"}
 ])
 ```
