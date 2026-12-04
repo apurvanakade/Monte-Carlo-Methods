@@ -4,300 +4,1522 @@ execute:
   echo: false
 ---
 
+Suppose a quantity $X(t)$, say the value of an investment, grows at an average rate of $\mu = 1$ per year, while the market shakes it with a volatility of $\sigma = 2$. We will write this as
+$$
+dX = \mu X\,dt + \sigma X\,dW,
+$$
+an ordinary differential equation $dX = \mu X\,dt$ with a noise term added to it. After $T = 5$ years, the average of $X(5)$ over all the ways the noise can go is $e^5 \approx 148$ times the starting value. Yet with probability 87% the investment ends up *below* where it started, and half of the time it ends up below 1% of it! How can both be true? And how would we find such numbers for an equation that has no formula for its solution?
+
+Equations like this one are called *stochastic differential equations*. They are how we model anything that evolves under a steady push and a random one at once: a stock price, a particle hit by the molecules around it, a population living through good and bad years. In this chapter we will see what the noise term means, how to simulate such an equation by adding noise to Euler's method, and how accurate the simulation is. The answers to the last question will turn out to be quite different from what Euler's method for ordinary differential equations would lead us to expect.
+
+
 ```{ojs}
 //| output: false
+// VM is the mathviz library, loaded on every page by the mathviz extension.
 VM = window.VM
+
+// vmTheme re-runs every cell that bakes a palette color into a trace when
+// the reader toggles dark mode; chartColors is that palette.
 vmTheme = Generators.observe(notify => VM.plotting.onThemeChange(notify))
 chartColors = VM.plotting.colors(vmTheme)
 
-// The simulations live in method.js, where method.test.js checks
+// The simulations themselves live in method.js, where method.test.js checks
 // them against theory.
-import {wienerPaths, wienerEndpoints, gbmPaths} from "./method.js"
+import {brownianPaths, brownianEndpoints, coarsen, increments, endpointSummary, pathVariation, endpointSums,
+  gbmValue, gbmPath, sampleSummary, eulerMaruyama, gbmStrongErrors, emWeakErrors, strongRmsPoints,
+  budgetCurve, convergenceFit} from "./method.js"
 
-sdePathsPlot = VM.plotting.persistentPlot({height: "400px"})
-sdeHist1Plot = VM.plotting.persistentPlot({height: "340px"})
-sdeHist4Plot = VM.plotting.persistentPlot({height: "340px"})
-sdeGbmPlot = VM.plotting.persistentPlot({height: "400px"})
+// A standard-normal source with a fixed seed.
+function sdeGaussian(seed) {
+  return VM.sampling.gaussianRandom(VM.sampling.seededRandom(seed))
+}
+```
 
-// One line per path, cycling through the palette.
-function sdePathTraces(times, paths) {
-  const palette = ["fn", "alt", "ok", "warn", "accent2", "accent3"]
-  const traces = []
-  for (let m = 0; m < paths.length; m++) {
-    traces.push({x: times, y: paths[m], type: "scatter", mode: "lines", showlegend: false, hoverinfo: "skip",
-      line: {color: chartColors[palette[m % palette.length]], width: 1}})
+```{=html}
+<style>
+/* The analysis figures (sdeFigure): an Observable Plot chart with its title
+   above and its key under, centered in the column. */
+.sde-figure { width: fit-content; max-width: 100%; margin-inline: auto; }
+.sde-figure-title { font-weight: 600; text-align: center; color: var(--vm-text); }
+</style>
+```
+
+
+```{ojs}
+//| output: false
+// The analysis figures are static Observable Plot charts with a key under
+// them. These functions read chartColors, so every figure built with them
+// redraws on a dark-mode toggle.
+
+// A chart with a key under it (VM.ui.staticKey) and an optional title above.
+// The title is a plain div rather than Plot's own `title` option, which
+// renders an <h2> and so takes the page's section-heading style.
+function sdeFigure(chart, key, title) {
+  const figure = document.createElement("div")
+  figure.className = "sde-figure"
+  if (title) {
+    const heading = document.createElement("div")
+    heading.className = "sde-figure-title"
+    heading.textContent = title
+    figure.append(heading)
   }
-  return traces
+  figure.append(chart, VM.ui.staticKey(key))
+  return figure
+}
+
+// "10⁻³" for 0.001: tick labels for a log axis whose ticks are powers of ten.
+function sdePowerOfTen(value) {
+  const superscripts = {"-": "⁻", "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹"}
+  let exponent = ""
+  for (const ch of String(Math.round(Math.log10(value)))) exponent += superscripts[ch]
+  return `10${exponent}`
+}
+
+// Every power of ten from `lo` to `hi`.
+function sdeDecades(lo, hi) {
+  const ticks = []
+  for (let k = Math.ceil(Math.log10(lo) - 1e-9); k <= Math.floor(Math.log10(hi) + 1e-9); k++) ticks.push(10 ** k)
+  return ticks
+}
+
+// A log axis over [lo, hi] with a tick at each power of ten inside it.
+function sdeLogAxis(lo, hi, options) {
+  return {type: "log", domain: [lo, hi], ticks: sdeDecades(lo, hi), tickFormat: sdePowerOfTen, ...options}
+}
+
+// Error against the number of steps for several series. Each of `series` is
+// {label, token, points, kind}, with points [{n, error, ...}] and kind:
+//   "band"    a simulated error: the RMS error over the paths as a line with
+//             dots, over the band between points' lo and hi (the middle 80%
+//             of the paths' errors);
+//   "scatter" an exactly known error: dots, and the least-squares line through
+//             them, solid over the fitted range n ≥ 16 and dashed before it;
+//   "line"    a formula: a dashed line.
+// `references` are slopes to compare with, {label, order, at}: a muted line
+// of slope -order starting at height `at` on the left edge, labelled at its
+// right end. The axes are xDomain and yDomain; anything outside is clipped.
+function sdeRateFigure({series, references = [], xDomain, yDomain, xLabel, yLabel, title, height = 300, chartWidth = width}) {
+  const marks = []
+  const key = []
+  for (const s of series) {
+    const color = chartColors[s.token]
+    const rows = []
+    for (const p of s.points) {
+      if (p.error > 0 && p.n >= xDomain[0] && p.n <= xDomain[1]) rows.push(p)
+    }
+    if (s.kind === "band") {
+      const band = []
+      for (const p of rows) band.push({n: p.n, lo: Math.max(p.lo, yDomain[0]), hi: Math.max(p.hi, yDomain[0])})
+      const bandColor = VM.plotting.alpha(color, 0.15)
+      marks.push(Plot.areaY(band, {x: "n", y1: "lo", y2: "hi", fill: bandColor, clip: true}))
+      marks.push(Plot.line(rows, {x: "n", y: "error", stroke: color, strokeWidth: 2, clip: true}))
+      marks.push(Plot.dot(rows, {x: "n", y: "error", fill: color, r: 2.5, clip: true}))
+      key.push({label: s.label, marks: [
+        {mark: "area", fill: bandColor},
+        {mark: "line", stroke: color, strokeWidth: 2},
+        {mark: "dot", fill: color, r: 2.5}
+      ]})
+    } else if (s.kind === "scatter") {
+      marks.push(Plot.dot(rows, {x: "n", y: "error", fill: color, r: 2.5, clip: true}))
+      const fit = convergenceFit(s.points)
+      if (fit && rows.length > 0) {
+        const fitLine = n => 10 ** fit.intercept * n ** -fit.order
+        const first = rows[0].n
+        const last = rows[rows.length - 1].n
+        marks.push(Plot.line([{n: 16, error: fitLine(16)}, {n: last, error: fitLine(last)}], {x: "n", y: "error", stroke: color, strokeWidth: 2, clip: true}))
+        marks.push(Plot.line([{n: first, error: fitLine(first)}, {n: 16, error: fitLine(16)}], {x: "n", y: "error", stroke: color, strokeWidth: 2, strokeDasharray: "6,4", clip: true}))
+      }
+      key.push({label: s.label, marks: [
+        {mark: "line", stroke: color, strokeWidth: 2},
+        {mark: "dot", fill: color, r: 2.5}
+      ]})
+    } else {
+      marks.push(Plot.line(rows, {x: "n", y: "error", stroke: color, strokeWidth: 1.5, strokeDasharray: "6,4", clip: true}))
+      key.push({label: s.label, stroke: color, strokeWidth: 1.5, strokeDasharray: "6,4"})
+    }
+  }
+  for (const ref of references) {
+    const ends = [
+      {n: xDomain[0], error: ref.at},
+      {n: xDomain[1], error: ref.at * (xDomain[1] / xDomain[0]) ** -ref.order}
+    ]
+    marks.push(Plot.line(ends, {x: "n", y: "error", stroke: chartColors.muted, strokeWidth: 1, strokeDasharray: "2,3", clip: true}))
+    marks.push(Plot.text([ends[1]], {x: "n", y: "error", text: () => ref.label, textAnchor: "start", dx: 4, fill: chartColors.muted}))
+  }
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width: chartWidth, height, marginLeft: 50, marginRight: 44, marginBottom: 40,
+    x: sdeLogAxis(xDomain[0], xDomain[1], {label: xLabel, labelAnchor: "center"}),
+    y: sdeLogAxis(yDomain[0], yDomain[1], {label: yLabel}),
+    marks
+  }))
+  return sdeFigure(chart, key, title)
+}
+
+// A readout of a series' fitted order of convergence: minus the slope of the
+// least-squares line through its log-log points with N ≥ 16.
+function sdeOrderStat(label, points) {
+  const fit = convergenceFit(points)
+  let value = "—"
+  if (fit) value = `order ≈ ${fit.order.toFixed(2)}`
+  return {label, value, title: "minus the slope of the least-squares line through the log-log points with N ≥ 16"}
+}
+
+// A slider's value once it has paused for 300 ms: for a figure that
+// re-simulates on every change, too much for every tick of a drag.
+function sdePaused(input) {
+  return Generators.observe(notify => {
+    let timer = null
+    const onInput = () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => notify(input.value), 300)
+    }
+    notify(input.value)
+    input.addEventListener("input", onInput)
+    return () => {
+      clearTimeout(timer)
+      input.removeEventListener("input", onInput)
+    }
+  })
+}
+
+// A readout's number: four significant digits, in scientific notation when
+// it is very large or very small.
+function sdeNumber(value) {
+  if (!Number.isFinite(value)) return "—"
+  const size = Math.abs(value)
+  if (size !== 0 && (size >= 1e5 || size < 1e-3)) return value.toExponential(2)
+  return value.toPrecision(4)
+}
+
+// The step counts of the error figures: N = 4, 8, ..., 1024.
+sdeCounts = {
+  const counts = []
+  for (let k = 2; k <= 10; k++) counts.push(2 ** k)
+  return counts
 }
 ```
 
 
-In this module, we will look at the Euler-Maruyama method for solving stochastic differential equations. Our focus will be on understanding numerical stability and convergence of the method.
+## Euler's method with noise {#sec-sde-noise}
 
-## From Ordinary to Stochastic Differential Equations
+Let us start without any noise, with the simplest differential equation there is,
+$$
+\frac{dy}{dt} = \lambda y, \qquad y(0) = y_0,
+$$
+whose solution is $y(t) = y_0\,e^{\lambda t}$. If we did not know the solution, we could approximate it by *Euler's method*. We cut the interval $[0, T]$ into $N$ steps of length $\Delta t = T/N$, write $t_n = n\,\Delta t$, and follow the tangent line over each step,
+$$
+y_{n+1} = y_n + \lambda\,y_n\,\Delta t.
+$$
+How close is $y_N$ to $y(T)$?
 
-Recall that the most basic differential equation, which is at the foundation of theory of ordinary differential equations, is the first order ordinary differential equation (ODE) of the form
+::: {#exr-sde-euler}
+## Euler's method
+Let $y_0, y_1, \ldots, y_N$ be the Euler approximations of $dy/dt = \lambda y$ on $[0, T]$ with step $\Delta t = T/N$, so that $y_{n+1} = y_n + \lambda\,y_n\,\Delta t$. The exact solution is $y(t) = y_0\,e^{\lambda t}$.
 
-$$\frac{dy}{dt} = \lambda y$$ {#eq-ode}
-
-where $\lambda$ is a constant. The solution to this ODE is given by 
-
-$$y(t) = y(0) e^{\lambda t}$$ {#eq-ode_solution}
-
-We want to modify the ODE @eq-ode to include noise:
-
-$$\frac{dy}{dt} = \lambda y + \text{noise}$$
-
-To make sense of this, we'll make two changes:
-
-1. We'll replace the function $y(t)$ with a stochastic process $X(t)$.
-2. We'll model the noise as a Wiener process $W(t)$.
-
-::: {.callout-tip}
-## Applications of Stochastic Differential Equations
-
-Stochastic differential equations arise naturally in many applications including financial modeling (stock prices with random market fluctuations), physics (particle motion with thermal noise), biology (population dynamics with environmental randomness), and engineering (control systems with measurement noise).
+a. Show that $y_N = y_0\,(1 + \lambda\,\Delta t)^N$.
+b. Expand $\log(1 + \lambda\,\Delta t)$ to second order to show
+$$
+y_N = y(T)\left(1 - \tfrac12\lambda^2\,T\,\Delta t + O(\Delta t^2)\right).
+$$
+c. By what factor does the error $|y_N - y(T)|$ shrink when $\Delta t$ is halved? How many times more steps does one more correct decimal place cost?
+d. Over one step the exact solution is multiplied by $e^{\lambda \Delta t}$ and Euler's approximation by $1 + \lambda\,\Delta t$. How large is the difference? The error at time $T$ is made of $N$ of these one-step errors. Explain why $N$ errors of size $\Delta t^2$ add up to an error of size $\Delta t$.
 :::
 
-## Stochastic Processes
+You should find that the error of Euler's method is proportional to $\Delta t$, so that one more correct decimal place costs ten times as many steps. We say that Euler's method has *order 1*. Keep part (d) in mind: each step makes an error of size $\Delta t^2$, all the errors have the same sign, and there are $T/\Delta t$ of them.
 
-A **stochastic process** is a time-dependent random variable. More precisely, it is a function of the form 
+Now suppose that the quantity we are following is also pushed around by noise. The natural thing to do is to add a random kick to each step of Euler's method,
+$$
+Y_{n+1} = Y_n + \lambda\,Y_n\,\Delta t + (\text{kick})_n,
+$$
+with independent kicks of mean zero. But how large should a kick be? Every other term of a differential equation is multiplied by $\Delta t$, so it is tempting to make the kick a random number times $\Delta t$ as well. Let us test this idea in the simplest case $\lambda = 0$, where the kicks are all there is.
 
-$$X(t, \omega): \mathbb{R} \times \Omega \to \mathbb{R}$$ {#eq-stochastic-process}
+::: {#exr-sde-scaling}
+## How large is a kick?
+Let $Z_0, Z_1, \ldots$ be independent standard normal random variables. Fix $T$, let $\Delta t = T/N$, and for constants $c > 0$ and $\alpha$ define
+$$
+Y_0 = 0, \qquad Y_{n+1} = Y_n + c\,\Delta t^{\alpha}\,Z_n.
+$$
 
-where $\Omega$ is the sample space. For example, if $\Omega$ is the set of gas molecules in a room, then $X(t, i)$ could be the position of the $i$-th molecule at time $t$. For a fixed $t$, $X(t, \cdot)$ is a random variable. For a fixed $\omega$, $X(\cdot, \omega)$ is a function of time. This function, $X(\cdot, \omega)$, is called a **sample path** of the stochastic process.
-
-### Wiener Process
-
-A **Wiener process**, $W(t)$, also known as **Brownian motion**, is a stochastic process with the following properties:
-
-1. $W(0) = 0$.
-2. For $0 \leq s < t$, the increment $W(t) - W(s)$ is normally distributed with mean $0$ and variance $t-s$:
-   $$W(t) - W(s) \sim \mathcal{N}(0, t-s)$$
-3. The increments are independent.
-4. The process is continuous but nowhere differentiable.
-
-This results in a simple algorithm for generating sample paths of Brownian motion:
-
-::: {.callout-note}
-## Algorithm: Brownian Motion Path Generation
-
-1. Initialize $W_0 = 0$.
-2. Choose time step $\Delta t = \frac{T}{N}$ where $T$ is the final time and $N$ is the number of steps.
-3. For $n = 0, 1, 2, \ldots, N-1$, do:
-   a. Generate a random number $Z_n \sim \mathcal{N}(0, 1)$.
-   b. Compute $W_{n+1} = W_n + \sqrt{\Delta t} \cdot Z_n$.
-4. Return $W_0, W_1, \ldots, W_N$ at times $t_0 = 0, t_1 = \Delta t, \ldots, t_N = T$.
+a. Find the distribution of $Y_N$, the value at time $T$.
+b. What happens to $Y_N$ as $\Delta t \to 0$ if $\alpha = 1$? What happens if $\alpha < \tfrac12$?
+c. For which $\alpha$ does the distribution of $Y_N$ neither collapse to a point nor blow up as $\Delta t \to 0$? Show that for this $\alpha$ it does not depend on $N$ at all.
+d. In (c), what would change if the $Z_n$ were fair coin flips $\pm 1$ instead of normals?
 :::
 
-This algorithm exploits the fact that Brownian motion has independent increments with $W_{t+\Delta t} - W_t \sim \mathcal{N}(0, \Delta t)$, making it a special case of the Euler-Maruyama method from [Euler-Maruyama Method](#sec-euler-maruyama) with $a(x,t) = 0$ and $b(x,t) = 1$.
+You should find that $\text{Var}(Y_N) = c^2\,T\,\Delta t^{2\alpha - 1}$. With $\alpha = 1$ the noise disappears in the limit: kicks of size $\Delta t$ with random signs cancel each other almost perfectly, and $N$ of them add up to only about $\sqrt{N}\,\Delta t = \sqrt{T\,\Delta t}$. With $\alpha < \tfrac12$ the noise blows up. The only choice that survives the limit is $\alpha = \tfrac12$.
+
+::: {.callout-important title="The square-root rule"}
+Over a short time $\Delta t$, noise moves a path by an amount of order $\sqrt{\Delta t}$, not $\Delta t$.
+:::
+
+This rule is behind everything that is unusual in this chapter. Notice two things about it. Since $\sqrt{\Delta t}$ is much larger than $\Delta t$ when $\Delta t$ is small, over short times the noise overwhelms the steady push $\lambda\,Y\,\Delta t$. And the *square* of a kick is of order $\Delta t$, the same order as the steady push, so we will not be able to throw away second-order terms the way ordinary calculus does.
+
+So the noisy version of Euler's method should be
+$$
+Y_{n+1} = Y_n + \lambda\,Y_n\,\Delta t + \sigma\,\sqrt{\Delta t}\,Z_n,
+$$
+with a constant $\sigma$ that sets the strength of the noise. This is where we are headed. But before we can ask how accurate such a method is, we need to know what it is approximating. What do the sums of the kicks $\sqrt{\Delta t}\,Z_n$ become as $\Delta t \to 0$?
+
+
+## Brownian motion {#sec-sde-brownian}
+
+In @exr-sde-scaling (c) the value $Y_N$ at time $T$ had the distribution $\mathcal{N}(0, c^2 T)$ for every $N$. The same is true at every time $t_n$ on the grid, and of the change between any two grid times. So as we refine the grid nothing changes in distribution, and we can describe the limit directly by the properties its increments must have.
+
+::: {#def-sde-brownian}
+## Brownian motion
+A *Brownian motion*, or *Wiener process*, is a family of random variables $W(t)$, one for each time $t \ge 0$, such that $W(0) = 0$; for all $0 \le s < t$ the increment $W(t) - W(s)$ is normally distributed with mean $0$ and variance $t - s$; increments over intervals that do not overlap are independent; and the path $t \mapsto W(t)$ is continuous.
+:::
+
+That such a process exists is a theorem of Wiener, which we take for granted. It is named after the botanist Robert Brown, who watched pollen grains in water jitter under his microscope: each grain is kicked by the water molecules around it many times a second.
+
+For a fixed outcome of the randomness, $t \mapsto W(t)$ is an ordinary function of time, called a *sample path*. We cannot compute a whole path, but the definition tells us exactly how to sample one at the times of a grid. The increments over the $N$ steps are independent $\mathcal{N}(0, \Delta t)$ random variables, so we set $W_0 = 0$ and
+$$
+W_{n+1} = W_n + \sqrt{\Delta t}\,Z_n, \qquad Z_n \sim \mathcal{N}(0, 1) \text{ independent}.
+$$
+Notice that this is not an approximation. The values $W_0, W_1, \ldots, W_N$ have exactly the joint distribution of $W(t_0), W(t_1), \ldots, W(t_N)$, whatever the step. All that a coarse grid loses is what the path does between its times.
+
+The app below draws $M$ sample paths on $[0, 1]$. The slider *Steps* changes the grid on which the same paths are shown.
 
 
 ```{ojs}
-{
-  const {times, paths} = wienerPaths(1, 1000, 10, VM.sampling.gaussianRandom(VM.sampling.seededRandom(1)))
-  return sdePathsPlot(sdePathTraces(times, paths), {
-    title: {text: "Sample paths of the Wiener process"}, margin: {t: 40}, xaxis: {title: "t"}, yaxis: {title: "W(t)"}
-  })
+//| output: false
+// The paths are drawn once per seed on the finest grid, 2^10 steps; the
+// sliders choose how many to show and on how coarse a grid.
+bmFine = 1024
+bmMaxPaths = 200
+bmDefaultSeed = 1
+bmDefaultM = 20
+bmDefaultK = 8
+```
+
+
+<div class="vm-app" id="bm-app">
+
+<div class="ojs-panel">
+
+```{ojs}
+// Draws fresh paths. The first draw (on page load) uses the seed in the URL,
+// so a shared link reproduces the same paths.
+viewof bmRedraw = {
+  const button = Inputs.button("Draw new paths", {value: 0, reduce: v => v + 1})
+  button.classList.add("ojs-end")
+  return button
+}
+```
+
+</div>
+
+
+```{ojs}
+//| output: false
+bmSeed = {
+  if (bmRedraw === 0) return VM.ui.urlParam("bm_seed", bmDefaultSeed)
+  return Math.floor(Math.random() * 1e9)
 }
 ```
 
 ```{ojs}
 //| output: false
-// W(T) at the end of 10,000 simulated paths (1000 steps each), for T = 1 and T = 4.
-sdeEndpoints = wienerEndpoints([1, 4], 1000, 10000, VM.sampling.gaussianRandom(VM.sampling.seededRandom(2)))
-
-function sdeEndpointFigure(plot, run) {
-  const bins = VM.distributions.histogramBins(run.ends, 300)
-  return plot([{x: bins.centers, y: bins.densities, type: "bar", marker: {color: chartColors.fn}}], {
-    title: {text: `Distribution at time ${run.T}`}, margin: {t: 40}, bargap: 0, showlegend: false,
-    xaxis: {range: [-7, 7]}, yaxis: {title: "Density"}
-  })
-}
-```
-
-::: {layout-ncol=2}
-
-```{ojs}
-sdeEndpointFigure(sdeHist1Plot, sdeEndpoints[0])
+bmWalks = brownianPaths(sdeGaussian(bmSeed), 1, bmFine, bmMaxPaths)
 ```
 
 ```{ojs}
-sdeEndpointFigure(sdeHist4Plot, sdeEndpoints[1])
+//| output: false
+bmN = 2 ** bmK
 ```
 
-:::
+```{ojs}
+//| output: false
+// The endpoints W(1) of the paths shown.
+bmStats = endpointSummary(bmWalks.paths.slice(0, bmM), 1)
+```
 
-We can derive the properties of the Wiener process by taking the continuous limit of a random walk. Note that for all time $t$, the mean of $W(t)$ is $0$. However, the variance grows with time. Imagine a box of gas particles all starting at the origin without any initial velocity or external forces. As there is no external force or initial velocity, the center of mass of the gas particles will remain at the origin. However, the gas particles will spread out over time. The Wiener process models this spreading out of gas particles.
+```{ojs}
+//| output: false
+bmPlot = VM.plotting.persistentPlot({height: "420px"})
+```
 
-From the definition, we can derive several important properties:
+```{ojs}
+//| output: false
+bmTraceItems = [
+  {label: "Paths", color: chartColors.fn},
+  {label: "±2√t", color: chartColors.ink}
+]
+```
 
-- **Mean**: $\mathbb{E}[W(t)] = 0$ for all $t \geq 0$.
-- **Variance**: $\text{Var}(W(t)) = t$ for all $t \geq 0$.
-- **Covariance**: $\text{Cov}(W(s), W(t)) = \min(s,t)$ for $s, t \geq 0$.
-- **Distribution**: $W(t) \sim \mathcal{N}(0, t)$ for any $t > 0$.
-
-::: {.callout-warning}
-## Mathematical Subtlety
-The nowhere differentiable property of Wiener processes means that expressions like $\frac{dW}{dt}$ don't exist in the classical sense. This is why we need special mathematical machinery (Itô calculus) to handle stochastic differential equations properly.
-:::
+```{ojs}
+//| output: false
+bmShow = new Set(bmTraces)
+```
 
 
-## Stochastic Differential Equations 
-
-A **stochastic differential equation** (SDE) is an equation of the form 
-
-$$dX(t) = a(X(t), t) dt + b(X(t), t) dW(t)$$ {#eq-sde-general}
-
-where $a$ and $b$ are functions of $X(t)$ and $t$. The term $a(X(t), t) dt$ is the deterministic part of the equation and $b(X(t), t) dW(t)$ is the stochastic part. The solution to an SDE is a stochastic process $X(t)$, and $W(t)$ is the Wiener process. 
-
-We write the equation in this form because the Wiener process is not differentiable. We interpret the equation as saying
-
-$$X(t) - X(0) = \int_0^t a(X(s), s) ds + \int_0^t b(X(s), s) dW(s)$$ {#eq-sde-integral}
-
-### Itô vs Stratonovich Interpretation 
-
-We can try to define the above integrals in the usual sense using Riemann sums. The first integral can be written as the limit 
-
-$$\int_0^t a(X(s), s) ds = \lim_{n \to \infty} \sum_{i=0}^{n-1} a(X(t_i), t_i) \Delta t_i$$
-
-where $t_i$ is some point in the interval $[t_{i}, t_{i+1}]$ and $\Delta t = t/n$. Even though function $a(X(s), s)$ is a stochastic process, it is mathematically still just a function. The integral can be defined in the usual sense.
-
-However, the second integral is more problematic. We can try to define it as
-
-$$\int_0^t b(X(s), s) dW(s) = \lim_{n \to \infty} \sum_{i=0}^{n-1} b(X(t_i), t_i) (W(t_{i+1}) - W(t_i))$$
-
-where $t_i$ is some point in the interval $[t_{i}, t_{i+1}]$, $\Delta t = t/n$, and $W(t_{i+1}) - W(t_i)$ is normally distributed with mean $0$ and variance $\Delta t$. The problem is that this integral does not converge in the usual sense. Where the sum converges depends on which point in the interval $[t_{i}, t_{i+1}]$ we choose to evaluate the integrand. This happens because the Wiener process is not differentiable. 
-
-There are two commonly used interpretations of the integral:
-
-1. **Itô Interpretation**: In this interpretation, we use the left end point of the interval to evaluate the integrand. This is the most common interpretation.
-2. **Stratonovich Interpretation**: In this interpretation, we use the midpoint of the interval to evaluate the integrand.
-
-::: {.callout-note}
-It is possible to convert between the two interpretations using the Itô formula. We will assume the Itô interpretation in this module.
-:::
-
-## Geometric Brownian Motion
-
-A simple example of a stochastic differential equation is the **geometric Brownian motion**. This is a model for the evolution of stock prices. The equation is
-
-$$dX(t) = \mu X(t) dt + \sigma X(t) dW(t)$$ {#eq-geometric-brownian-motion}
-
-where $\mu$ is the drift and $\sigma$ is the volatility. This is one of the few SDEs for which we can find an exact solution. The solution to the Itô version of the equation is
-
-$$X(t) = X(0) e^{(\mu - \sigma^2/2)t + \sigma W(t)}$$ {#eq-geometric-brownian-motion-solution}
-
-This is a log-normal distribution whose mean is given by $X(0) e^{\mu t}$ and variance is given by $X(0)^2 e^{2\mu t} (e^{\sigma^2 t} - 1)$. Note that when $\sigma = 0$, this reduces to a standard ODE. Unlike @eq-ode_solution, the solution to the SDE has a quadratic term $\sigma^2/2$ in the exponent. This term appears due to [Itô's lemma](https://en.wikipedia.org/wiki/It%C3%B4%27s_lemma), which is the stochastic analog of the chain rule.
-
-::: {.callout-tip}
-## The Itô Correction Term
-The appearance of the $-\sigma^2/2$ term in @eq-geometric-brownian-motion-solution is a direct consequence of Itô's lemma. This correction term distinguishes stochastic calculus from ordinary calculus and reflects the quadratic variation of the Wiener process.
-:::
+<div class="ojs-chart-block">
 
 ```{ojs}
 {
-  // 20 paths of geometric Brownian motion with mu = 5, sigma = 1, X(0) = 1,
-  // from the exact solution X(t) = exp((mu - sigma²/2) t + sigma W(t)).
-  const mu = 5, sigma = 1, M = 20
-  const {times, paths: gbm, average} = gbmPaths(mu, sigma, 1, 1, 100, M, VM.sampling.gaussianRandom(VM.sampling.seededRandom(3)))
-  const traces = sdePathTraces(times, gbm)
-  traces.push({x: times, y: average, type: "scatter", mode: "lines", name: "Average path", line: {color: chartColors.ink, width: 3}})
-  return VM.plotting.plotWithLegend(sdeGbmPlot, traces, {
-    title: {text: `${M} sample paths of geometric Brownian motion`}, margin: {t: 40},
-    xaxis: {title: "t"}, yaxis: {title: "X(t)"}, legend: {x: 0.02, y: 0.98}
+  // The paths as one trace, separated by nulls: a single trace draws
+  // hundreds of paths far faster than one trace each.
+  const every = bmFine / bmN
+  const times = coarsen(bmWalks.times, every)
+  const xs = [], ys = []
+  for (let m = 0; m < bmM; m++) {
+    const w = coarsen(bmWalks.paths[m], every)
+    for (let n = 0; n < w.length; n++) {
+      xs.push(times[n])
+      ys.push(w[n])
+    }
+    xs.push(null)
+    ys.push(null)
+  }
+
+  // The curves ±2 sqrt(t): two standard deviations of W(t).
+  const envX = [], envUp = [], envDown = []
+  for (let k = 0; k <= 200; k++) {
+    const t = k / 200
+    envX.push(t)
+    envUp.push(2 * Math.sqrt(t))
+    envDown.push(-2 * Math.sqrt(t))
+  }
+
+  const data = []
+  if (bmShow.has("Paths")) {
+    data.push({x: xs, y: ys, type: "scattergl", mode: "lines", name: "Paths", showlegend: false,
+      line: {color: VM.plotting.alpha(chartColors.fn, 0.6), width: 1}, hoverinfo: "skip"})
+  }
+  if (bmShow.has("±2√t")) {
+    for (const env of [envUp, envDown]) {
+      data.push({x: envX, y: env, type: "scatter", mode: "lines", name: "±2√t", showlegend: false,
+        line: {color: chartColors.ink, width: 1.5, dash: "dash"}, hoverinfo: "skip"})
+    }
+  }
+
+  return bmPlot(data, {
+    xaxis: {range: [0, 1], zeroline: false, title: "t"},
+    yaxis: {range: [-3.2, 3.2], title: "W(t)"},
+    hovermode: false,
+    uirevision: "static",
+    autosize: true
   })
 }
 ```
 
+```{ojs}
+viewof bmTraces = {
+  const labels = []
+  for (const item of bmTraceItems) labels.push(item.label)
+  return VM.ui.legendOverlay(bmTraceItems, {value: labels})
+}
+```
 
-## Euler-Maruyama Method {#sec-euler-maruyama}
+<div class="ojs-chart-controls ojs-grid">
 
-Most SDEs do not have analytical solutions. We need to solve them numerically. Similar to ODEs, some simple regularity conditions on the coefficients $a$ and $b$ imply that the SDE has a unique solution. Most common SDEs satisfy these conditions. However, unlike ODEs, the solution to an SDE is a stochastic process. We can't just evaluate the solution at a few points to get an approximate solution. We need to generate several sample paths of the stochastic process to get an approximate solution.
+```{ojs}
+viewof bmM = {
+  const initial = Math.min(bmMaxPaths, Math.max(1, Math.round(VM.ui.urlParam("bm_m", bmDefaultM))))
+  const slider = Inputs.range([1, bmMaxPaths], {step: 1, value: initial, label: "Paths M"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
 
-The simplest method for solving SDEs is the **Euler-Maruyama method**. This is a stochastic analog of the Euler method for ODEs. The Euler-Maruyama method is a recursive method. Given the value of the stochastic process $X_n$ at time $t_n$, we can find the value of the process at time $t_{n+1} = t_n + \Delta t$ using the formula
+```{ojs}
+// bmK: the grid has N = 2^k steps, so each grid contains the coarser ones.
+viewof bmK = {
+  const initial = Math.min(10, Math.max(1, Math.round(VM.ui.urlParam("bm_k", bmDefaultK))))
+  const slider = Inputs.range([1, 10], {step: 1, value: initial, label: "Steps N = 2ᵏ: k"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
 
-$$X_{n+1} = X_n + a(X_n, t_n) \Delta t + b(X_n, t_n) \Delta W_n$$ {#eq-euler-maruyama}
+</div>
 
-where $\Delta t = t_{n+1} - t_n$ and $\Delta W_n = W(t_{n+1}) - W(t_n) \sim \mathcal{N}(0, \Delta t)$.
+```{ojs}
+{
+  let variance = "—"
+  if (bmM > 1) variance = bmStats.variance.toFixed(3)
+  return VM.ui.statRow([
+    {label: "Steps N", value: bmN.toLocaleString()},
+    {label: "Mean of W(1)", value: bmStats.mean.toFixed(3), title: "the average of W(1) over the M paths shown"},
+    {label: "Variance of W(1)", value: variance, title: "the sample variance of W(1) over the M paths shown"},
+    {label: "Outside ±2 at t = 1", value: bmStats.outside.toLocaleString(), title: "the number of the M paths with |W(1)| > 2"}
+  ])
+}
+```
 
-::: {.callout-note}
-## Algorithm: Euler-Maruyama Method
+</div>
 
-This results in a simple algorithm for solving SDEs:
+</div>
 
-1. Initialize $X_0$.
-2. For $n = 0, 1, 2, \ldots, N-1$, do:
-   a. Generate a random number $\Delta W_n \sim \mathcal{N}(0, \Delta t)$.
-   b. Compute $X_{n+1} = X_n + a(X_n, t_n) \Delta t + b(X_n, t_n) \Delta W_n$.
-3. Return $X_0, X_1, \ldots, X_N$.
+
+```{ojs}
+//| output: false
+bmUrlSync = VM.ui.syncUrlParams({bm_seed: [bmSeed, bmDefaultSeed], bm_m: [bmM, bmDefaultM], bm_k: [bmK, bmDefaultK]})
+```
+
+
+Everything we will need about Brownian motion follows from @def-sde-brownian by short computations.
+
+::: {#exr-sde-moments}
+## Mean, variance, covariance
+Let $W$ be a Brownian motion (@def-sde-brownian), and let $0 < s < t$.
+
+a. Find $\mathbb{E}[W(t)]$ and $\text{Var}(W(t))$. How does the standard deviation of $W(t)$ grow with $t$?
+b. Write $W(t) = W(s) + \big(W(t) - W(s)\big)$ and compute $\text{Cov}(W(s), W(t))$. Where do you use independence?
+c. Find the correlation between $W(s)$ and $W(t)$. How correlated are $W(1)$ and $W(4)$?
+d. Fix $c > 0$ and let $V(t) = W(ct)/\sqrt{c}$. Show that $V$ is again a Brownian motion. What does this say about what a path looks like under a microscope?
 :::
 
-## Convergence of the Euler-Maruyama Method
-
-The EM method provides a numerical approximation to the solution of the SDE. We want to understand how good this approximation is. 
-
-Fix a time interval $[0, T]$. Divide the interval $[0, T]$ into $N$ subintervals of length $\Delta t = T/N.$ Let $t_i = i \Delta t$ so that $t_0 = 0$ and $t_N = T$. Let $X(t)$ be the analytical solution to the SDE at time $t$ with initial condition $X(0)$. We first think of the EM method as generating a sequence of random variables $X_0, X_1, \ldots, X_N$ defined recursively by
-
-\begin{align*}
-X_0 &= X(0), \\
-X_{i+1} &= X_i + a(X_i, t_i) \Delta t + b(X_i, t_i) \Delta W_i
-\end{align*}
-
-where $\Delta W_i \sim \mathcal{N}(0, \Delta t)$.
-
-Then we are interested in the question of how good the sequence $X_0, X_1, \ldots, X_N$ is as an approximation to the solution $X(t_0), X(t_1), \ldots, X(t_N)$. If the EM method is a good approximation method, we should get 
-
-$$X_i \to X(t_i) \text{ as } \Delta t \to 0$$
-
-However, as $X_i$ and $X(t_i)$ are random variables, we need to be more precise about what we mean by convergence. There are two notions of convergence that we are interested in: weak convergence and strong convergence.
-
-### Weak Convergence
-
-With the setup as above, we say that the EM method **converges weakly** to the solution over the interval $[0, T]$ if
-
-$$\mathbb{E}[X_i] \to \mathbb{E}[X(t_i)] \text{ as } \Delta t \to 0$$
-
-Since we are interested in using the EM method to approximate the solution to the SDE, we need more than just convergence in expectation. We need to know how fast the method converges. We say that the EM method converges weakly to the solution over the interval $[0, T]$ with **order** $p$ if
-
-$$|\mathbb{E}[X_i] - \mathbb{E}[X(t_i)]| \leq C \Delta t^p$$ {#eq-weak-convergence-order}
-
-for some constant $C$ that does not depend on $\Delta t$. Note that $C$ is allowed to depend on $T$ and $X(0)$. We often write this as
-
-$$|\mathbb{E}[X_i] - \mathbb{E}[X(t_i)]| = O(\Delta t^p)$$
-
-to emphasize the rate of convergence.
-
-### Strong Convergence
-
-Strong convergence is the convergence of the sample paths. We say that the EM method **converges strongly** to the solution over the interval $[0, T]$ if
-
-$$X_i \xrightarrow{a.s.} X(t_i) \text{ as } \Delta t \to 0$$
-
-Recall that convergence almost surely means that the probability of the event that the sequence $X_i$ does not converge to $X(t_i)$ is $0$. By [Markov's inequality](https://en.wikipedia.org/wiki/Markov%27s_inequality) it is enough to say that the expected value of the distance between $X_i$ and $X(t_i)$ goes to $0$:
-
-$$\mathbb{E}[|X_i - X(t_i)|] \to 0 \text{ as } \Delta t \to 0$$
-
-We say that the EM method converges strongly to the solution over the interval $[0, T]$ with **order** $p$ if
-
-$$\mathbb{E}[|X_i - X(t_i)|] = O(\Delta t^p)$$ {#eq-strong-convergence-order}
-
-::: {.callout-important}
-## Empirical vs Theoretical Convergence Analysis
-
-In the homework assignment, you will derive the rates of convergence for the EM method for the geometric Brownian motion *empirically*. However, it is necessary to derive these rates theoretically as for arbitrary SDEs, it is not possible to write an exact analytical solution. The rates of convergence tell us how close the analytical solution is to the numerical solution.
-
-Also, you'll only estimate $p$ at the end of the interval i.e., $t = T$. This is technically not correct. We should find a $p$ that works for each time step $t_i$. However, this is computationally expensive and the assumption is that error grows with time so that the error at the end of the interval is the largest.
+::: {#exr-sde-bm-app}
+## Checking the endpoints
+a. In [the app](#bm-app), set *Paths* to $M = 200$. Use @exr-sde-moments (a) to predict *Mean of W(1)* and *Variance of W(1)*. What is the standard error of the first?
+b. How many of the 200 paths do you expect to end outside $\pm 2$? Compare with *Outside ±2 at t = 1*, and click *Draw new paths* a few times.
+c. Move *Steps* from $k = 10$ down to $k = 1$. Which of the four readouts change, and why?
 :::
 
-## Final Remarks
+You should find that $W(t)$ has mean $0$ and variance $t$, so that a typical path wanders a distance $\sqrt t$ from the origin in time $t$, and that $\text{Cov}(W(s), W(t)) = \min(s, t)$. Part (d) of @exr-sde-moments is worth a second look. If we zoom in on a smooth curve it straightens out, and this is what makes calculus work. But a Brownian path zoomed in by a factor $c$ in time and $\sqrt c$ in space is a Brownian path again, just as jagged as before! However small the scale, it never straightens out.
 
-The EM method has a slower rate of strong convergence compared to weak convergence. This is because even though the EM method is a natural extension of the Euler method for ODEs, there are second order terms in the Itô formula (chain rule for stochastic processes) that contribute to the error. This is fixed in the [Milstein method](https://en.wikipedia.org/wiki/Milstein_method), which is a second order method for solving SDEs. However, the Milstein method is more computationally expensive compared to the EM method and has the same weak rate of convergence as the EM method.
 
-::: {.callout-tip}
-## Trade-offs in SDE Numerical Methods
+## Rough paths {#sec-sde-rough}
 
-- **Euler-Maruyama**: Simple to implement, but slower strong convergence.
-- **Milstein**: Better strong convergence, but requires computing derivatives of the diffusion coefficient $b(x,t)$.
-- **Higher-order methods**: Exist but are significantly more complex and computationally expensive.
+We wanted to write an equation of the form
+$$
+\frac{dX}{dt} = \lambda X + \text{noise},
+$$
+and the sums of kicks have led us to Brownian motion. So the noise should be the derivative $dW/dt$ of a Brownian path. Does a Brownian path have a derivative?
+
+::: {#exr-sde-rough}
+## No derivative
+Let $W$ be a Brownian motion (@def-sde-brownian). Fix a time $t$ and let $h > 0$.
+
+a. Find the distribution of the difference quotient $\dfrac{W(t + h) - W(t)}{h}$.
+b. For a fixed number $K$, find the limit as $h \to 0$ of the probability that the difference quotient is larger than $K$ in absolute value.
+c. Which rule from the first section is this?
+:::
+
+You should find that the difference quotient has variance $1/h$, so it does not settle down as $h \to 0$: it blows up like $h^{-1/2}$, which is the square-root rule again. In fact, with probability one a Brownian path is not differentiable at *any* time. There is no function $dW/dt$, and the equation above cannot be read literally.
+
+There is a more useful way to measure how rough a path is. Instead of dividing the increments by $\Delta t$, let us square them and add them up.
+
+::: {#exr-sde-qv}
+## Squared increments
+Let $W$ be a Brownian motion. Cut $[0, T]$ into $N$ steps of length $\Delta t = T/N$ with $t_i = i\,\Delta t$, and write $\Delta W_i = W(t_{i+1}) - W(t_i)$ for the increments. Let
+$$
+Q_N = \sum_{i=0}^{N-1} (\Delta W_i)^2.
+$$
+
+a. Compute $\mathbb{E}[Q_N]$.
+b. Compute $\text{Var}(Q_N)$, using $\mathbb{E}[Z^4] = 3$ for a standard normal $Z$. What happens to $Q_N$ as $N \to \infty$?
+c. Let $f$ be a function on $[0, T]$ with a continuous derivative, $|f'| \le L$. Show that $\sum_i \big(f(t_{i+1}) - f(t_i)\big)^2 \le L^2\,T\,\Delta t$. What is its limit?
+d. Now add the absolute values instead: compute $\mathbb{E}\big[\sum_i |\Delta W_i|\big]$, using $\mathbb{E}|Z| = \sqrt{2/\pi}$. What happens as $N \to \infty$? How far does a Brownian particle travel between time $0$ and time $T$?
+:::
+
+You should find $\mathbb{E}[Q_N] = T$ and $\text{Var}(Q_N) = 2T^2/N$. So the sum of the squared increments converges to $T$, and the limit is not random at all! The sum of squares over any stretch of time is just the length of that stretch. For a smooth function the same sum tends to zero, which is why second-order terms can be dropped in ordinary calculus. For a Brownian path they cannot.
+
+::: {.callout-important title="$(dW)^2 = dt$"}
+In a sum over the steps of a fine grid, the square $(\Delta W_i)^2$ of a Brownian increment can be replaced by $\Delta t$. The error this makes vanishes as $\Delta t \to 0$.
+:::
+
+@fig-sde-qv follows the running sum $\sum_{t_i < t} (\Delta W_i)^2$ along one Brownian path, sampled on finer and finer grids. Move the slider to refine the grid.
+
+<div class="ojs-panel ojs-grid">
+
+```{ojs}
+viewof sdeQvK = {
+  const slider = Inputs.range([2, 14], {step: 1, value: 6, label: "Steps N = 2ᵏ: k"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+</div>
+
+```{ojs}
+//| output: false
+// One Brownian path on [0, 1], drawn once on the finest grid, 2^14 steps.
+sdeQvFine = 16384
+sdeQvWalk = {
+  const {times, paths} = brownianPaths(sdeGaussian(6), 1, sdeQvFine, 1)
+  return {times, path: paths[0]}
+}
+```
+
+```{ojs}
+//| output: false
+sdeQvN = 2 ** sdeQvK
+sdeQvStats = pathVariation(coarsen(sdeQvWalk.path, sdeQvFine / sdeQvN))
+```
+
+:::: {#fig-sde-qv}
+
+<div class="ojs-chart-block ojs-svg-block">
+
+```{ojs}
+{
+  const times = coarsen(sdeQvWalk.times, sdeQvFine / sdeQvN)
+  const rows = []
+  for (let n = 0; n < times.length; n++) rows.push({t: times[n], q: sdeQvStats.squares[n]})
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: 300, marginLeft: 40, marginBottom: 40,
+    x: {domain: [0, 1], label: "t", labelAnchor: "center"},
+    y: {domain: [0, 1.8], label: null},
+    marks: [
+      Plot.line([{t: 0, q: 0}, {t: 1, q: 1}], {x: "t", y: "q", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4"}),
+      Plot.line(rows, {x: "t", y: "q", stroke: chartColors.fn, strokeWidth: 2, clip: true})
+    ]
+  }))
+  return sdeFigure(chart, [
+    {label: "Running sum of (ΔW)²", stroke: chartColors.fn, strokeWidth: 2},
+    {label: "t", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4"}
+  ])
+}
+```
+
+```{ojs}
+VM.ui.statRow([
+  {label: "Steps N", value: sdeQvN.toLocaleString()},
+  {label: "Σ (ΔW)²", value: sdeQvStats.sumSquares.toFixed(4), title: "the sum of the squared increments over [0, 1]"},
+  {label: "Σ |ΔW|", value: sdeQvStats.sumAbs.toFixed(2), title: "the sum of the absolute increments over [0, 1]"}
+])
+```
+
+</div>
+
+The running sum of squared increments of one Brownian path on $[0, 1]$.
+
+::::
+
+::: {#exr-sde-qv-figure}
+## Reading the figure
+In @fig-sde-qv, $T = 1$. Set the slider to $k = 10$, that is, $N = 1024$.
+
+a. Use @exr-sde-qv (b) to find the standard deviation of $\sum (\Delta W)^2$. Is the readout within two standard deviations of its limit?
+b. Use @exr-sde-qv (d) to predict the readout $\sum |\Delta W|$. By what factor should it grow each time $k$ goes up by 2?
+:::
+
+
+## Stochastic integrals {#sec-sde-integral}
+
+Since $dW/dt$ does not exist, we give up on derivatives and integrate instead. The equation
+$$
+dX = a(X, t)\,dt + b(X, t)\,dW
+$$
+is to be read as shorthand for the integral equation
+$$
+X(t) = X(0) + \int_0^t a(X(s), s)\,ds + \int_0^t b(X(s), s)\,dW(s).
+$$
+The first integral is an ordinary one: for each sample path the integrand is a continuous function of $s$. The second is new, because we are integrating *against a Brownian path*. The obvious thing to try is a Riemann sum,
+$$
+\int_0^T b\,dW \approx \sum_{i=0}^{N-1} b(\tau_i)\,\big(W(t_{i+1}) - W(t_i)\big),
+$$
+with the integrand evaluated at some point $\tau_i$ of each step. For an ordinary integral it does not matter where in the step we evaluate the integrand: the left end, the right end and the midpoint all give the same limit. Does it matter here? Let us try the simplest integrand that is itself random, $b = W$.
+
+::: {#exr-sde-ito-sum}
+## The integral of $W\,dW$
+Let $W$ be a Brownian motion. Cut $[0, T]$ into $N$ steps of length $\Delta t = T/N$, and write $W_i = W(t_i)$ and $\Delta W_i = W_{i+1} - W_i$. Consider the two Riemann sums
+$$
+L_N = \sum_{i=0}^{N-1} W_i\,\Delta W_i \qquad\text{and}\qquad R_N = \sum_{i=0}^{N-1} W_{i+1}\,\Delta W_i,
+$$
+which evaluate the integrand at the left and at the right end of each step.
+
+a. Show that $R_N - L_N = \sum_i (\Delta W_i)^2$ and that $R_N + L_N = W(T)^2$.
+b. Solve for $L_N$ and $R_N$, and use $(dW)^2 = dt$ to find their limits as $N \to \infty$.
+c. Ordinary calculus would say $\int_0^T w\,dw = \tfrac12 w(T)^2$. Does either sum agree with this in the limit? What about their average $\tfrac12(L_N + R_N)$, the trapezoid rule?
+d. Compute $\mathbb{E}[L_N]$ directly from its definition. Where do you use independence? Check that your limit in (b) has the same expectation. Why does the argument fail for $R_N$?
+:::
+
+You should find
+$$
+L_N \to \tfrac12\,W(T)^2 - \tfrac12\,T \qquad\text{and}\qquad R_N \to \tfrac12\,W(T)^2 + \tfrac12\,T.
+$$
+The two sums differ by $T$ in the limit, however fine the grid! The gap between them is exactly the sum of squared increments, which for a smooth path would vanish. So "the integral of $W\,dW$" has no meaning until we say where the integrand is evaluated. @fig-sde-ito shows the two sums along the path of @fig-sde-qv, which ends at $W(1) \approx -0.242$.
+
+:::: {#fig-sde-ito}
+
+```{ojs}
+{
+  const rows = []
+  for (let k = 2; k <= 14; k += 2) {
+    const n = 2 ** k
+    const sums = endpointSums(coarsen(sdeQvWalk.path, sdeQvFine / n))
+    rows.push([n.toLocaleString(), sums.left.toFixed(4), sums.right.toFixed(4)])
+  }
+  return VM.ui.renderTable({headers: ["Steps N", "Left sum", "Right sum"], rows, filename: "ito-sums.csv"})
+}
+```
+
+Left- and right-endpoint sums for $\int_0^1 W\,dW$ along one Brownian path.
+
+::::
+
+::: {#exr-sde-ito-table}
+## Reading the table
+The path of @fig-sde-ito has $T = 1$ and $W(1) \approx -0.242$. Use @exr-sde-ito-sum (b) to compute the limits of the two columns. How close are the last rows?
+:::
+
+We have to make a choice, and we choose the left end.
+
+::: {#def-sde-ito}
+## The Itô integral
+The *Itô integral* of a process $b(t)$ against a Brownian motion $W$ is the limit of the left-endpoint sums,
+$$
+\int_0^T b(t)\,dW(t) = \lim_{N \to \infty} \sum_{i=0}^{N-1} b(t_i)\,\big(W(t_{i+1}) - W(t_i)\big),
+$$
+where $b(t_i)$ may depend on the path of $W$ up to time $t_i$, but not on what it does later.
+:::
+
+There are two reasons for choosing the left end. The value $b(t_i)$ is known at the start of the step and the increment $\Delta W_i$ is independent of everything that came before it, so the noise does not know what is coming: this is what we want of a model in which the kicks arrive from outside. And, as @exr-sde-ito-sum (d) shows, it makes every term of the sum have mean zero, so that
+$$
+\mathbb{E}\left[\int_0^T b(t)\,dW(t)\right] = 0.
+$$
+We will use this fact several times.
+
+::: {#rem-sde-stratonovich .remark}
+## The other choice
+The average of the left and right sums defines the *Stratonovich integral*. By @exr-sde-ito-sum (c) it obeys the rules of ordinary calculus, which makes it popular in physics. But its increments are not independent of its integrand, and it does not have mean zero. The two integrals can be converted into one another, and an equation written with one of them means something different when read with the other. We use the Itô integral throughout.
+:::
+
+::: {#def-sde}
+## Stochastic differential equation
+A process $X$ solves the *stochastic differential equation*
+$$
+dX = a(X, t)\,dt + b(X, t)\,dW, \qquad X(0) = x_0,
+$$
+if for every $t \ge 0$
+$$
+X(t) = x_0 + \int_0^t a(X(s), s)\,ds + \int_0^t b(X(s), s)\,dW(s),
+$$
+where the second integral is an Itô integral. The function $a$ is called the *drift* and $b$ the *diffusion coefficient*.
+:::
+
+As for ordinary differential equations, mild conditions on $a$ and $b$ (they should not grow or change too quickly in $x$) guarantee that a solution exists and is unique [@oksendal2003]. Unlike for ordinary differential equations, the solution is a random process: each Brownian path gives its own solution path.
+
+
+## Geometric Brownian motion {#sec-sde-gbm}
+
+We can now make sense of the equation we started with. *Geometric Brownian motion* is the solution of
+$$
+dX = \mu X\,dt + \sigma X\,dW, \qquad X(0) = x_0 > 0,
+$$
+with constants $\mu$ and $\sigma \ge 0$. It is the equation $dy/dt = \lambda y$ of [the first section](#sec-sde-noise) with a noise term whose size is proportional to $X$, as it should be for a price or a population: a share worth \$200 moves twice as many dollars a day as one worth \$100. It is the standard first model of a stock price, and it is one of the few stochastic differential equations that can be solved by a formula.
+
+What should the solution be? Without noise it is $x_0\,e^{\mu t}$, so a natural guess is $x_0\,e^{\mu t + \sigma W(t)}$. Let us check the guess by solving the equation in small steps. Over one step of a fine grid, the integral equation of @def-sde with its integrands frozen at the left end reads
+$$
+X_{i+1} = X_i + \mu X_i\,\Delta t + \sigma X_i\,\Delta W_i = X_i\,\big(1 + \mu\,\Delta t + \sigma\,\Delta W_i\big).
+$$
+
+::: {#exr-sde-gbm-steps}
+## Solving in small steps
+Cut $[0, T]$ into $N$ steps of length $\Delta t = T/N$, let $\Delta W_i = W(t_{i+1}) - W(t_i)$ be the increments of a Brownian motion $W$, and let
+$$
+X_N = x_0 \prod_{i=0}^{N-1} \big(1 + \mu\,\Delta t + \sigma\,\Delta W_i\big).
+$$
+
+a. Take logarithms and expand $\log(1 + u) = u - \tfrac12 u^2 + O(u^3)$ with $u = \mu\,\Delta t + \sigma\,\Delta W_i$. By the square-root rule $\Delta W_i$ is of order $\sqrt{\Delta t}$. Which terms of $u^2$ are of order $\Delta t$, and which are smaller?
+b. Sum over the steps, keeping the terms of order $\Delta t$ and larger. Use $(dW)^2 = dt$ to find the limit of $\log X_N$ as $N \to \infty$.
+c. Compare with the guess $x_0\,e^{\mu t + \sigma W(t)}$. Where did the difference come from? What would you have found if $W$ were a smooth function?
+:::
+
+You should find that the guess is wrong:
+$$
+X(t) = x_0 \exp\!\Big(\big(\mu - \tfrac12\sigma^2\big)\,t + \sigma\,W(t)\Big).
+$$
+The extra term $-\tfrac12\sigma^2 t$ is called the *Itô correction*. It is the second-order term of the logarithm, which ordinary calculus would drop, and which survives here because $(dW)^2 = dt$. The same computation works for any smooth function in place of the logarithm, and the result is the chain rule of stochastic calculus.
+
+::: {#thm-sde-ito}
+## Itô's formula
+Let $X$ solve $dX = a\,dt + b\,dW$, and let $f$ be a twice continuously differentiable function. Then $f(X)$ solves
+$$
+d f(X) = \Big(a\,f'(X) + \tfrac12\,b^2\,f''(X)\Big)\,dt + b\,f'(X)\,dW.
+$$
+:::
+
+A proof is in [@oksendal2003]. One way to remember the formula is to expand $df = f'(X)\,dX + \tfrac12 f''(X)\,(dX)^2$ to second order and to replace $(dX)^2$ by $b^2\,dt$.
+
+::: {#exr-sde-ito-formula}
+## Using Itô's formula
+a. Let $X$ solve $dX = \mu X\,dt + \sigma X\,dW$ with $X(0) = x_0 > 0$. Apply @thm-sde-ito with $f(x) = \log x$ and integrate the result to recover the formula for $X(t)$.
+b. Apply @thm-sde-ito to $X = W$ (so $a = 0$ and $b = 1$) with $f(x) = x^2$. Integrate from $0$ to $T$ and compare with the limit of the left sum in @exr-sde-ito-sum.
+:::
+
+### The mean and the typical path {#sec-sde-typical}
+
+With a formula in hand we can answer the opening question. For each $t$ the exponent $\big(\mu - \tfrac12\sigma^2\big)t + \sigma W(t)$ is normally distributed, so $X(t)$ is *log-normal*, and its statistics follow from the fact that
+$$
+\mathbb{E}\big[e^{sZ}\big] = e^{s^2/2}
+$$
+for a standard normal $Z$ and any number $s$.
+
+::: {#exr-sde-gbm-moments}
+## Mean and median
+Let $X(t) = x_0 \exp\!\big((\mu - \tfrac12\sigma^2)\,t + \sigma\,W(t)\big)$ with $x_0 > 0$ and $\sigma > 0$, where $W$ is a Brownian motion. Write $\Phi$ for the distribution function of a standard normal.
+
+a. Show that $\mathbb{E}[X(t)] = x_0\,e^{\mu t}$. What has the noise done to the mean?
+b. Derive (a) a second way: take expectations in the integral equation $X(t) = x_0 + \int_0^t \mu X(s)\,ds + \int_0^t \sigma X(s)\,dW(s)$, and solve the differential equation you get for $m(t) = \mathbb{E}[X(t)]$.
+c. Find the median of $X(t)$. Why is the median of $e^Y$ the exponential of the median of $Y$, while the mean of $e^Y$ is not the exponential of the mean of $Y$? Which of the two is larger?
+d. Find $P\big(X(t) < x_0\big)$ and $P\big(X(t) > \mathbb{E}[X(t)]\big)$ in terms of $\Phi$.
+e. Evaluate (a), (c) and (d) for the opening question: $\mu = 1$, $\sigma = 2$, $t = 5$, $x_0 = 1$.
+f. Suppose $\mu < \tfrac12\sigma^2$. Show that $P\big(X(t) < \varepsilon\big) \to 1$ as $t \to \infty$ for every $\varepsilon > 0$. What does $\mathbb{E}[X(t)]$ do in the meantime if $\mu > 0$?
+:::
+
+You should find that the noise does not change the mean at all: $\mathbb{E}[X(t)] = x_0\,e^{\mu t}$, the solution of the equation without noise. But the median is $x_0\,e^{(\mu - \sigma^2/2)t}$, which is smaller, and when $\mu < \tfrac12\sigma^2$ it decays to zero. In the opening question the mean is $e^5 \approx 148$ and the median is $e^{-5} \approx 0.0067$. Both statements of the opening paragraph are true because the mean and the typical value are very different things here: only 1.3% of the paths end above the mean! We have met this before. The exponential is convex, so the mean of $e^Y$ is larger than $e^{\mathbb{E}[Y]}$, just as the mean of $1/\hat p$ was larger than $1/\mathbb{E}[\hat p]$ for [Buffon's needle](../estimating-pi/#sec-buffon-estimator). There the effect was a small bias. Here it grows exponentially in time.
+
+The app below draws paths of geometric Brownian motion on $[0, 5]$ from the formula, with $x_0 = 1$. The vertical axis is logarithmic, so the noiseless solution $e^{\mu t}$ is a straight line. The readouts are computed from the values $X(5)$ of $M$ paths, of which the chart shows the first 30.
+
+
+```{ojs}
+//| output: false
+gbmT = 5
+gbmSteps = 200
+gbmShown = 30
+gbmMaxM = 10000
+gbmDefaultSeed = 3
+gbmDefaultMu = 1
+gbmDefaultSigma = 2
+gbmDefaultM = 1000
+gbmMOptions = [100, 1000, 10000]
+```
+
+
+<div class="vm-app" id="gbm-app">
+
+<div class="ojs-panel ojs-row">
+
+```{ojs}
+// gbmM: one of gbmMOptions. An unknown URL value falls back.
+viewof gbmM = {
+  let initial = Math.round(VM.ui.urlParam("gbm_m", gbmDefaultM))
+  if (!gbmMOptions.includes(initial)) initial = gbmDefaultM
+  return Inputs.select(gbmMOptions, {value: initial, label: "Paths M", format: m => m.toLocaleString()})
+}
+```
+
+```{ojs}
+viewof gbmRedraw = {
+  const button = Inputs.button("Draw new paths", {value: 0, reduce: v => v + 1})
+  button.classList.add("ojs-end")
+  return button
+}
+```
+
+</div>
+
+
+```{ojs}
+//| output: false
+gbmSeed = {
+  if (gbmRedraw === 0) return VM.ui.urlParam("gbm_seed", gbmDefaultSeed)
+  return Math.floor(Math.random() * 1e9)
+}
+```
+
+```{ojs}
+//| output: false
+// The Brownian motion behind the paths, drawn once per seed: gbmShown full
+// paths for the chart, and W(5) alone for the rest. The sliders for mu and
+// sigma keep it, so the same noise drives the paths at every setting.
+gbmWalks = {
+  const gaussian = sdeGaussian(gbmSeed)
+  const {times, paths} = brownianPaths(gaussian, gbmT, gbmSteps, gbmShown)
+  const ends = []
+  for (const w of paths) ends.push(w[gbmSteps])
+  for (const end of brownianEndpoints(gaussian, gbmT, gbmMaxM - gbmShown)) ends.push(end)
+  return {times, paths, ends}
+}
+```
+
+```{ojs}
+//| output: false
+// X(5) for the first M paths, and their summary.
+gbmStats = {
+  const values = []
+  for (let m = 0; m < gbmM; m++) values.push(gbmValue(gbmWalks.ends[m], gbmT, gbmMu, gbmSigma, 1))
+  return sampleSummary(values, 1)
+}
+```
+
+```{ojs}
+//| output: false
+gbmPlot = VM.plotting.persistentPlot({height: "420px"})
+```
+
+```{ojs}
+//| output: false
+gbmTraceItems = [
+  {label: "Paths", color: chartColors.fn},
+  {label: "Mean of X(t)", color: chartColors.ink},
+  {label: "Median of X(t)", color: chartColors.alt}
+]
+```
+
+```{ojs}
+//| output: false
+gbmShow = new Set(gbmTraces)
+```
+
+
+<div class="ojs-chart-block">
+
+```{ojs}
+{
+  const xs = [], ys = []
+  for (const w of gbmWalks.paths) {
+    const x = gbmPath(w, gbmWalks.times, gbmMu, gbmSigma, 1)
+    for (let n = 0; n < x.length; n++) {
+      xs.push(gbmWalks.times[n])
+      ys.push(x[n])
+    }
+    xs.push(null)
+    ys.push(null)
+  }
+  const mean = [], median = []
+  for (const t of gbmWalks.times) {
+    mean.push(Math.exp(gbmMu * t))
+    median.push(Math.exp((gbmMu - gbmSigma * gbmSigma / 2) * t))
+  }
+
+  const data = []
+  if (gbmShow.has("Paths")) {
+    data.push({x: xs, y: ys, type: "scatter", mode: "lines", name: "Paths", showlegend: false,
+      line: {color: VM.plotting.alpha(chartColors.fn, 0.55), width: 1}, hoverinfo: "skip"})
+  }
+  if (gbmShow.has("Median of X(t)")) {
+    data.push({x: gbmWalks.times, y: median, type: "scatter", mode: "lines", name: "Median of X(t)", showlegend: false,
+      line: {color: chartColors.alt, width: 2.5, dash: "dash"}, hoverinfo: "skip"})
+  }
+  if (gbmShow.has("Mean of X(t)")) {
+    data.push({x: gbmWalks.times, y: mean, type: "scatter", mode: "lines", name: "Mean of X(t)", showlegend: false,
+      line: {color: chartColors.ink, width: 2.5}, hoverinfo: "skip"})
+  }
+
+  // Fixed axes, six decades each way, so the sliders move only the curves.
+  return gbmPlot(data, {
+    xaxis: {range: [0, gbmT], zeroline: false, title: "t"},
+    yaxis: {type: "log", range: [-6, 6], dtick: 2, exponentformat: "power", title: "X(t)"},
+    hovermode: false,
+    uirevision: "static",
+    autosize: true
+  })
+}
+```
+
+```{ojs}
+viewof gbmTraces = {
+  const labels = []
+  for (const item of gbmTraceItems) labels.push(item.label)
+  return VM.ui.legendOverlay(gbmTraceItems, {value: labels})
+}
+```
+
+<div class="ojs-chart-controls ojs-grid">
+
+```{ojs}
+viewof gbmMu = {
+  let initial = Number(VM.ui.urlParam("gbm_mu", gbmDefaultMu))
+  if (!(initial >= -1 && initial <= 2)) initial = gbmDefaultMu
+  const slider = Inputs.range([-1, 2], {step: 0.1, value: initial, label: "Growth rate μ"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+```{ojs}
+viewof gbmSigma = {
+  let initial = Number(VM.ui.urlParam("gbm_sigma", gbmDefaultSigma))
+  if (!(initial >= 0 && initial <= 2.5)) initial = gbmDefaultSigma
+  const slider = Inputs.range([0, 2.5], {step: 0.1, value: initial, label: "Volatility σ"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+</div>
+
+```{ojs}
+VM.ui.statRow([
+  {label: "Mean of X(5)", value: sdeNumber(gbmStats.mean), title: "the average of X(5) over the M paths"},
+  {label: "Standard error", value: sdeNumber(gbmStats.stdError), title: "s / √M, s the sample standard deviation of X(5)"},
+  {label: "Median of X(5)", value: sdeNumber(gbmStats.median), title: "the sample median of X(5) over the M paths"},
+  {label: "Below X(0)", value: (100 * gbmStats.below).toFixed(1) + "%", title: "the fraction of the M paths with X(5) < X(0)"}
+])
+```
+
+</div>
+
+</div>
+
+
+```{ojs}
+//| output: false
+gbmUrlSync = VM.ui.syncUrlParams({
+  gbm_seed: [gbmSeed, gbmDefaultSeed],
+  gbm_mu: [gbmMu, gbmDefaultMu],
+  gbm_sigma: [gbmSigma, gbmDefaultSigma],
+  gbm_m: [gbmM, gbmDefaultM]
+})
+```
+
+
+The app estimates the mean of $X(5)$ in the usual Monte Carlo way, by the average of $M$ independent samples, and reports the usual standard error. In the opening question this goes badly wrong.
+
+::: {#exr-sde-gbm-mc}
+## A confident wrong answer
+Let $X(T) = \exp\!\big((\mu - \tfrac12\sigma^2)\,T + \sigma\,W(T)\big)$ be geometric Brownian motion started at $x_0 = 1$. We estimate $\mathbb{E}[X(T)]$ by the average $\bar X_M$ of $M$ independent samples of $X(T)$.
+
+a. Show that $\text{Var}(X(T)) = e^{2\mu T}\big(e^{\sigma^2 T} - 1\big)$, and find the relative standard error $\text{SE}(\bar X_M)/\mathbb{E}[X(T)]$.
+b. Evaluate the relative standard error for $\mu = 1$, $\sigma = 2$, $T = 5$ and $M = 1000$. How many samples would bring it down to 10%?
+c. Set [the app](#gbm-app) to $\mu = 1$, $\sigma = 2$ and $M = 1000$. Compare *Mean of X(5)* with the true mean from @exr-sde-gbm-moments (e). How many of the reported standard errors apart are they? Click *Draw new paths* several times, and then try $M = 10{,}000$.
+d. Which samples make up the mean? Complete the square to show that $e^{sz}\,\varphi(z) = e^{s^2/2}\,\varphi(z - s)$, where $\varphi$ is the standard normal density. Conclude that $\mathbb{E}[e^{sZ}]$ is made up of the values of $Z$ within a few units of $s$. Here $s = \sigma\sqrt T \approx 4.47$. How many of 1000 samples do you expect to have $Z > s - 1$?
+e. In the app, which two readouts can be trusted at $M = 1000$? Why are they easy?
+:::
+
+You should find that the relative standard error is about 700 at $M = 1000$, and that it takes about $5 \times 10^{10}$ samples to bring it down to 10%. On the app's first sample the mean comes out near 13 with a reported standard error near 5, so the true value $148.4$ is 27 standard errors away! The reason is in part (d): the mean is carried by paths whose Brownian motion ends about $4.5$ standard deviations above zero, and a sample of 1000 paths contains none of them. The sample therefore knows nothing about the part of the distribution that matters, and its standard deviation, which is estimated from the same sample, is far too small as well. We saw the same failure with [the ball in the cube](../estimating-integrals/#sec-int-ball), where a sample with no hits reported an error of zero. The remedy is also the same: sample the rare paths on purpose and correct for it, which is the idea of importance sampling in [Variance reduction](../variance-reduction/).
+
+
+## The Euler–Maruyama method {#sec-sde-em}
+
+Geometric Brownian motion is an exception. Most stochastic differential equations have no formula for their solution, and we have to approximate them. We already know how: in @exr-sde-gbm-steps we froze the integrands of the integral equation at the left end of each step. Doing this for a general equation gives the noisy Euler method that we guessed in [the first section](#sec-sde-noise).
+
+::: {#def-sde-em}
+## The Euler–Maruyama method
+To approximate the solution of $dX = a(X, t)\,dt + b(X, t)\,dW$, $X(0) = x_0$, on $[0, T]$ with $N$ steps of length $\Delta t = T/N$, set $X_0 = x_0$ and
+$$
+X_{n+1} = X_n + a(X_n, t_n)\,\Delta t + b(X_n, t_n)\,\Delta W_n, \qquad \Delta W_n = \sqrt{\Delta t}\,Z_n,
+$$
+where $t_n = n\,\Delta t$ and $Z_0, Z_1, \ldots$ are independent standard normal random variables.
+:::
+
+The method goes back to [@maruyama1955]. Each step costs one normal random number, and nothing in it needs a formula for the solution. Notice that it evaluates $b$ at the left end of the step, so it approximates the Itô integral and not some other one.
+
+For geometric Brownian motion we can watch the method at work, because we can compute the exact solution *for the same Brownian path*: the exact solution uses the values $W(t_n)$, and the Euler–Maruyama method uses their increments. The app below does this for $dX = X\,dt + \sigma X\,dW$ on $[0, 1]$ with $X(0) = 1$. The Brownian path is drawn on a fine grid of $1024$ steps, and the method sees it only at the $N$ times of its own grid.
+
+
+```{ojs}
+//| output: false
+emFine = 1024
+emDefaultSeed = 4
+emDefaultK = 4
+emDefaultSigma = 1
+```
+
+
+<div class="vm-app" id="em-app">
+
+<div class="ojs-panel">
+
+```{ojs}
+viewof emRedraw = {
+  const button = Inputs.button("Draw a new path", {value: 0, reduce: v => v + 1})
+  button.classList.add("ojs-end")
+  return button
+}
+```
+
+</div>
+
+
+```{ojs}
+//| output: false
+emSeed = {
+  if (emRedraw === 0) return VM.ui.urlParam("em_seed", emDefaultSeed)
+  return Math.floor(Math.random() * 1e9)
+}
+```
+
+```{ojs}
+//| output: false
+// One Brownian path on [0, 1] on the fine grid, kept while the sliders move.
+emWalk = {
+  const {times, paths} = brownianPaths(sdeGaussian(emSeed), 1, emFine, 1)
+  return {times, path: paths[0]}
+}
+```
+
+```{ojs}
+//| output: false
+emN = 2 ** emK
+```
+
+```{ojs}
+//| output: false
+// The exact solution on the fine grid, and Euler-Maruyama on the same path
+// seen at every (emFine / emN)-th time.
+emRun = {
+  const every = emFine / emN
+  const exact = gbmPath(emWalk.path, emWalk.times, 1, emSigma, 1)
+  const times = coarsen(emWalk.times, every)
+  const approx = eulerMaruyama(x => x, x => emSigma * x, 1, 1 / emN, increments(coarsen(emWalk.path, every)))
+  return {exact, times, approx, exactEnd: exact[emFine], approxEnd: approx[emN]}
+}
+```
+
+```{ojs}
+//| output: false
+emPlot = VM.plotting.persistentPlot({height: "420px"})
+```
+
+```{ojs}
+//| output: false
+emTraceItems = [
+  {label: "Exact solution", color: chartColors.ink},
+  {label: "Euler–Maruyama", color: chartColors.fn}
+]
+```
+
+```{ojs}
+//| output: false
+emShow = new Set(emTraces)
+```
+
+
+<div class="ojs-chart-block">
+
+```{ojs}
+{
+  const data = []
+  if (emShow.has("Exact solution")) {
+    data.push({x: emWalk.times, y: emRun.exact, type: "scatter", mode: "lines", name: "Exact solution", showlegend: false,
+      line: {color: chartColors.ink, width: 1.5}, hoverinfo: "skip"})
+  }
+  if (emShow.has("Euler–Maruyama")) {
+    // Markers at the grid times while there is room for them.
+    let mode = "lines"
+    if (emN <= 64) mode = "lines+markers"
+    data.push({x: emRun.times, y: emRun.approx, type: "scatter", mode, name: "Euler–Maruyama", showlegend: false,
+      line: {color: chartColors.fn, width: 2}, marker: {color: chartColors.fn, size: 6}, hoverinfo: "skip"})
+  }
+  return emPlot(data, {
+    xaxis: {range: [0, 1], zeroline: false, title: "t"},
+    yaxis: {title: "X(t)", rangemode: "tozero"},
+    hovermode: false,
+    // A new path or noise level resets any zoom; a new grid keeps it.
+    uirevision: emSeed + ":" + emSigma,
+    autosize: true
+  })
+}
+```
+
+```{ojs}
+viewof emTraces = {
+  const labels = []
+  for (const item of emTraceItems) labels.push(item.label)
+  return VM.ui.legendOverlay(emTraceItems, {value: labels})
+}
+```
+
+<div class="ojs-chart-controls ojs-grid">
+
+```{ojs}
+viewof emK = {
+  const initial = Math.min(10, Math.max(1, Math.round(VM.ui.urlParam("em_k", emDefaultK))))
+  const slider = Inputs.range([1, 10], {step: 1, value: initial, label: "Steps N = 2ᵏ: k"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+```{ojs}
+viewof emSigma = {
+  let initial = Number(VM.ui.urlParam("em_sigma", emDefaultSigma))
+  if (!(initial >= 0 && initial <= 2)) initial = emDefaultSigma
+  const slider = Inputs.range([0, 2], {step: 0.25, value: initial, label: "Noise σ"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+</div>
+
+```{ojs}
+VM.ui.statRow([
+  {label: "Steps N", value: emN.toLocaleString()},
+  {label: "Exact X(1)", value: emRun.exactEnd.toFixed(4)},
+  {label: "Euler–Maruyama", value: emRun.approxEnd.toFixed(4), title: "the method's value X_N at time 1"},
+  {label: "|error|", value: Math.abs(emRun.approxEnd - emRun.exactEnd).toFixed(4), title: "|X_N − X(1)|, on this path"}
+])
+```
+
+</div>
+
+</div>
+
+
+```{ojs}
+//| output: false
+emUrlSync = VM.ui.syncUrlParams({em_seed: [emSeed, emDefaultSeed], em_k: [emK, emDefaultK], em_sigma: [emSigma, emDefaultSigma]})
+```
+
+
+::: {#exr-sde-em-app}
+## One path at a time
+a. In [the app](#em-app), set *Noise* to $\sigma = 0$. Which method is this now? Note *|error|* at $k = 4, 5, 6, 7$. By what factor does it shrink at each step, and does this agree with @exr-sde-euler (c)?
+b. Set *Noise* to $\sigma = 1$ and note *|error|* at $k = 4, 6, 8, 10$. Does the error still shrink steadily? Click *Draw a new path* and repeat.
+c. Why is the error on a single path not a good measure of the accuracy of the method?
+:::
+
+You should find that without noise the error halves each time the number of steps doubles, as it must for Euler's method. With noise the picture is much less clear. The error on one path jumps around as the grid is refined, and can even grow, because the error is now a random variable. To say how accurate the method is, we have to say something about its distribution.
+
+
+## Strong and weak errors {#sec-sde-errors}
+
+There are two quite different things we might want from a simulation. We might want the simulated path to stay close to the true path driven by the same noise, as in the app above. Or we might only care about statistics of the solution, such as the mean of $X(T)$ or the probability that it exceeds some level, in which case the simulated values only need to have nearly the right *distribution*. Each of these gives its own notion of error.
+
+::: {#def-sde-strong}
+## Strong error
+Let $X(T)$ be the solution of a stochastic differential equation at time $T$, and $X_N$ its approximation with $N$ steps of length $\Delta t = T/N$, computed from the increments of the same Brownian motion. The *strong error* of the method is
+$$
+e_{\text{strong}}(\Delta t) = \sqrt{\mathbb{E}\big[(X_N - X(T))^2\big]},
+$$
+and the method has *strong order* $p$ if $e_{\text{strong}}(\Delta t) \le C\,\Delta t^{\,p}$ for a constant $C$ that does not depend on $\Delta t$.
+:::
+
+::: {#def-sde-weak}
+## Weak error
+With $X(T)$ and $X_N$ as in @def-sde-strong, the *weak error* of the method for a function $g$ is
+$$
+e_{\text{weak}}(\Delta t) = \big|\,\mathbb{E}[g(X_N)] - \mathbb{E}[g(X(T))]\,\big|,
+$$
+and the method has *weak order* $q$ if for every smooth $g$ that grows at most polynomially $e_{\text{weak}}(\Delta t) \le C_g\,\Delta t^{\,q}$, for a constant $C_g$ that does not depend on $\Delta t$.
+:::
+
+The strong error is the root mean square distance between the two random variables, and it needs them to live on the same Brownian path. The weak error compares two numbers, and it sees $X_N$ and $X(T)$ only through their distributions. Many books define the strong error as $\mathbb{E}|X_N - X(T)|$ instead, which is no larger than ours and has the same order for the methods of this chapter.
+
+::: {#exr-sde-strong-weak}
+## Strong and weak
+Let $X(T)$ and $X_N$ be as in @def-sde-strong and @def-sde-weak.
+
+a. Show that $\big|\mathbb{E}[X_N] - \mathbb{E}[X(T)]\big| \le \mathbb{E}\big|X_N - X(T)\big| \le e_{\text{strong}}(\Delta t)$. So for $g(x) = x$ the weak error is at most the strong error.
+b. Extend (a) to any $g$ with $|g(x) - g(y)| \le L\,|x - y|$.
+c. Use Chebyshev's inequality to bound $P\big(|X_N - X(T)| > \delta\big)$ in terms of the strong error.
+d. Let $\widetilde W$ be a Brownian motion independent of $W$. As an approximation of $W(T)$, the value $\widetilde W(T)$ is useless path by path. Find its weak error and its strong error.
+:::
+
+You should find that a small strong error forces a small weak error for every such $g$, but not the other way around: in (d) the weak error is zero for every $g$, while the strong error is $\sqrt{2T}$. So a method cannot be much worse in the weak sense than in the strong sense, and it may well be better.
+
+### The weak error of the mean {#sec-sde-weak-mean}
+
+For geometric Brownian motion the Euler–Maruyama method multiplies $X$ at each step by an independent random factor,
+$$
+X_{n+1} = X_n\,\big(1 + \mu\,\Delta t + \sigma\,\Delta W_n\big),
+$$
+and expectations of products of independent factors are easy to compute. So here we can find weak errors exactly, with no simulation at all.
+
+::: {#exr-sde-em-mean}
+## The mean follows Euler's method
+Let $X_0, X_1, \ldots, X_N$ be the Euler–Maruyama approximations (@def-sde-em) of $dX = \mu X\,dt + \sigma X\,dW$, $X(0) = 1$, on $[0, T]$ with step $\Delta t = T/N$.
+
+a. Show that $\mathbb{E}[X_{n+1}] = (1 + \mu\,\Delta t)\,\mathbb{E}[X_n]$. Where do you use that $\Delta W_n$ is independent of $X_n$?
+b. Conclude that $\mathbb{E}[X_N] = (1 + \mu\,\Delta t)^N$. Which method, applied to which equation, produces these numbers?
+c. Use @exr-sde-euler (b) to find the leading term of the weak error $\big|\mathbb{E}[X_N] - e^{\mu T}\big|$. Evaluate it for $\mu = 1$, $T = 1$ and $N = 100$.
+d. Show that $\mathbb{E}[X_{n+1}^2] = \big((1 + \mu\,\Delta t)^2 + \sigma^2\,\Delta t\big)\,\mathbb{E}[X_n^2]$. The exact solution has $\mathbb{E}[X(T)^2] = e^{(2\mu + \sigma^2)T}$. Expand the logarithm of the factor to show that the weak error for $g(x) = x^2$ is also of order $\Delta t$.
+:::
+
+You should find that the mean of the Euler–Maruyama approximation is exactly Euler's method for the noiseless equation $dm/dt = \mu m$, so that the weak error of the mean is $\tfrac12\mu^2\,T\,e^{\mu T}\,\Delta t$ to leading order, about $0.0136$ in part (c). The weak order is 1, the same as for Euler's method without noise.
+
+### One step of the method {#sec-sde-local}
+
+What about the strong error? In @exr-sde-euler (d) we understood the error of Euler's method by looking at a single step. Let us do the same here. Over one step the exact solution of geometric Brownian motion is multiplied by
+$$
+G = \exp\!\Big(\big(\mu - \tfrac12\sigma^2\big)\,\Delta t + \sigma\,\Delta W\Big),
+$$
+and the Euler–Maruyama approximation by $F = 1 + \mu\,\Delta t + \sigma\,\Delta W$, with the same increment $\Delta W \sim \mathcal{N}(0, \Delta t)$.
+
+::: {#exr-sde-local}
+## One step of Euler–Maruyama
+Let $\Delta W \sim \mathcal{N}(0, \Delta t)$, and let $G = \exp\!\big((\mu - \tfrac12\sigma^2)\,\Delta t + \sigma\,\Delta W\big)$ and $F = 1 + \mu\,\Delta t + \sigma\,\Delta W$ be the factors by which the exact solution and the Euler–Maruyama approximation of $dX = \mu X\,dt + \sigma X\,dW$ are multiplied over one step of length $\Delta t$.
+
+a. Expand the exponential to second order in its exponent. Keeping every term of order $\Delta t$ or larger (recall that $\Delta W$ is of order $\sqrt{\Delta t}$), show that
+$$
+G = F + \tfrac12\sigma^2\big((\Delta W)^2 - \Delta t\big) + O(\Delta t^{3/2}).
+$$
+b. Let $D = \tfrac12\sigma^2\big((\Delta W)^2 - \Delta t\big)$ be the leading term of the one-step error. Find its mean and its standard deviation. Compare its size with the one-step error $\Delta t^2$ of Euler's method without noise.
+c. The one-step errors of the $N$ steps are independent and have mean zero. How large is a sum of $N = T/\Delta t$ independent mean-zero terms, each of size $\Delta t$? Compare with @exr-sde-euler (d). What strong order does this suggest?
+d. Why does the same reasoning not apply to the weak error? What does the mean of $D$ tell you?
+:::
+
+You should find that the one-step error is $D = \tfrac12\sigma^2\big((\Delta W)^2 - \Delta t\big)$, with mean $0$ and standard deviation $\sigma^2\,\Delta t/\sqrt2$. This is much larger than the $\Delta t^2$ of Euler's method: it is exactly the error we make by replacing $(\Delta W)^2$ with $\Delta t$ within a single step, which is only justified in a sum over many steps. On the other hand these errors have random signs. So $N$ of them add up like the kicks of @exr-sde-scaling, to about $\sqrt N\,\Delta t = \sqrt{T\,\Delta t}$, and not like the errors of Euler's method, which all push the same way. This suggests strong order $\tfrac12$. And because the errors have mean zero, they cancel in expectation, which is why the weak order stays at 1. Both statements are true in general.
+
+::: {#thm-sde-em-order}
+## Order of the Euler–Maruyama method
+Suppose the coefficients $a$ and $b$ of $dX = a(X)\,dt + b(X)\,dW$ are sufficiently smooth and their derivatives are bounded. Then on a fixed interval $[0, T]$ the Euler–Maruyama method has strong order $\tfrac12$ and weak order $1$.
+:::
+
+Precise conditions and proofs are in [@kloeden1992]; [@higham2001] is a short introduction with code. Notice how different this is from the noiseless case. To gain one decimal place *on each path* we need not ten but a hundred times as many steps.
+
+For geometric Brownian motion we do not have to take the theorem on trust, since the product structure gives the strong error in closed form as well.
+
+::: {#exr-sde-strong-exact}
+## The strong error in closed form
+Let $F$ and $G$ be the one-step factors of @exr-sde-local, so that with $X(0) = 1$ and independent copies $(F_i, G_i)$ of $(F, G)$, one for each step, $X_N = \prod_i F_i$ and $X(T) = \prod_i G_i$.
+
+a. Show that $\mathbb{E}\big[(X_N - X(T))^2\big] = A^N - 2B^N + C^N$, where $A = \mathbb{E}[F^2]$, $B = \mathbb{E}[FG]$ and $C = \mathbb{E}[G^2]$.
+b. Compute $A$ and $C$.
+c. Compute $B = e^{\mu \Delta t}\big(1 + (\mu + \sigma^2)\,\Delta t\big)$, using $\mathbb{E}\big[e^{\sigma \Delta W}\big] = e^{\sigma^2 \Delta t/2}$ and $\mathbb{E}\big[\Delta W\,e^{\sigma \Delta W}\big] = \sigma\,\Delta t\,e^{\sigma^2 \Delta t/2}$.
+d. Take $\mu = \sigma = T = 1$. Evaluate the strong error at $N = 100$ and at $N = 400$ with a calculator or a few lines of code. By what factor does it shrink?
+:::
+
+You should find a strong error of about $0.325$ at $N = 100$ and $0.160$ at $N = 400$: four times the work for half the error. @fig-sde-orders shows both errors for $dX = X\,dt + \sigma X\,dW$ on $[0, 1]$. The strong error is measured twice, by simulating 1000 paths and from the formula of @exr-sde-strong-exact, and the weak error of the mean comes from @exr-sde-em-mean. Move the slider to change the strength of the noise.
+
+<div class="ojs-panel ojs-grid">
+
+```{ojs}
+viewof sdeOrderSigma = {
+  const slider = Inputs.range([0, 1.5], {step: 0.25, value: 1, label: "Noise σ"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+</div>
+
+```{ojs}
+//| output: false
+sdeOrderSigmaPaused = sdePaused(viewof sdeOrderSigma)
+```
+
+```{ojs}
+//| output: false
+// 1000 Brownian paths on [0, 1] on the finest grid, drawn once with a fixed
+// seed and shared by the two error figures: every N and every sigma is run on
+// the same paths.
+sdeWalks = brownianPaths(sdeGaussian(5), 1, 1024, 1000).paths
+```
+
+```{ojs}
+//| output: false
+sdeOrderErrors = gbmStrongErrors(sdeWalks, 1, 1, sdeOrderSigmaPaused, sdeCounts)
+sdeOrderSeries = [
+  {label: "Strong error, 1000 paths", token: "fn", points: sdeOrderErrors.em, kind: "band"},
+  {label: "Strong error, formula", token: "ink", points: strongRmsPoints("em", 1, sdeOrderSigmaPaused, 1, sdeCounts), kind: "line"},
+  {label: "Weak error of the mean", token: "warn", points: emWeakErrors(1, 1, sdeCounts), kind: "scatter"}
+]
+```
+
+:::: {#fig-sde-orders}
+
+<div class="ojs-chart-block ojs-svg-block">
+
+```{ojs}
+sdeRateFigure({series: sdeOrderSeries, references: [{label: "N⁻¹ᐟ²", order: 0.5, at: 5}, {label: "N⁻¹", order: 1, at: 1}],
+  xDomain: [4, 1024], yDomain: [1e-4, 10], xLabel: "Steps (N)", yLabel: "error at T = 1",
+  title: `Euler–Maruyama, σ = ${sdeOrderSigmaPaused}`})
+```
+
+```{ojs}
+VM.ui.statRow([
+  sdeOrderStat("Strong, 1000 paths", sdeOrderSeries[0].points),
+  sdeOrderStat("Strong, formula", sdeOrderSeries[1].points),
+  sdeOrderStat("Weak, mean", sdeOrderSeries[2].points)
+])
+```
+
+</div>
+
+Strong and weak errors of the Euler–Maruyama method for $dX = X\,dt + \sigma X\,dW$ at $T = 1$. The band holds the middle 80% of the 1000 paths' errors.
+
+::::
+
+::: {#exr-sde-orders-figure}
+## Reading the orders
+a. In @fig-sde-orders, compare the three fitted orders at $\sigma = 1$ with @thm-sde-em-order.
+b. Set the slider to $\sigma = 0$. What happens to the strong order, and why? Why does the band disappear?
+c. Set the slider to $\sigma = 0.5$. The fitted strong order is now between $\tfrac12$ and $1$. Explain this with the two kinds of one-step error: the $\Delta t^2$ of @exr-sde-euler (d) and the $D$ of @exr-sde-local (b). Which one wins as $N \to \infty$?
+d. The weak error does not move with the slider. Why not?
+:::
+
+### The Milstein method {#sec-sde-milstein}
+
+Can we do better than strong order $\tfrac12$? @exr-sde-local tells us exactly what the Euler–Maruyama method gets wrong in each step: it leaves out $\tfrac12\sigma^2 X\big((\Delta W)^2 - \Delta t\big)$. Since we know $\Delta W$, nothing stops us from putting this term back. For a general equation the missing term is found in the same way, and the result is the following method.
+
+::: {#def-sde-milstein}
+## The Milstein method
+With the notation of @def-sde-em, and $b'$ the derivative of $b$ with respect to $x$, set $X_0 = x_0$ and
+$$
+X_{n+1} = X_n + a(X_n, t_n)\,\Delta t + b(X_n, t_n)\,\Delta W_n + \tfrac12\,b(X_n, t_n)\,b'(X_n, t_n)\,\big((\Delta W_n)^2 - \Delta t\big).
+$$
+:::
+
+::: {#exr-sde-milstein}
+## The missing term
+a. Write out the Milstein step for $dX = \mu X\,dt + \sigma X\,dW$, and check that the term it adds to the Euler–Maruyama step is the one-step error $X_n D$ of @exr-sde-local (b).
+b. Where does the new term come from in general? Over one step the solution moves by about $X(s) - X_n \approx b(X_n)\,\big(W(s) - W(t_n)\big)$, so $b(X(s)) \approx b(X_n) + b'(X_n)\,b(X_n)\,\big(W(s) - W(t_n)\big)$. Substitute this into $\int_{t_n}^{t_{n+1}} b(X(s))\,dW(s)$ and use @exr-sde-ito-sum (b), applied to the step $[t_n, t_{n+1}]$, to recover the Milstein step.
+c. For which equations do the Milstein and Euler–Maruyama methods coincide? What does this say about the strong order of the Euler–Maruyama method for them?
+d. What is the mean of the term that Milstein adds? What do you expect of its weak order?
+:::
+
+::: {#thm-sde-milstein-order}
+## Order of the Milstein method
+Under smoothness conditions on $a$ and $b$ like those of @thm-sde-em-order, the Milstein method has strong order $1$ and weak order $1$.
+:::
+
+Again the conditions and the proof are in [@kloeden1992]. So the Milstein method restores the strong order of Euler's method, at the price of one derivative of $b$. Notice what it does not do: the term it adds has mean zero, so the weak order is no better than before. When $b$ does not depend on $x$ at all, as in the noisy Euler method of [the first section](#sec-sde-noise), the new term vanishes and the Euler–Maruyama method already has strong order 1. @fig-sde-milstein compares the two methods on the same 1000 Brownian paths.
+
+```{ojs}
+//| output: false
+sdeMilsteinErrors = gbmStrongErrors(sdeWalks, 1, 1, 1, sdeCounts)
+sdeMilsteinSeries = [
+  {label: "Euler–Maruyama", token: "fn", points: sdeMilsteinErrors.em, kind: "band"},
+  {label: "Milstein", token: "ok", points: sdeMilsteinErrors.milstein, kind: "band"}
+]
+```
+
+:::: {#fig-sde-milstein}
+
+<div class="ojs-chart-block ojs-svg-block">
+
+```{ojs}
+sdeRateFigure({series: sdeMilsteinSeries, references: [{label: "N⁻¹ᐟ²", order: 0.5, at: 5}, {label: "N⁻¹", order: 1, at: 5}],
+  xDomain: [4, 1024], yDomain: [1e-4, 10], xLabel: "Steps (N)", yLabel: "strong error at T = 1"})
+```
+
+```{ojs}
+{
+  const last = sdeCounts.length - 1
+  return VM.ui.statRow([
+    sdeOrderStat("Euler–Maruyama", sdeMilsteinSeries[0].points),
+    sdeOrderStat("Milstein", sdeMilsteinSeries[1].points),
+    {label: "Error ratio", value: (sdeMilsteinErrors.em[last].error / sdeMilsteinErrors.milstein[last].error).toFixed(1),
+      title: "strong error of Euler–Maruyama divided by strong error of Milstein, at N = 1024"}
+  ])
+}
+```
+
+</div>
+
+Strong errors of the two methods for $dX = X\,dt + X\,dW$ at $T = 1$, over 1000 paths.
+
+::::
+
+
+## The cost of an expectation {#sec-sde-cost}
+
+Most of the time we simulate a stochastic differential equation in order to estimate an expectation $\theta = \mathbb{E}[g(X(T))]$: an average value, a probability, the price of a financial contract. The Monte Carlo principle says to average over samples. But we cannot sample $X(T)$ itself, only its Euler–Maruyama approximation, so the estimator is
+$$
+\hat\theta = \frac1M \sum_{m=1}^{M} g\big(X_N^{(m)}\big),
+$$
+the average over $M$ independent simulated paths of $N$ steps each. This estimator has *two* sources of error. The paths are random, which gives it a variance of the form $v/M$, as for every Monte Carlo estimator. And the paths are not paths of the true solution, which gives it a bias: $\mathbb{E}[\hat\theta] = \mathbb{E}[g(X_N)]$ differs from $\theta$ by the weak error, which is about $c/N$ for a method of weak order 1. No number of paths will remove the bias, and no number of steps will remove the variance. As for [Buffon's needle](../estimating-pi/#sec-buffon-estimator), the right measure of the total error is the mean squared error,
+$$
+\text{MSE}(\hat\theta) = \text{Bias}(\hat\theta)^2 + \text{Var}(\hat\theta).
+$$
+The work is the number of normal random numbers we draw, $K = MN$. How should we divide it between paths and steps?
+
+::: {#exr-sde-cost}
+## The price of a digit
+Suppose the estimator $\hat\theta$ built from $M$ paths of $N$ steps has bias $c/N$ and variance $v/M$, for constants $c, v > 0$, and costs $K = MN$.
+
+a. Write $\text{MSE}(\hat\theta)$ in terms of $c$, $v$, $N$ and $M$.
+b. To reach a root mean squared error of $\varepsilon$, both terms must be at most $\varepsilon^2$. How do $N$, $M$ and the cost $K$ have to grow as $\varepsilon \to 0$? How many times more work does one more correct decimal place cost? Compare with Euler's method for an ordinary differential equation, and with Monte Carlo when the samples are exact.
+c. Find the cheapest way to reach $\text{MSE} = \varepsilon^2$: minimize $MN$ subject to $c^2/N^2 + v/M = \varepsilon^2$. Show that at the optimum the variance is *twice* the squared bias.
+d. For $dX = X\,dt + X\,dW$, $X(0) = 1$, $T = 1$ and $g(x) = x$, @exr-sde-em-mean (c) gives $c = e/2$, and $v = \text{Var}(X(1)) = e^2(e - 1)$ to leading order. Find the optimal $N$ and $M$, and the cost, for $\varepsilon = 0.01$.
+e. Now fix the budget $K$ instead. Show that the mean squared error is smallest at $N = (2c^2K/v)^{1/3}$, and evaluate this for the equation in (d) with $K = 10^6$.
+f. Would the Milstein method lower the cost? What would a method of weak order 2 do to the exponent in (b)?
+:::
+
+You should find that the cost grows like $\varepsilon^{-3}$: we need $N \propto 1/\varepsilon$ steps to control the bias and $M \propto 1/\varepsilon^2$ paths to control the variance. So one more correct decimal place costs a thousand times the work, compared with a hundred for ordinary Monte Carlo and ten for Euler's method. In part (d) the optimum is about $235$ steps and $190{,}000$ paths, or $4.5 \times 10^7$ normal random numbers, for two decimal places of the mean.
+
+::: {.callout-important title="Two errors, one budget"}
+An expectation computed by simulating a stochastic differential equation has a bias from the time step and a variance from the sampling. The work has to be divided between them, and the cost of a root mean squared error $\varepsilon$ is of order $\varepsilon^{-3}$.
+:::
+
+For the equation of part (d) both the bias and the variance of $\hat\theta$ are known exactly, from @exr-sde-em-mean. @fig-sde-budget uses them to plot the root mean squared error against the number of steps, when the budget $K = MN$ is fixed. Move the slider to change the budget.
+
+<div class="ojs-panel ojs-grid">
+
+```{ojs}
+viewof sdeBudgetExponent = {
+  const slider = Inputs.range([4, 8], {step: 1, value: 6, label: "Budget K = 10ᵏ: k"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+</div>
+
+```{ojs}
+//| output: false
+sdeBudget = 10 ** sdeBudgetExponent
+// Every N from 2 to 4096 that is distinct after rounding a log-spaced grid.
+sdeBudgetCurve = {
+  const counts = []
+  for (let j = 0; j <= 220; j++) {
+    const n = Math.round(2 * 2 ** (11 * j / 220))
+    if (counts.length === 0 || n > counts[counts.length - 1]) counts.push(n)
+  }
+  return budgetCurve(1, 1, 1, sdeBudget, counts)
+}
+```
+
+:::: {#fig-sde-budget}
+
+<div class="ojs-chart-block ojs-svg-block">
+
+```{ojs}
+{
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: 300, marginLeft: 50, marginRight: 20, marginBottom: 40,
+    x: sdeLogAxis(2, 4096, {label: "Steps (N), with M = K / N paths", labelAnchor: "center"}),
+    y: sdeLogAxis(1e-4, 10, {label: "error of the estimate of E[X(1)]"}),
+    marks: [
+      Plot.line(sdeBudgetCurve, {x: "n", y: "bias", stroke: chartColors.warn, strokeWidth: 1.5, strokeDasharray: "6,4", clip: true}),
+      Plot.line(sdeBudgetCurve, {x: "n", y: "sd", stroke: chartColors.fn, strokeWidth: 1.5, strokeDasharray: "2,3", clip: true}),
+      Plot.line(sdeBudgetCurve, {x: "n", y: "rmse", stroke: chartColors.ink, strokeWidth: 2.5, clip: true})
+    ]
+  }))
+  return sdeFigure(chart, [
+    {label: "RMS error", stroke: chartColors.ink, strokeWidth: 2.5},
+    {label: "Bias", stroke: chartColors.warn, strokeWidth: 1.5, strokeDasharray: "6,4"},
+    {label: "Standard deviation", stroke: chartColors.fn, strokeWidth: 1.5, strokeDasharray: "2,3"}
+  ], `Budget K = ${sdeBudget.toLocaleString()}`)
+}
+```
+
+```{ojs}
+{
+  let best = sdeBudgetCurve[0]
+  for (const p of sdeBudgetCurve) {
+    if (p.rmse < best.rmse) best = p
+  }
+  return VM.ui.statRow([
+    {label: "Budget K", value: sdeBudget.toLocaleString(), title: "the number of normal random numbers, M · N"},
+    {label: "Smallest RMS error", value: best.rmse.toFixed(4), title: "the lowest point of the RMS error curve"}
+  ])
+}
+```
+
+</div>
+
+The error of the Euler–Maruyama estimate of $\mathbb{E}[X(1)]$ for $dX = X\,dt + X\,dW$ at a fixed budget.
+
+::::
+
+::: {#exr-sde-budget-figure}
+## Reading the budget
+a. In @fig-sde-budget with $K = 10^6$, read off the number of steps at which the RMS error is smallest, and compare with @exr-sde-cost (e).
+b. Where do the *Bias* and *Standard deviation* curves cross? Is the best $N$ to the left or to the right of the crossing, and why?
+c. By what factor does *Smallest RMS error* fall each time the budget grows by a factor of 100? What does @exr-sde-cost (b) predict?
+:::
+
+::: {#rem-sde-mlmc .remark}
+## Strong errors matter after all
+Since only the weak order enters the cost, it may seem that strong errors are of no practical interest. But the cost can be brought down from $\varepsilon^{-3}$ to nearly $\varepsilon^{-2}$, the cost of Monte Carlo with exact samples, by *multilevel Monte Carlo* [@giles2008]. Its idea is to simulate most paths on a coarse grid, and to correct the bias with a few pairs of paths on a coarse and a fine grid, driven by the same Brownian motion. The variance of the difference within a pair is small exactly when the two paths are close, that is, when the strong error is small. This is a control variate, one of the methods of [Variance reduction](../variance-reduction/), and how well it works is decided by the strong order.
+:::
+
+
+## Summary
+
+- In [Euler's method with noise](#sec-sde-noise) we asked how large a random kick should be for the noise to survive as the step shrinks, and found the square-root rule: over a time $\Delta t$, noise moves a path by about $\sqrt{\Delta t}$.
+- In [Brownian motion](#sec-sde-brownian) we described the limit of the sums of kicks by the properties of its increments, which also tell us how to sample it exactly on a grid.
+- In [Rough paths](#sec-sde-rough) we saw that a Brownian path has no derivative and infinite length, and that the sum of its squared increments over $[0, T]$ converges to $T$: $(dW)^2 = dt$.
+- In [Stochastic integrals](#sec-sde-integral) we saw that Riemann sums against a Brownian path depend on where the integrand is evaluated, chose the left end, and so gave a meaning to $dX = a\,dt + b\,dW$.
+- In [Geometric Brownian motion](#sec-sde-gbm) we solved an equation exactly and found the Itô correction $-\tfrac12\sigma^2 t$. It makes the [typical path](#sec-sde-typical) very different from the mean, and can make the sample mean a confident wrong answer.
+- In [The Euler–Maruyama method](#sec-sde-em) we simulated an equation by freezing its coefficients over each step, and saw that the error on a single path is itself random.
+- In [Strong and weak errors](#sec-sde-errors) we measured the error along paths and in distribution. One step of the method leaves out $\tfrac12 b\,b'\big((\Delta W)^2 - \Delta t\big)$, which has mean zero, so the Euler–Maruyama method has strong order $\tfrac12$ and weak order $1$. [The Milstein method](#sec-sde-milstein) puts the term back and has strong order $1$.
+- In [The cost of an expectation](#sec-sde-cost) we balanced the bias of the time step against the variance of the sampling, and found that an error of $\varepsilon$ costs $\varepsilon^{-3}$: a thousand times the work for each decimal place.
+
+The next chapter, [the Ising model](../ising-model/), simulates a system of many interacting parts, where the randomness comes from a Markov chain instead of a Brownian path.
+
+
+## References
+
+::: {#refs}
 :::
