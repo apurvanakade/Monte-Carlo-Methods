@@ -5,110 +5,150 @@ execute:
   echo: false
 ---
 
+A walker stands on a cycle of 15 vertices. At every step it flips a fair coin and moves to one of its two neighbours. Suppose we let it take 5000 steps and write down where it is after each one. No vertex of the cycle is special, so in the long run the walker should spend $1/15$ of its time at each of them, and the 5000 positions should look like 5000 samples from the uniform distribution on the vertices. But they are certainly not independent samples: each position is one step away from the previous one. So how many steps does the walker need before it has forgotten where it started? And how many *independent* samples are its 5000 positions worth? We will see that the walker needs about 43 steps to forget its starting point, and that its 5000 positions are worth anywhere from about 226 independent samples to more than 450,000, depending on what we estimate with them!
 
-This appendix provides the theoretical foundation for MCMC methods covered in the main course. We will learn about Markov chains and focus on discrete chains for simplicity, but all results extend to the continuous case used in practice.
+These are the questions we have to ask of every Markov chain Monte Carlo method, because all of them are built on one idea:
+
+::: {.callout-important title="The Markov chain Monte Carlo principle"}
+To sample from a distribution $\pi$, run a Markov chain whose stationary distribution is $\pi$. In the long run the positions of the chain are distributed like $\pi$, and averages along its path estimate expectations under $\pi$.
+:::
+
+This appendix collects the theory behind this principle, which [Gibbs sampling](../gibbs-sampling/), [Metropolis--Hastings](../metropolis-hastings/) and the [Ising model](../ising-model/) rely on. We work with chains on a finite set of states, where every statement is a statement about a matrix, and at the end we say what changes on the continuous state spaces of those chapters.
+
+```{ojs}
+//| output: false
+// VM is the mathviz library, loaded on every page by the mathviz extension.
+// This page uses VM.sampling.seededRandom, VM.mcmc.evolveDistribution,
+// VM.mcmc.autocorrelation, VM.discreteMath.randomWalkMatrix,
+// VM.discreteMath.springLayout, VM.numerical.symmetricEigenvalues,
+// VM.distributions.normalPdf, VM.plotting.onThemeChange, VM.plotting.colors,
+// VM.plotting.alpha, VM.plotting.layout, VM.plotting.persistentPlot,
+// VM.plotting.plotOptions, VM.ui.statRow, VM.ui.staticKey,
+// VM.ui.legendOverlay, VM.ui.urlParam and VM.ui.syncUrlParams.
+VM = window.VM
+
+// vmTheme re-runs every cell that bakes a palette color into a trace when
+// the reader toggles dark mode; chartColors is that palette.
+vmTheme = Generators.observe(notify => VM.plotting.onThemeChange(notify))
+chartColors = VM.plotting.colors(vmTheme)
+
+// The chain computations live in method.js, where method.test.js checks
+// them against theory.
+import {transitionMatrix, twoStateChain, walkMixing, worstCaseMixing, makeWalkGraphs, symmetrizedWalkMatrix,
+  cycleWalk, cycleMatrix, cycleMode, vertexIndicator, valuesAlong, exactAutocorrelation, chainAverage,
+  checkpoints, cycleAverageErrors, independentAverageErrors, convergenceFit, autoregressiveLaw} from "./method.js"
+```
+
+```{=html}
+<style>
+/* The analysis figures (mcFigure): an Observable Plot chart with its title
+   above and its key under, centered in the column. */
+.mc-figure { width: fit-content; max-width: 100%; margin-inline: auto; }
+.mc-figure-title { font-weight: 600; text-align: center; color: var(--vm-text); }
+</style>
+```
+
+```{ojs}
+//| output: false
+// The analysis figures are static Observable Plot charts with a key under
+// them (VM.ui.staticKey) and an optional title above. The title is a plain
+// div rather than Plot's own `title` option, which renders an <h2> and so
+// takes the page's section-heading style.
+function mcFigure(chart, key, title) {
+  const figure = document.createElement("div")
+  figure.className = "mc-figure"
+  if (title) {
+    const heading = document.createElement("div")
+    heading.className = "mc-figure-title"
+    heading.textContent = title
+    figure.append(heading)
+  }
+  figure.append(chart)
+  if (key) figure.append(VM.ui.staticKey(key))
+  return figure
+}
+
+// "10⁻³" for 0.001: tick labels for a log axis whose ticks are powers of ten.
+function mcPowerOfTen(value) {
+  const superscripts = {"-": "⁻", "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹"}
+  let exponent = ""
+  for (const ch of String(Math.round(Math.log10(value)))) exponent += superscripts[ch]
+  return `10${exponent}`
+}
+
+// A log axis over [lo, hi] with a tick at each power of ten inside it.
+function mcLogAxis(lo, hi, options) {
+  const ticks = []
+  for (let k = Math.ceil(Math.log10(lo) - 1e-9); k <= Math.floor(Math.log10(hi) + 1e-9); k++) ticks.push(10 ** k)
+  return {type: "log", domain: [lo, hi], ticks, tickFormat: mcPowerOfTen, ...options}
+}
+
+mcFigureHeight = 260
+```
 
 
-## Definitions 
+## Markov chains {#sec-mc-chains}
 
-A Markov chain is a discrete-time stochastic process that satisfies the Markov property. The Markov property states that the future state of the process depends only on the current state and not on the sequence of events that preceded it. In other words, the future is conditionally independent of the past given the present.
+[]{#definitions}
+A Markov chain is a random process that moves from state to state, and chooses each move by looking only at where it is now. The walker on the cycle is one: its next position depends on its current position and a coin flip, and not on how it got there.
 
 ::: {#def-Markov-Chain}
-
-**Markov Chain**: A Markov chain is a sequence of random variables $X_0, X_1, X_2, \ldots$ satisfying the following properties:
-
-1. **State Space**: The random variables $X_i$ take values in a finite set $\Omega$ called the state space.
-2. **Markov Property**: For all $n \geq 0$ and all states $i_0, i_1, \ldots, i_{n+1} \in \Omega$, 
-   $$P(X_{n+1} = i_{n+1} \mid X_0 = i_0, X_1 = i_1, \ldots, X_n = i_n) = P(X_{n+1} = i_{n+1} \mid X_n = i_n).$$
-
-3. **Time Homogeneity**: The transition probabilities $P(X_{n+1} = j \mid X_n = i)$ do not depend on $n$.
-
+## Markov chain
+A *Markov chain* on a finite set $\Omega$, the *state space*, is a sequence of random variables $X_0, X_1, X_2, \ldots$ with values in $\Omega$ such that, for all $n \ge 0$ and all states $i_0, \ldots, i_{n-1}, i, j$,
+$$
+P(X_{n+1} = j \mid X_0 = i_0, \ldots, X_{n-1} = i_{n-1}, X_n = i) = P(X_{n+1} = j \mid X_n = i),
+$$
+and this probability does not depend on $n$. The first condition is the *Markov property*: given the present, the future is independent of the past. The second is *time homogeneity*.
 :::
 
-The transition matrix of a Markov chain is a square matrix whose $(i, j)$-th entry is the probability of transitioning from state $i$ to state $j$ in one time step.
+So all we need to know about the chain, apart from where it starts, is one number for each pair of states.
 
 ::: {#def-Transition-Matrix}
-
-**Transition Matrix**: Let $X_1, X_2, X_3, \ldots$ be a Markov chain with state space $\Omega = \{1, 2, \ldots, N\}$. The transition matrix $P$ of the Markov chain is an $N \times N$ matrix whose $(i, j)$-th entry is given by
-$$P(i, j) = P(X_{n+1} = j \mid X_n = i).$$
-
+## Transition matrix
+The *transition matrix* of a Markov chain on $\Omega = \{1, 2, \ldots, N\}$ is the $N \times N$ matrix $P$ with entries
+$$
+P(i, j) = P(X_{n+1} = j \mid X_n = i).
+$$
 :::
 
-Throughout this notebook, we'll let $X_0, X_1, X_2, \ldots$ be a Markov chain with state space $\Omega = \{1, 2, \ldots, N\}$ and transition matrix $P$.
-
-::: {.callout-tip}
-## State Diagrams
-We can represent a Markov chain by a directed graph called a **state diagram**. Each state is represented by a node, and the transition probabilities are represented by directed edges between the nodes. The transition matrix can be derived from the state diagram by assigning the transition probabilities to the corresponding entries of the matrix.
-:::
-
-The probability distribution of the Markov chain at time $n$ is a *row vector* $\pi_n$ whose $i$-th entry is $\mathbb{P}(X_n = i)$ for each $i \in \Omega$. 
-
-::: {#thm-probability-distribution}
-
-Let $\pi_n$ be the probability distribution of the chain at time $n$. Then, 
-$$\pi_{n+1} = \pi_n P.$$
-And hence, 
-$$\pi_n = \pi_0 P^n.$$
-
-:::
-
-::: {.proof}
-\begin{align*}
-\pi_{n+1}(j) &= \mathbb{P}(X_{n+1} = j) \\
-&= \sum_{i \in \Omega} \mathbb{P}(X_{n+1} = j \mid X_n = i) \mathbb{P}(X_n = i) \\
-&= \sum_{i \in \Omega} \pi_n(i) P(i, j) \\
-&= (\pi_n P)(j).
-\end{align*}
-:::
+We can also draw the chain as a *state diagram*: one node for each state, and an arrow from $i$ to $j$ labelled $P(i, j)$ whenever this probability is positive. Our first example is drawn this way in @fig-mc-graph.
 
 ::: {#exm-random-walk}
-
-Consider a graph $G$ with 4 vertices as shown below. The transition matrix of the random walk on $G$ is given by
+## A random walk on a graph
+Take the graph with vertices $A, B, C, D$ and edges $AB$, $BC$, $BD$ and $CD$. A walker on the graph moves, at each step, to a neighbour of its current vertex chosen uniformly at random. With the states in the order $A, B, C, D$, its transition matrix is
 $$
 P =
 \begin{pmatrix}
-0 & 1 & 0 & 0 \\ 
+0 & 1 & 0 & 0 \\
 1/3 & 0 & 1/3 & 1/3 \\
 0 & 1/2 & 0 & 1/2 \\
 0 & 1/2 & 1/2 & 0
 \end{pmatrix}.
 $$
-
-Suppose we start at vertex $A$. This means that the initial distribution is $\pi_0 = [1, 0, 0, 0]$. The $n$-th distribution $\pi_n$ can be obtained by multiplying $\pi_0$ with the transition matrix $P^n$.
-
 :::
 
 ```{ojs}
 //| output: false
-// The figures and tables for the examples in this appendix. VM and
-// chartColors are defined with the random-walk app further down. The chain
-// computations live in method.js, where
-// method.test.js checks them.
-import {transitionMatrix, firstBelowThreshold, cycleWalk, visitFrequencies, thin, acfRuns, acfSimilarity, makeWalkGraphs, symmetrizedWalkMatrix, walkMixing} from "./method.js"
-
 // The graph spans 2.6 by 2 at equal scales, so the chart takes that shape.
-mcGraphPlot = VM.plotting.persistentPlot({aspectRatio: 13 / 10})
-mcTvPlot = VM.plotting.persistentPlot({height: "340px"})
+mcGraphPlot = VM.plotting.persistentPlot({aspectRatio: 13 / 10, maxHeight: "340px"})
 
 mcStates = ["A", "B", "C", "D"]
 mcEdges = [["A", "B", 1], ["B", "C", 1 / 3], ["B", "A", 1 / 3], ["B", "D", 1 / 3],
   ["C", "B", 1 / 2], ["C", "D", 1 / 2], ["D", "B", 1 / 2], ["D", "C", 1 / 2]]
+mcStateTokens = ["fn", "alt", "ok", "warn"]
 
 // The transition matrix: P[i][j] is the probability of moving from state i to j.
 mcP = transitionMatrix(mcStates, mcEdges)
-
-mcEvolution = VM.mcmc.evolveDistribution(mcP, [1, 0, 0, 0], 15)
-
-function mcRound(value, digits) {
-  return String(Number(value.toFixed(digits)))
-}
 ```
+
+:::: {#fig-mc-graph}
 
 ```{ojs}
 {
   // Each directed edge is drawn slightly to its own right, so the two
   // directions of a pair are parallel arrows, labelled near their tails.
   const pos = {A: [0, 0], B: [1, 0], C: [2, 0.7], D: [2, -0.7]}
+  const fractions = new Map([[1, "1"], [1 / 2, "1/2"], [1 / 3, "1/3"]])
   const annotations = []
   for (const [from, to, p] of mcEdges) {
     const [x0, y0] = pos[from], [x1, y1] = pos[to]
@@ -118,252 +158,448 @@ function mcRound(value, digits) {
     const trim = 0.17
     annotations.push({x: x1 - trim * ux + ox, y: y1 - trim * uy + oy, ax: x0 + trim * ux + ox, ay: y0 + trim * uy + oy,
       xref: "x", yref: "y", axref: "x", ayref: "y", text: "", showarrow: true, arrowhead: 2, arrowwidth: 1.5, arrowcolor: chartColors.muted})
-    annotations.push({x: x0 + 0.35 * (x1 - x0) + 2.2 * ox, y: y0 + 0.35 * (y1 - y0) + 2.2 * oy, text: p.toFixed(2),
-      showarrow: false, font: {size: 11}})
+    annotations.push({x: x0 + 0.35 * (x1 - x0) + 2.4 * ox, y: y0 + 0.35 * (y1 - y0) + 2.4 * oy, text: fractions.get(p),
+      showarrow: false, font: {size: 12}})
   }
   const xs = [], ys = []
   for (const s of mcStates) {
     xs.push(pos[s][0])
     ys.push(pos[s][1])
   }
-  const hidden = {showticklabels: false, showgrid: false, zeroline: false, showline: false, ticks: ""}
+  const hidden = {showticklabels: false, showgrid: false, zeroline: false, showline: false, ticks: "", fixedrange: true}
   return mcGraphPlot([{x: xs, y: ys, text: mcStates, type: "scatter", mode: "markers+text", textposition: "middle center",
     textfont: {size: 15, color: chartColors.ink}, hoverinfo: "skip",
     marker: {size: 36, color: VM.plotting.alpha(chartColors.fn, 0.25), line: {color: chartColors.ink, width: 1.5}}}], {
-    showlegend: false, annotations,
+    showlegend: false, annotations, margin: {t: 10, l: 10, r: 10, b: 10}, dragmode: false, hovermode: false,
     xaxis: {...hidden, range: [-0.3, 2.3]}, yaxis: {...hidden, range: [-1, 1], scaleanchor: "x"}
-  })
+  }, {...VM.plotting.config(), displayModeBar: false})
 }
 ```
 
-Transition matrix of the Markov chain:
+The state diagram of the random walk in @exm-random-walk.
 
-```{ojs}
-{
-  const rows = []
-  for (let i = 0; i < mcStates.length; i++) {
-    const row = [mcStates[i]]
-    for (const p of mcP[i]) row.push(mcRound(p, 2))
-    rows.push(row)
-  }
-  return VM.ui.renderTable({html, rows, headers: ["From \\ to", ...mcStates], filename: "transition-matrix.csv"})
-}
-```
+::::
 
-Evolution of the Markov chain starting from state A:
+::: {#exr-mc-matrix}
+## Rows and powers
+Let $P$ be the transition matrix of a Markov chain $X_0, X_1, \ldots$ on $\Omega = \{1, \ldots, N\}$ (@def-Transition-Matrix).
 
-```{ojs}
-{
-  const rows = []
-  for (let t = 0; t <= 10; t++) {
-    const row = [t]
-    for (const p of mcEvolution[t]) row.push(mcRound(p, 3))
-    rows.push(row)
-  }
-  return VM.ui.renderTable({html, rows, headers: ["Time", ...mcStates], filename: "chain-evolution.csv"})
-}
-```
-
-## Stationary Distribution
-
-::: {#def-Stationary-Distribution}
-
-A probability distribution $\pi$ is called a **stationary distribution** of a Markov chain with transition matrix $P$ if $\pi = \pi P$. 
-
+a. Show that the entries of $P$ are non-negative and that each *row* of $P$ sums to 1. Must the columns sum to 1 as well? Check with @exm-random-walk.
+b. Show that $P(X_{n+2} = j \mid X_n = i) = P^2(i, j)$, the $(i, j)$ entry of the matrix $P^2$. Where do you use the Markov property?
+c. What is $P(X_{n+k} = j \mid X_n = i)$?
 :::
 
-The transition matrix $P$ is guaranteed to have an eigenvalue of 1 because its row sum is 1, i.e., 
-$$P \vec{1} = \vec{1},$$
-where $\vec{1}$ is the vector of all ones. Since there is a right eigenvector corresponding to the eigenvalue 1, there will be a left eigenvector as well. The left eigenvector is a stationary distribution of the Markov chain.
+You should find that taking $k$ steps of the chain is the same as multiplying by $P$ $k$ times. The same is true of the *distribution* of the chain. Let us write $\mu_n$ for the distribution of $X_n$, as a row vector:
+$$
+\mu_n = \big(\mu_n(1), \ldots, \mu_n(N)\big), \qquad \mu_n(i) = P(X_n = i).
+$$
 
-It is not hard to see that every eigenvalue of $P$ is less than or equal to 1 in magnitude. Suppose $\vec{v}$ is a left eigenvector of $P$ corresponding to an eigenvalue $\lambda$. Let $v_I$ be the largest component of $\vec{v}$ in magnitude. Then, we have
-\begin{align*}
-\lambda \vec{v} &= \vec{v} P \\
-\implies 
-\lambda v_I &= \sum_{j} v_j P(j, I) \\
-&\leq \sum_{j} |v_j| P(j, I) \\
-&\leq \sum_{j} |v_I| P(j, I) \\
-&= |v_I|.
-\end{align*}
+::: {#exr-mc-evolution}
+## How the distribution moves
+Let $P$ be the transition matrix of a Markov chain $X_0, X_1, \ldots$, and let $\mu_n$ be the distribution of $X_n$, written as a row vector.
 
-Thus, $|\lambda| \leq 1$. In particular, this means that the spectral radius of $P$ is less than or equal to 1, and for all vectors $\vec{v}$, we have
-$$\| \vec{v} \|_2 \geq \| \vec{v} P \|_2.$$
+a. Use the law of total probability to show that $\mu_{n+1}(j) = \sum_i \mu_n(i)\,P(i, j)$. Do you need the Markov property here?
+b. Conclude that $\mu_{n+1} = \mu_n P$ and $\mu_n = \mu_0 P^n$.
+c. The walker of @exm-random-walk starts at $A$, so $\mu_0 = (1, 0, 0, 0)$. Compute $\mu_1$, $\mu_2$ and $\mu_3$ by hand, and check them against @fig-mc-evolution.
+d. In @fig-mc-evolution, set *Start vertex* to each of the four vertices in turn. What do the four pictures have in common for large $n$?
+:::
 
-We are particularly interested in the case when there is exactly one eigenvector with eigenvalue of magnitude 1, which would then correspond to the stationary distribution of the Markov chain.
+::: {#thm-probability-distribution}
+## The distribution of a chain
+If $\mu_n$ is the distribution of $X_n$, as a row vector, then
+$$
+\mu_{n+1} = \mu_n P \qquad\text{and so}\qquad \mu_n = \mu_0 P^n.
+$$
+:::
 
-## Fundamental Theorem 
+So a Markov chain is random, but its distribution moves deterministically: we get it by repeated multiplication with a fixed matrix. @fig-mc-evolution does this multiplication for the walk of @exm-random-walk.
+
+<div class="ojs-panel ojs-row">
+
+```{ojs}
+viewof mcStart = Inputs.select(mcStates, {label: "Start vertex", value: "A"})
+```
+
+</div>
+
+:::: {#fig-mc-evolution}
+
+```{ojs}
+{
+  const p0 = [0, 0, 0, 0]
+  p0[mcStates.indexOf(mcStart)] = 1
+  const steps = 15
+  const evolution = VM.mcmc.evolveDistribution(mcP, p0, steps)
+  const marks = []
+  const key = []
+  for (let s = 0; s < mcStates.length; s++) {
+    const color = chartColors[mcStateTokens[s]]
+    const rows = []
+    for (let n = 0; n <= steps; n++) rows.push({n, p: evolution[n][s], label: `${mcStates[s]}, n = ${n}: ${evolution[n][s].toFixed(3)}`})
+    // C and D have the same curve from A or B, so D is dashed to let C show.
+    let dash = null
+    if (mcStates[s] === "D") dash = "5,4"
+    marks.push(Plot.line(rows, {x: "n", y: "p", stroke: color, strokeWidth: 2, strokeDasharray: dash}))
+    marks.push(Plot.dot(rows, {x: "n", y: "p", fill: color, r: 3, title: "label"}))
+    key.push({label: `P(Xₙ = ${mcStates[s]})`, marks: [
+      {mark: "line", stroke: color, strokeWidth: 2, strokeDasharray: dash},
+      {mark: "dot", fill: color, r: 3}
+    ]})
+  }
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: mcFigureHeight, marginLeft: 46, marginBottom: 40,
+    x: {label: "Step n", labelAnchor: "center", domain: [0, steps], ticks: 8},
+    y: {label: "Probability", domain: [0, 1]},
+    marks
+  }))
+  return mcFigure(chart, key)
+}
+```
+
+The distribution of the walk of @exm-random-walk after $n$ steps.
+
+::::
+
+You should find that the four pictures settle on the same four levels, whatever the starting vertex. The chain forgets where it began! Notice also that the curves do not approach their levels from one side: they zigzag around them. We will explain both observations in [Convergence](#sec-mc-convergence), but first let us find out what the levels are.
+
+## Stationary distributions {#sec-mc-stationary}
+
+[]{#stationary-distribution}
+Suppose the distributions $\mu_n$ do converge to some limit $\pi$. Letting $n \to \infty$ on both sides of $\mu_{n+1} = \mu_n P$ gives $\pi = \pi P$. So the only possible limits are the distributions that one step of the chain leaves unchanged.
+
+::: {#def-Stationary-Distribution}
+## Stationary distribution
+A probability distribution $\pi$ on $\Omega$, written as a row vector, is a *stationary distribution* of the chain with transition matrix $P$ if
+$$
+\pi = \pi P, \qquad\text{that is,}\qquad \pi(j) = \sum_{i} \pi(i)\,P(i, j) \quad\text{for every state } j.
+$$
+:::
+
+If $X_0$ has a stationary distribution $\pi$, then so does $X_1$, and so does every later $X_n$. The chain keeps moving, but its distribution stays put.
+
+::: {#exr-mc-stationary}
+## Finding a stationary distribution
+Let $P$ be the transition matrix of the random walk in @exm-random-walk.
+
+a. Solve $\pi = \pi P$ together with $\pi(A) + \pi(B) + \pi(C) + \pi(D) = 1$.
+b. Compare your answer with the levels at which the curves of @fig-mc-evolution settle.
+c. Compare $\pi$ with the number of neighbours of each vertex. Guess a formula for the stationary distribution of the random walk on any graph.
+:::
+
+::: {#exr-mc-graph-stationary}
+## The random walk on a graph
+Let $G$ be a graph with vertex set $V$ and edge set $E$ in which every vertex has at least one neighbour. Write $\deg(i)$ for the number of neighbours of the vertex $i$. The *random walk on $G$* moves from $i$ to a uniformly chosen neighbour, so $P(i, j) = 1/\deg(i)$ if $i$ and $j$ are joined by an edge, and $P(i, j) = 0$ otherwise.
+
+a. Show that $\sum_{i \in V} \deg(i) = 2|E|$, so that $\pi(i) = \deg(i)/(2|E|)$ is a probability distribution.
+b. Show that $\pi$ is stationary.
+c. For which graphs is $\pi$ the uniform distribution? Is the cycle one of them?
+d. A knight makes random moves on an empty chessboard: at each step, each of its legal moves is equally likely. A knight in a corner has 2 legal moves, and over the 64 squares the numbers of legal moves add up to 336. In the long run, what fraction of its time should the knight spend in a given corner?
+:::
+
+You should find that the walk on a graph spends time at each vertex in proportion to its degree,
+$$
+\pi(i) = \frac{\deg(i)}{2|E|},
+$$
+which is $(1, 3, 2, 2)/8$ in @exm-random-walk and uniform on the cycle. Notice that solving the linear system in @exr-mc-stationary took some work, whereas checking a guess in @exr-mc-graph-stationary (b) took one line. We will make a method out of this in the [next section](#sec-mc-reversible).
+
+Does every chain have a stationary distribution? Since each row of $P$ sums to 1, the column vector of ones satisfies $P\mathbf{1} = \mathbf{1}$. So 1 is an eigenvalue of $P$, and hence there is also a row vector $v \ne 0$ with $vP = v$. But this is not enough: $v$ is a stationary distribution only if its entries are non-negative, so that we can scale them to sum to 1. And could $P$ have eigenvalues larger than 1, which would make $\mu_0 P^n$ blow up? The next exercise settles the second question.
+
+::: {#exr-mc-contraction}
+## A chain never expands
+Let $P$ be a transition matrix on $N$ states. For a row vector $v$, write $\|v\|_1 = \sum_i |v(i)|$.
+
+a. Show that $\|vP\|_1 \le \|v\|_1$ for every row vector $v$. Where do you use that the entries of $P$ are non-negative? Where do you use that its rows sum to 1?
+b. Conclude that every eigenvalue $\lambda$ of $P$, real or complex, satisfies $|\lambda| \le 1$.
+c. Is the same true of the Euclidean norm $\|v\|_2 = \big(\sum_i v(i)^2\big)^{1/2}$? Try $P = \begin{pmatrix} 0 & 1 \\ 0 & 1 \end{pmatrix}$ and $v = (1, 1)$.
+d. Let $\mu$ and $\nu$ be two probability distributions on the states. Show that $\|\mu P - \nu P\|_1 \le \|\mu - \nu\|_1$.
+:::
+
+You should find that a step of the chain can never increase the $\|\cdot\|_1$ distance between two distributions, although it can increase their Euclidean distance. So $\|\cdot\|_1$ is the natural way to measure the distance between distributions, and we will use it for this in [Mixing time](#sec-mc-mixing). As for the first question, the answer is yes, but the proof takes more than a line.
+
+::: {#thm-mc-existence}
+## Existence
+Every Markov chain on a finite state space has at least one stationary distribution [@levin2017, Section 1.5].
+:::
+
+It can have more than one, as we will see in [Convergence](#sec-mc-convergence).
+
+## Detailed balance {#sec-mc-reversible}
+
+[]{#reversible-markov-chains}
+Solving $\pi = \pi P$ means solving $N$ linear equations, and the chains of MCMC have far too many states for that. There is a shortcut, and it is how the stationary distribution of almost every MCMC algorithm is found.
+
+Imagine a large crowd of walkers spread over the states according to $\pi$, each moving independently by one step of the chain. Then $\pi(i)\,P(i, j)$ is the fraction of the crowd that moves from $i$ to $j$. Stationarity says that the crowd at $j$ does not change: what flows into $j$ from all states equals what was there. Here is a simpler way to keep every crowd unchanged: ask that for each *pair* of states, the flow from $i$ to $j$ equals the flow from $j$ to $i$.
+
+::: {#def-mc-reversible}
+## Detailed balance
+A Markov chain with transition matrix $P$ is *reversible* with respect to a probability distribution $\pi$ if
+$$
+\pi(i)\,P(i, j) = \pi(j)\,P(j, i) \quad \text{for all states } i, j.
+$$ {#eq-reversible}
+These are the *detailed balance equations*.
+:::
+
+::: {#exr-mc-detailed-balance}
+## Detailed balance implies stationarity
+Let $P$ be a transition matrix and $\pi$ a probability distribution with $\pi(i)\,P(i, j) = \pi(j)\,P(j, i)$ for all states $i, j$.
+
+a. Sum the equations over $i$ to show that $\pi$ is stationary. Which property of $P$ do you use?
+b. Let $G$ be a graph in which the vertex $i$ has $\deg(i)$ neighbours, and let $P(i, j) = 1/\deg(i)$ for neighbours $i, j$ and $0$ otherwise, the random walk on $G$. Check the detailed balance equations for $\pi(i) = \deg(i)/(2|E|)$, where $|E|$ is the number of edges. Compare with the work in @exr-mc-graph-stationary (b).
+c. Suppose $X_0$ has distribution $\pi$. Show that $P(X_0 = i, X_1 = j) = P(X_0 = j, X_1 = i)$. Why is the chain called *reversible*?
+:::
+
+::: {#thm-detailed-balance}
+## Detailed balance
+If a Markov chain is reversible with respect to a distribution $\pi$, then $\pi$ is a stationary distribution of the chain.
+:::
+
+Notice that detailed balance is a *local* condition: each equation involves only two states, and it involves $\pi$ only through the ratio $\pi(j)/\pi(i)$. This is why it is so useful in MCMC, where we typically know the target distribution only up to a constant. The converse of the theorem is false, as the next exercise shows.
+
+::: {#exr-mc-not-reversible}
+## Stationary but not reversible
+Three states sit at the corners of a triangle. At each step the chain moves one corner clockwise with probability $p$, and one corner counterclockwise with probability $1 - p$.
+
+a. Write down $P$, and show that the uniform distribution is stationary for every $p$.
+b. For which $p$ is the chain reversible with respect to the uniform distribution?
+c. Take $p = 1$. Describe the chain, and describe what a film of it looks like when it is run backwards.
+d. Find the eigenvalues of $P$ for $p = 1$. Are they real?
+:::
+
+You should find that the chain is reversible only for $p = 1/2$, and that for $p = 1$ its eigenvalues are the three cube roots of 1, two of which are not real. For a reversible chain this cannot happen.
+
+::: {#exr-mc-symmetric}
+## A symmetric matrix in disguise
+Let $P$ be reversible with respect to a distribution $\pi$ with $\pi(i) > 0$ for every state $i$. Define the matrix $Q$ by
+$$
+Q(i, j) = \sqrt{\pi(i)}\;P(i, j)\;\frac{1}{\sqrt{\pi(j)}},
+$$
+that is, $Q = D^{1/2} P D^{-1/2}$ with $D$ the diagonal matrix with entries $\pi(1), \ldots, \pi(N)$.
+
+a. Show that $Q$ is symmetric.
+b. Show that $P$ and $Q$ have the same eigenvalues. What does (a) then tell you about the eigenvalues of $P$?
+c. Show that the vector with entries $\sqrt{\pi(i)}$ is an eigenvector of $Q$ with eigenvalue 1.
+:::
+
+[]{#reversibility-and-symmetry}
+Recall that a real symmetric matrix has real eigenvalues and an orthonormal basis of eigenvectors. Carrying this basis back from $Q$ to $P$ gives a formula for every power of $P$.
+
+::: {#thm-reversibility-symmetry}
+## The spectral decomposition
+Let $P$ be reversible with respect to $\pi$, with $\pi(i) > 0$ for every state $i$. Then the eigenvalues of $P$ are real,
+$$
+1 = \lambda_1 \ge \lambda_2 \ge \cdots \ge \lambda_N \ge -1,
+$$
+and there are real functions $f_1 = 1, f_2, \ldots, f_N$ on the states with $P f_k = \lambda_k f_k$, orthonormal under $\pi$ in the sense that $\sum_i \pi(i)\,f_k(i)\,f_l(i)$ is 1 if $k = l$ and 0 otherwise, such that, for all states $i, j$ and all $t \ge 0$,
+$$
+P^t(i, j) = \pi(j) + \pi(j)\sum_{k=2}^{N} \lambda_k^{\,t}\, f_k(i)\, f_k(j)
+$$
+[@levin2017, Section 12.1].
+:::
+
+Here $P f$ is the matrix $P$ times the column vector $f$. The formula says that the distribution of the chain after $t$ steps from the state $i$ is $\pi$ plus a correction, and the correction is a sum of terms $\lambda_k^{\,t}$. This is the idea we will keep coming back to.
+
+::: {.callout-important title="The eigenvalues decide"}
+For a reversible chain, the distance of $P^t(i, \cdot)$ from $\pi$ is a sum of powers $\lambda_k^{\,t}$ of the eigenvalues other than 1. So how fast the chain forgets its start, how correlated its positions are, and how much its averages are worth are all questions about the eigenvalues of $P$.
+:::
+
+## Convergence {#sec-mc-convergence}
+
+[]{#fundamental-theorem}
+When does the distribution $\mu_n$ of a chain converge to a stationary distribution $\pi$, whatever the start? Let us work out the smallest example completely. A chain on two states, 0 and 1, leaves state 0 with probability $a$ and leaves state 1 with probability $b$:
+$$
+P = \begin{pmatrix} 1 - a & a \\ b & 1 - b \end{pmatrix}.
+$$
+
+::: {#exr-mc-two-state}
+## The two-state chain
+Let $P = \begin{pmatrix} 1 - a & a \\ b & 1 - b \end{pmatrix}$ with $0 \le a, b \le 1$, and let $\mu_n = \mu_0 P^n$ be the distribution of the chain after $n$ steps. In parts (a) to (c), suppose $a + b > 0$.
+
+a. Use the detailed balance equations to find a stationary distribution $\pi$.
+b. Find the two eigenvalues of $P$. (Their sum is the trace of $P$.)
+c. Show that $\mu_n - \pi = (1 - a - b)^n\,(\mu_0 - \pi)$. One way: the entries of $\mu_0 - \pi$ sum to zero, so it is a multiple of $(1, -1)$. What does $P$ do to $(1, -1)$?
+d. For which $a$ and $b$ does $\mu_n \to \pi$ for every $\mu_0$? What does the chain do when $a = b = 1$? What goes wrong when $a = b = 0$?
+e. In @fig-mc-two-state, set $a = b = 0.9$. Why does the probability overshoot its limit at every step? Which values of $a$ and $b$ make it approach the limit from one side?
+:::
+
+<div class="ojs-panel ojs-grid">
+
+```{ojs}
+viewof twoA = {
+  const slider = Inputs.range([0, 1], {step: 0.05, value: 0.3, label: "Leave state 0: a"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+```{ojs}
+viewof twoB = {
+  const slider = Inputs.range([0, 1], {step: 0.05, value: 0.1, label: "Leave state 1: b"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+</div>
+
+:::: {#fig-mc-two-state}
+
+```{ojs}
+{
+  const steps = 30
+  const chain = twoStateChain(twoA, twoB, 0, steps)
+  const rows = []
+  for (let n = 0; n <= steps; n++) rows.push({n, p: chain.atOne[n]})
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: mcFigureHeight, marginLeft: 46, marginBottom: 40,
+    x: {label: "Step n", labelAnchor: "center", domain: [0, steps]},
+    y: {label: "P(Xₙ = 1)", domain: [0, 1]},
+    marks: [
+      Plot.line(rows, {x: "n", y: "p", stroke: chartColors.fn, strokeWidth: 1.5}),
+      Plot.dot(rows, {x: "n", y: "p", fill: chartColors.fn, r: 3})
+    ]
+  }))
+  return mcFigure(chart, null, `a = ${twoA}, b = ${twoB}`)
+}
+```
+
+The two-state chain started in state 0.
+
+::::
+
+You should find
+$$
+\pi = \left(\frac{b}{a+b}, \frac{a}{a+b}\right), \qquad \lambda_2 = 1 - a - b, \qquad \mu_n - \pi = \lambda_2^{\,n}\,(\mu_0 - \pi).
+$$
+So the distance from $\pi$ is multiplied by $|\lambda_2|$ at every step, and $\mu_n$ converges geometrically fast as long as $|\lambda_2| < 1$. When $\lambda_2$ is negative, the difference changes sign at every step, and this is the zigzag we saw in @fig-mc-evolution. The exercise also shows the two ways in which convergence can fail. When $a = b = 0$ the chain never moves, so each state is a world of its own and *every* distribution is stationary. When $a = b = 1$ the chain jumps to the other state at every step, so $\mu_n$ alternates between two distributions forever and $\lambda_2 = -1$. The next definitions name these two failures, for chains with any number of states.
 
 ::: {#def-irreducibility}
-
-We say that a Markov chain is **irreducible** if for every pair of states $i, j \in \Omega$, there exists an integer $n$ such that $P^n(i, j) > 0$, i.e., it is possible to go from any state to any other state in a finite number of steps. This ensures that the dimension of the 1-eigenspace is 1.
-
+## Irreducible
+A Markov chain is *irreducible* if for every pair of states $i, j$ there is an $n \ge 0$ with $P^n(i, j) > 0$: the chain can get from any state to any other.
 :::
 
 ::: {#def-aperiodicity}
-
-We say that a state $i$ is **aperiodic** if the greatest common divisor of the set $\{n \geq 1 : P^n(i, i) > 0\}$ is 1. A Markov chain is called **aperiodic** if all its states are aperiodic. This ensures that there are no other eigenvalues of norm 1.
-
+## Aperiodic
+The *period* of a state $i$ is the greatest common divisor of the set $\{n \ge 1 : P^n(i, i) > 0\}$ of times at which the chain can return to $i$. A Markov chain is *aperiodic* if every state has period 1.
 :::
 
 ::: {#def-ergodicity}
-
-A Markov chain is called **ergodic** if it is irreducible and aperiodic.
-
+## Ergodic
+A Markov chain is *ergodic* if it is irreducible and aperiodic.
 :::
+
+The main theorem says that on a finite state space, these two failures are the only ones.
 
 ::: {#thm-fundamental-theorem}
-
-**Fundamental Theorem of Markov Chains**: If a Markov chain on a **finite state space** is ergodic, then it has a unique stationary distribution $\Pi$. Moreover, in this case, for any initial distribution $\pi_0$, the distribution of the chain converges to $\Pi$ as $n \to \infty$, i.e., 
-$$\lim_{n \to \infty} \pi_0 P^n = \Pi$$
-for any initial distribution $\pi_0$.
-
-:::
-
-::: {.callout-warning}
-## Infinite State Spaces
-For infinite state spaces, ergodicity (irreducibility + aperiodicity) alone is not sufficient. Additional conditions are required:
-
-- **Positive recurrence**: Every state must be positive recurrent, meaning the expected return time to any state $i$ is finite: $\mathbb{E}_i[T_i] < \infty$, where $T_i = \inf\{n \geq 1 : X_n = i\}$.
-- In infinite state spaces, a chain can be irreducible and aperiodic but **null recurrent** (expected return time is infinite), in which case no stationary distribution exists.
-- Alternatively, the chain could be **transient**, meaning states are visited only finitely many times with positive probability.
-:::
-
-## Random Walk on Graphs
-
-Our main example of a Markov chain is the random walk on a graph. Let $G = (V, E)$ be a graph with vertex set $V$ and edge set $E$. Suppose you want to move from one vertex to another by following the edges of the graph. At each vertex, you choose an edge uniformly at random and move to the adjacent vertex. This process is called a random walk on the graph.
-
-The random walk on $G$ is a Markov chain with state space $\Omega = V$ and transition probabilities given by
+## The fundamental theorem of Markov chains
+An ergodic Markov chain on a finite state space has a unique stationary distribution $\pi$, and $\pi(i) > 0$ for every state $i$. For every initial distribution $\mu_0$,
 $$
-P(i, j) =
-\begin{cases}
-\frac{1}{\deg(i)} & \text{if } (i, j) \in E, \\
-0 & \text{otherwise},
-\end{cases}
+\lim_{n \to \infty} \mu_0 P^n = \pi.
 $$
-where $\deg(i)$ is the degree of vertex $i$, i.e., the number of edges incident to $i$. 
-
-::: {.callout-note}
-## Algorithm: Random Walk on a Graph
-
-Given a graph $G = (V, E)$ and starting vertex $v_0 \in V$:
-
-1. Set current vertex $v = v_0$ and time $t = 0$
-2. While $t < T$ (for some stopping time $T$):
-   - Let $N(v) = \{u \in V : (v, u) \in E\}$ be the neighbors of $v$
-   - Choose next vertex $u$ uniformly at random from $N(v)$
-   - Set $v = u$ and $t = t + 1$
-   - Record the current vertex $v$
+Moreover, the convergence is geometric: there are constants $C$ and $\alpha < 1$ such that $|\mu_0 P^n(j) - \pi(j)| \le C\alpha^n$ for all $\mu_0$, $j$ and $n$ [@levin2017, Chapter 4].
 :::
 
-In HW, you'll prove the following theorem about ergodicity of random walks on graphs.
+::: {#rem-mc-eigenvalues .remark}
+## The theorem in terms of eigenvalues
+Both conditions are statements about the eigenvalues of $P$ of absolute value 1, which by @exr-mc-contraction are the largest ones possible. A chain is irreducible exactly when it has a single stationary distribution with all entries positive, and then the eigenvalue 1 is simple. An irreducible chain is aperiodic exactly when 1 is its only eigenvalue of absolute value 1. Then every other eigenvalue has $|\lambda| < 1$, its powers $\lambda^n$ die out, and only $\pi$ is left.
+:::
+
+Which random walks on graphs are ergodic? Recall that a graph is *connected* if any two vertices are joined by a path, and *bipartite* if its vertices can be split into two sets so that every edge joins a vertex of one set to a vertex of the other.
+
+::: {#exr-mc-graph-ergodic}
+## Which graph walks converge?
+Let $G$ be a graph in which every vertex has at least one neighbour, and consider the random walk on $G$, which moves from a vertex to a uniformly chosen neighbour.
+
+a. Show that the walk is irreducible if and only if $G$ is connected.
+b. Suppose $G$ is bipartite. Show that the walk can return to its starting vertex only after an even number of steps. What is the period of each vertex?
+c. Suppose $G$ is connected and not bipartite. A fact from graph theory says that $G$ then contains a cycle with an odd number of vertices. Show that the walk is aperiodic. (The walker can always return in 2 steps. How can it return in an odd number?)
+d. Which of these graphs are bipartite: the cycle with 15 vertices, the cycle with 16 vertices, a path, the graph of @exm-random-walk, and the graph of the knight's moves on a chessboard?
+:::
+
+[]{#random-walk-on-graphs}
 
 ::: {#thm-ergodicity-random-walk}
-
-A random walk on a graph is 
-
-1. Irreducible if and only if the graph is connected.
-2. Aperiodic if and only if the graph is not bipartite.
-
-If these conditions hold, then the stationary distribution of the random walk is given by
-$$\Pi(i) = \frac{\deg(i)}{2|E|},$$
-where $\deg(i)$ is the degree of vertex $i$ and $|E|$ is the number of edges in the graph.
-
+## Random walks on graphs
+The random walk on a graph $G$ is irreducible if and only if $G$ is connected. The walk on a connected graph is aperiodic if and only if $G$ is not bipartite. On a connected graph the unique stationary distribution is
+$$
+\pi(i) = \frac{\deg(i)}{2|E|},
+$$
+and the walk is reversible with respect to it.
 :::
 
+So the walk on a path, or on a cycle with an even number of vertices, or the knight on its chessboard, never converges in distribution: after an even number of steps it is on one side of the graph, and after an odd number on the other. There is a cheap fix.
 
-## Mixing Time
+::: {#exr-mc-lazy}
+## The lazy chain
+Let $P$ be a transition matrix. The *lazy* version of the chain flips a fair coin at each step: on heads it moves according to $P$, and on tails it stays where it is. Its transition matrix is $\tfrac12(I + P)$.
 
-Assume that the Markov chain is ergodic, and hence has a stationary distribution $\Pi$. We know that any initial distribution $\pi_0$ converges to $\Pi$ as $n \to \infty$. The mixing time measures the rate of this convergence.
+a. Show that $P$ and $\tfrac12(I + P)$ have the same stationary distributions.
+b. Show that if $\lambda$ is an eigenvalue of $P$, then $\tfrac12(1 + \lambda)$ is an eigenvalue of $\tfrac12(I + P)$. If the eigenvalues of $P$ are real, in which interval do those of the lazy chain lie?
+c. Show that the lazy chain is aperiodic.
+d. Show that if $P$ is reversible with respect to $\pi$, then so is the lazy chain.
+:::
+
+You should find that laziness keeps the stationary distribution and removes periodicity: the eigenvalue $-1$ of a periodic chain moves to 0. The price is that all the other eigenvalues move halfway towards 1, since the lazy chain needs two steps on average to do the work of one. Is this a good trade? To answer that, we need to measure how fast a chain converges.
+
+## Mixing time {#sec-mc-mixing}
+
+[]{#mixing-time}
+The fundamental theorem tells us that $\mu_n \to \pi$. For sampling this is not enough: we run the chain for a finite number of steps, and we need to know how many it takes before $\mu_n$ is close to $\pi$. First we need a distance between distributions. @exr-mc-contraction suggests the norm $\|\cdot\|_1$, and the customary distance is one half of it.
 
 ::: {#def-total-variation-distance}
-
-The **total variation distance** between two probability distributions $\mu$ and $\nu$ on a finite state space $\Omega$ is defined as
+## Total variation distance
+The *total variation distance* between two probability distributions $\mu$ and $\nu$ on a finite set $\Omega$ is
 $$
-\| \mu - \nu \|_{\text{TV}}
-= \frac{1}{2} \sum_{i \in \Omega} |\mu(i) - \nu(i)| 
-= \frac{1}{2} \| \mu - \nu \|_{L^1}.
+\| \mu - \nu \|_{\text{TV}} = \frac{1}{2} \sum_{i \in \Omega} |\mu(i) - \nu(i)|.
 $$
-
 :::
 
-One can show that 
-$$\| \mu - \nu \|_{\text{TV}} = \sup \{ |\mu(A) - \nu(A)| : A \subseteq \Omega \},$$
-i.e., $\|\mu - \nu \|_{\text{TV}}$ is the maximum difference in the probability of any event under the two distributions.
+::: {#exr-mc-tv}
+## Total variation
+Let $\mu$ and $\nu$ be probability distributions on a finite set $\Omega$, and write $\mu(A) = \sum_{i \in A} \mu(i)$ for the probability of an event $A \subseteq \Omega$.
 
-We use the total variation distance to measure the distance between the distribution of the Markov chain at time $n$ and the stationary distribution. The **mixing time** of the Markov chain is defined as the smallest $N$ such that for the stationary distribution $\Pi$ and any initial distribution $\pi_0$, we have
-$$\| \pi_0 P^n - \Pi \|_{\text{TV}} \leq \frac{1}{4}$$
-for all $n \geq N$. The constant $\frac{1}{4}$ is arbitrary and can be replaced by any other constant in $(0, 1)$. This will only change the value of the mixing time by a constant factor and not the order of magnitude.
-
-::: {.callout-important}
-## Practical Significance of Mixing Time
-When using Markov chains for sampling, we want the mixing time to be as small as possible. This ensures that the distribution of the chain is close to the stationary distribution after a small number of steps. We think of the time before the chain mixes as a transient phase—the chain has not yet reached equilibrium. This is a burn-in period where we discard the samples. The bigger the mixing time, the more the number of wasted samples in the burn-in phase.
+a. Show that $\|\mu - \nu\|_{\text{TV}} = \max_{A \subseteq \Omega} |\mu(A) - \nu(A)|$. Which event $A$ attains the maximum? Why is the factor $\tfrac12$ there?
+b. What are the smallest and the largest possible values of $\|\mu - \nu\|_{\text{TV}}$, and when are they attained?
+c. Let $\mu_4$ be the distribution of the walk of @exm-random-walk after four steps from $A$, and $\pi$ its stationary distribution. Compute $\|\mu_4 - \pi\|_{\text{TV}}$.
+d. Let $\pi$ be a stationary distribution of a chain with transition matrix $P$. Use @exr-mc-contraction (d) to show that $\|\mu_0 P^n - \pi\|_{\text{TV}}$ never increases with $n$.
 :::
 
-**Example.** Consider @exm-random-walk again. If we start at vertex $A$, by step 4 we have already reached the distribution $\pi_4 = [0.222, 0.167, 0.306, 0.306]$. The stationary distribution is $\Pi = [1/8, 4/8, 2/8, 2/8]$. The total variation distance between $\pi_4$ and $\Pi$ is $\| \pi_4 - \Pi \|_{\text{TV}} = 0.21$. This is less than $1/4$, and hence the mixing time is at most 4 for this initial distribution.
+So the total variation distance is the largest error we can make in the probability of any event by using $\nu$ in place of $\mu$. It is the right distance for sampling: if $\|\mu_n - \pi\|_{\text{TV}} \le 0.01$, then no question about $X_n$ can be answered more than one percentage point differently from the same question about a true sample from $\pi$.
 
-This only computes the mixing time for the initial distribution $\pi_0 = [1, 0, 0, 0]$. In general, we need to compute the mixing time for all possible initial distributions. The mixing time is the maximum of these mixing times over all initial distributions.
+The distance at time $t$ depends on where the chain starts, and to be safe we take the worst start.
 
-In practice, we either provide a theoretical bound on the mixing time or "visually" inspect the convergence of the chain to the stationary distribution. Running a simulation to compute the mixing time is computationally expensive and not commonly done.
-
-```{ojs}
-{
-  // Total variation distance from the stationary distribution (1/8, 3/8,
-  // 2/8, 2/8) over 15 steps; the mixing time is the first step below 1/4.
-  const stationary = [1 / 8, 3 / 8, 2 / 8, 2 / 8]
-  const {tvd, mixingTime} = firstBelowThreshold(mcEvolution, stationary, 0.25)
-  const steps = []
-  for (let t = 0; t < tvd.length; t++) steps.push(t)
-  return VM.plotting.plotWithLegend(mcTvPlot, [
-    {x: steps, y: tvd, type: "scatter", mode: "lines+markers", name: "TV distance", line: {color: chartColors.fn, width: 2}},
-    {x: [0, steps.length - 1], y: [0.25, 0.25], type: "scatter", mode: "lines", name: "Threshold of 0.25",
-      line: {color: chartColors.alt, dash: "dash", width: 2}}
-  ], {title: {text: `Mixing time = ${mixingTime}`}, margin: {t: 40},
-    xaxis: {title: "Time"}, yaxis: {title: "Total variation distance", rangemode: "tozero"}})
-}
-```
-
-### Connection to Spectral Theory
-
-Continuing the example from above, the matrix $I_4 - P$ is called the **normalized Laplacian matrix** of the graph $G$. 
+::: {#def-mc-mixing-time}
+## Mixing time
+For an ergodic chain with stationary distribution $\pi$, let
 $$
-\mathcal{L} = I_4 - P =
-\begin{pmatrix}
-1 & -1 & 0 & 0 \\ 
--1/3 & 1 & -1/3 & -1/3 \\
-0 & -1/2 & 1 & -1/2 \\
-0 & -1/2 & -1/2 & 1
-\end{pmatrix}
+d(t) = \max_{i \in \Omega}\, \big\| P^t(i, \cdot) - \pi \big\|_{\text{TV}}
 $$
-
-One can show that 0 is an eigenvalue of $\mathcal{L}$ and all eigenvalues are non-negative. The second smallest eigenvalue of $\mathcal{L}$ is called the **spectral gap** of the graph (which could be 0). 
-
-::: {.callout-tip}
-## Spectral Gap and Mixing Time
-Spectral graph theory, in particular Cheeger inequalities, prove that there is an inverse relationship between the spectral gap of the graph and the mixing time of the random walk on the graph. The smaller the spectral gap, the larger the mixing time. You'll explore this connection in the homework.
+be the distance from $\pi$ after $t$ steps from the worst starting state; here $P^t(i, \cdot)$ is row $i$ of $P^t$, the distribution after $t$ steps from $i$. The *mixing time* is
+$$
+t_{\text{mix}} = \min\{t : d(t) \le \tfrac14\}.
+$$
 :::
 
-The app below computes $\pi_t = \pi_0 P^t$ exactly, starting from all the mass on one vertex, and colors each vertex by $\pi_t(i)$. On the right is $\| \pi_t - \Pi \|_{\text{TV}}$ with the $\tfrac{1}{4}$ threshold. Compare the complete graph, which mixes almost immediately, with the barbell and the chains of cliques, whose single-edge bottlenecks make the spectral gap tiny and the mixing time long. The app runs the *lazy* walk by default, which stays put with probability $\tfrac{1}{2}$ at each step and otherwise moves like the simple walk. Uncheck it to see why: the path, the tree, the grid and the star are bipartite, so the simple walk is periodic and never mixes. Laziness fixes that at the cost of moving half as often.
+::: {#exr-mc-worst-start}
+## The worst start is a single state
+Let $d(t) = \max_i \|P^t(i, \cdot) - \pi\|_{\text{TV}}$ as in @def-mc-mixing-time. Show that $\|\mu_0 P^t - \pi\|_{\text{TV}} \le d(t)$ for every initial distribution $\mu_0$. (Write $\mu_0 P^t$ as an average of the rows of $P^t$.)
+:::
+
+Why $\tfrac14$? Any threshold below $\tfrac12$ would do, because once the distance is below $\tfrac12$ it keeps halving.
+
+::: {#thm-mc-halving}
+## After the mixing time
+For an ergodic chain on a finite state space, $d(k\,t_{\text{mix}}) \le 2^{-k}$ for every positive integer $k$ [@levin2017, Section 4.5].
+:::
+
+So after $7\,t_{\text{mix}}$ steps the chain is within $1\%$ of $\pi$ in total variation, and each further digit of accuracy costs only about $3.3\,t_{\text{mix}}$ more steps. In MCMC the steps taken before the chain has mixed are called the *burn-in*. We will see in [Burn-in](#sec-mc-burn-in) how much they matter.
+
+The app below runs the random walk on a graph of your choice. It computes $\mu_t = \mu_0 P^t$ exactly, starting with all the mass on one vertex, and colors each vertex by $\mu_t(i)$. Under the graph is the distance $\|\mu_t - \pi\|_{\text{TV}}$ from this start, with a dotted line at the first step where it is at most $\tfrac14$, and the worst-case distance $d(t)$. The readout *Mixing time* is $t_{\text{mix}}$, and $\lambda_2$ and $\lambda_{\min}$ are the second-largest and the smallest eigenvalue of $P$. The app runs the lazy walk of @exr-mc-lazy unless you switch *Lazy walk* off.
 
 ```{ojs}
 //| output: false
-// VM is the mathviz library, loaded on every page by the mathviz extension.
-// This page uses VM.discreteMath.randomWalkMatrix, VM.discreteMath.springLayout,
-// VM.mcmc.evolveDistribution, VM.mcmc.totalVariation,
-// VM.numerical.symmetricEigenvalues, VM.plotting.persistentPlot,
-// VM.ui.statRow, VM.ui.urlParam and VM.ui.syncUrlParams.
-VM = window.VM
-
-// vmTheme re-runs every cell that bakes a palette color into a trace when
-// the reader toggles dark mode; chartColors is that palette.
-vmTheme = Generators.observe(notify => VM.plotting.onThemeChange(notify))
-chartColors = VM.plotting.colors(vmTheme)
-```
-
-```{ojs}
-//| output: false
-// Long enough for every lazy walk here to mix (TV <= 1/4) except the
-// 31-vertex path's, which takes up to 342 steps and shows "> 200".
-walkMaxTime = 200
+// Long enough for every lazy walk here to mix (the slowest, the four
+// cliques, takes 269 steps).
+walkMaxTime = 300
 walkThreshold = 0.25
 walkDefaults = ({graph: "Barbell (bottleneck)", lazy: true, start: 0, t: 0})
 
@@ -372,13 +608,12 @@ walkGraphs = makeWalkGraphs()
 
 // One color per feature, none shared: the vertex scale runs purple ->
 // amber, and no other trace uses either hue.
-walkTraceOptions = ["Edges", "Vertices", "Start vertex", "TV distance", "Mixing time"]
+walkTraceOptions = ["Vertices", "Start vertex", "This start", "Worst start"]
 walkTraceColors = new Map([
-  ["Edges", chartColors.muted],
   ["Vertices", chartColors.accent2],
   ["Start vertex", chartColors.ink],
-  ["TV distance", chartColors.fn],
-  ["Mixing time", chartColors.ok]
+  ["This start", chartColors.fn],
+  ["Worst start", chartColors.alt]
 ])
 ```
 
@@ -388,7 +623,9 @@ walkTraceColors = new Map([
 
 ```{ojs}
 viewof walkGraphName = {
-  const select = Inputs.select([...walkGraphs.keys()], {label: "Graph", value: VM.ui.urlParam("walk_graph", walkDefaults.graph)})
+  let initial = VM.ui.urlParam("walk_graph", walkDefaults.graph)
+  if (!walkGraphs.has(initial)) initial = walkDefaults.graph
+  const select = Inputs.select([...walkGraphs.keys()], {label: "Graph", value: initial})
   select.classList.add("ojs-fill")
   return select
 }
@@ -421,30 +658,30 @@ viewof walkLazy = Inputs.toggle({label: "Lazy walk", value: VM.ui.urlParam("walk
 ```{ojs}
 //| output: false
 // Everything that depends on the graph alone: layout, transition matrix,
-// stationary distribution and spectrum. Rerun only when the graph or the
-// lazy toggle changes, not on every time step.
+// stationary distribution, spectrum and worst-case distance. Rerun only when
+// the graph or the lazy toggle changes, not on every time step.
 walkGraph = {
   const g = walkGraphs.get(walkGraphName)
   const {P, degrees, stationary} = VM.discreteMath.randomWalkMatrix(g.nodeCount, g.edges, {lazy: walkLazy})
   const positions = VM.discreteMath.springLayout(g.nodeCount, g.edges, {seed: 42, iterations: 400})
-
   const eigenvalues = VM.numerical.symmetricEigenvalues(symmetrizedWalkMatrix(P, degrees))
-  return {...g, P, stationary, positions, eigenvalues}
+  const worst = worstCaseMixing(P, stationary, walkMaxTime, walkThreshold)
+  return {...g, P, stationary, positions, eigenvalues, worst}
 }
 ```
 
 ```{ojs}
 //| output: false
-// pi_t for t = 0..walkMaxTime from the chosen start, with its distance to
+// mu_t for t = 0..walkMaxTime from the chosen start, with its distance to
 // stationarity at every step.
 walkRun = walkMixing(walkGraph.P, walkGraph.stationary, walkStart, walkMaxTime, walkThreshold)
 ```
 
 ```{ojs}
 //| output: false
-// The graph panel is a square at equal scales in the left half, so the
-// chart is about twice as wide as it is tall.
-walkPlot = VM.plotting.persistentPlot({aspectRatio: 7 / 4})
+// The graph, a square at equal scales, sits above the distance panel, so
+// the chart is taller than it is wide.
+walkPlot = VM.plotting.persistentPlot({aspectRatio: 5 / 6})
 ```
 
 ```{ojs}
@@ -489,10 +726,8 @@ walkShow = new Set(walkTraces)
   for (let t = 0; t <= walkMaxTime; t++) steps.push(t)
 
   const data = []
-  if (walkShow.has("Edges")) {
-    data.push({x: edgeX, y: edgeY, type: "scatter", mode: "lines", name: "Edges", showlegend: false,
-      line: {color: VM.plotting.alpha("muted", 0.7), width: 1.2}, hoverinfo: "skip"})
-  }
+  data.push({x: edgeX, y: edgeY, type: "scatter", mode: "lines", name: "Edges", showlegend: false,
+    line: {color: VM.plotting.alpha("muted", 0.7), width: 1.2}, hoverinfo: "skip"})
   if (walkShow.has("Vertices")) {
     data.push({x: nodeX, y: nodeY, type: "scatter", mode: "markers", name: "Vertices", showlegend: false,
       text: labels, customdata: probs,
@@ -503,33 +738,39 @@ walkShow = new Set(walkTraces)
         // than white to blue, whose pale end was hard to tell apart.
         colorscale: [[0, chartColors.accent2], [1, chartColors.warn]],
         line: {color: lineColors, width: lineWidths},
-        colorbar: {title: {text: "π<sub>t</sub>(i)", side: "top"}, orientation: "h", x: 0.25, xanchor: "center", y: -0.02, yanchor: "top", len: 0.4, thickness: 10, outlinewidth: 0}
+        colorbar: {title: {text: "μ<sub>t</sub>(i)", side: "top"}, orientation: "h", x: 0.5, xanchor: "center", y: 0.45, yanchor: "top", len: 0.5, thickness: 10, outlinewidth: 0}
       },
-      hovertemplate: "vertex %{text}<br>π<sub>t</sub> = %{customdata:.4f}<extra></extra>"})
+      hovertemplate: "vertex %{text}<br>μ<sub>t</sub> = %{customdata:.4f}<extra></extra>"})
   }
-  if (walkShow.has("TV distance")) {
-    data.push({x: steps, y: walkRun.tv, type: "scatter", mode: "lines", name: "TV distance", showlegend: false,
+  data.push({x: [0, walkMaxTime], y: [walkThreshold, walkThreshold], type: "scatter", mode: "lines", name: "threshold ¼", showlegend: false,
+    xaxis: "x2", yaxis: "y2", line: {color: chartColors.muted, width: 1.5, dash: "dash"}, hoverinfo: "skip"})
+  if (walkShow.has("Worst start")) {
+    data.push({x: steps, y: walkGraph.worst.distance, type: "scatter", mode: "lines", name: "Worst start", showlegend: false,
+      xaxis: "x2", yaxis: "y2", line: {color: chartColors.alt, width: 1.5},
+      hovertemplate: "t = %{x}<br>d(t) = %{y:.4f}<extra></extra>"})
+  }
+  if (walkShow.has("This start")) {
+    data.push({x: steps, y: walkRun.tv, type: "scatter", mode: "lines", name: "This start", showlegend: false,
       xaxis: "x2", yaxis: "y2", line: {color: chartColors.fn, width: 2},
       hovertemplate: "t = %{x}<br>TV = %{y:.4f}<extra></extra>"})
     data.push({x: [walkT], y: [walkRun.tv[walkT]], type: "scatter", mode: "markers", name: "now", showlegend: false,
       xaxis: "x2", yaxis: "y2", marker: {color: chartColors.fn, size: 11, line: {color: chartColors.halo, width: 2}}, hoverinfo: "skip"})
-  }
-  data.push({x: [0, walkMaxTime], y: [walkThreshold, walkThreshold], type: "scatter", mode: "lines", name: "threshold ¼", showlegend: false,
-    xaxis: "x2", yaxis: "y2", line: {color: chartColors.muted, width: 1.5, dash: "dash"}, hoverinfo: "skip"})
-  if (walkShow.has("Mixing time") && walkRun.mixingTime !== null) {
-    data.push({x: [walkRun.mixingTime, walkRun.mixingTime], y: [0, 1], type: "scatter", mode: "lines", name: "Mixing time", showlegend: false,
-      xaxis: "x2", yaxis: "y2", line: {color: chartColors.ok, width: 1.5, dash: "dot"},
-      hovertemplate: `mixing time ${walkRun.mixingTime}<extra></extra>`})
+    // The first step at which this start is within ¼ of π.
+    if (walkRun.mixingTime !== null) {
+      data.push({x: [walkRun.mixingTime, walkRun.mixingTime], y: [0, 1], type: "scatter", mode: "lines", name: "first TV ≤ ¼", showlegend: false,
+        xaxis: "x2", yaxis: "y2", line: {color: chartColors.fn, width: 1.5, dash: "dot"},
+        hovertemplate: `TV ≤ ¼ from step ${walkRun.mixingTime} on<extra></extra>`})
+    }
   }
 
   // The TV panel's axes copy mathviz's axis chrome (it themes only the
   // first x/y pair); this cell re-runs on a theme toggle through chartColors.
   const themed = VM.plotting.layout()
   return walkPlot(data, {
-    xaxis: {domain: [0, 0.5], range: [-1.15, 1.15], visible: false},
-    yaxis: {domain: [0, 1], range: [-1.15, 1.15], visible: false, scaleanchor: "x"},
-    xaxis2: {...themed.xaxis, domain: [0.62, 1], range: [0, walkMaxTime], title: {...themed.xaxis.title, text: "step t"}, anchor: "y2"},
-    yaxis2: {...themed.yaxis, domain: [0.1, 0.9], range: [0, 1.02], title: {...themed.yaxis.title, text: "‖π<sub>t</sub> − Π‖<sub>TV</sub>"}, anchor: "x2"},
+    xaxis: {range: [-1.15, 1.15], visible: false, anchor: "y"},
+    yaxis: {domain: [0.47, 1], range: [-1.15, 1.15], visible: false, scaleanchor: "x"},
+    xaxis2: {...themed.xaxis, range: [0, walkMaxTime], title: {...themed.xaxis.title, text: "step t"}, anchor: "y2"},
+    yaxis2: {...themed.yaxis, domain: [0, 0.28], range: [0, 1.02], title: {...themed.yaxis.title, text: "‖μ<sub>t</sub> − π‖<sub>TV</sub>"}, anchor: "x2"},
     hovermode: "closest",
     uirevision: walkGraphName,
     autosize: true
@@ -561,14 +802,18 @@ viewof walkT = {
 ```{ojs}
 {
   const ev = walkGraph.eigenvalues
+  const smallest = ev[ev.length - 1]
   let mixingText = `> ${walkMaxTime}`
-  if (walkRun.mixingTime !== null) mixingText = String(walkRun.mixingTime)
+  if (walkGraph.worst.mixingTime !== null) {
+    mixingText = String(walkGraph.worst.mixingTime)
+  } else if (smallest < -1 + 1e-9) {
+    mixingText = "never"
+  }
   return VM.ui.statRow([
-    {label: "Vertices", value: walkGraph.nodeCount},
-    {label: `TV at t = ${walkT}`, value: walkRun.tv[walkT].toFixed(4)},
-    {label: "Mixing time", value: mixingText, title: "First step after which the TV distance stays ≤ ¼, from this start vertex"},
-    {label: "Spectral gap 1 − λ₂", value: (1 - ev[1]).toFixed(4), title: "λ₂: second-largest eigenvalue of P"},
-    {label: "Smallest eigenvalue", value: ev[ev.length - 1].toFixed(4), title: "−1 exactly when the walk is periodic (bipartite graph, not lazy)"}
+    {label: `TV at t = ${walkT}`, value: walkRun.tv[walkT].toFixed(4), title: "Total variation distance from π after t steps from the chosen start vertex"},
+    {label: "Mixing time", value: mixingText, title: "The first step at which the TV distance is at most ¼ from every start vertex"},
+    {label: "λ₂", value: ev[1].toFixed(4), title: "The second-largest eigenvalue of P"},
+    {label: "λ min", value: smallest.toFixed(4), title: "The smallest eigenvalue of P; −1 exactly when the walk is periodic"}
   ])
 }
 ```
@@ -587,550 +832,719 @@ walkUrlSync = VM.ui.syncUrlParams({
 })
 ```
 
-:::: {.callout-note collapse="true" title="Spectrum of the walk"}
+Let us start with the graph on which the walk mixes fastest, the complete graph, in which every two vertices are joined by an edge.
 
-The eigenvalues of $P$ for the graph above, largest first. $\lambda_1 = 1$ always; the gap between it and $\lambda_2$ controls how fast the walk mixes, and an eigenvalue at $-1$ means the walk is periodic.
+::: {#exr-mc-complete}
+## The complete graph
+Consider the lazy random walk on the complete graph with $n$ vertices: at each step the walker stays put with probability $\tfrac12$, and otherwise moves to one of the other $n - 1$ vertices, chosen uniformly.
+
+a. Write its transition matrix as a combination of the identity matrix $I$ and the all-ones matrix $J$. The eigenvalues of $J$ are $n$ and $0$. What are the eigenvalues of the walk?
+b. Start the walk at a vertex $x$. By symmetry, $\mu_t$ gives one probability to $x$ and another, equal, probability to each other vertex. Show that $\mu_t(x) = \frac1n + \big(1 - \frac1n\big)\lambda^t$, where $\lambda$ is the eigenvalue from (a) other than 1, and find $\|\mu_t - \pi\|_{\text{TV}}$.
+c. Find the mixing time for $n = 15$. Check it in [the app](#graph-walk-app): set *Graph* to *Complete graph (n = 15)* and read *TV at t* for $t = 1$ and $t = 2$.
+d. How does the mixing time behave as $n \to \infty$?
+:::
+
+You should find $\|\mu_t - \pi\|_{\text{TV}} = \big(1 - \frac1n\big)\lambda^t$ with $\lambda = \frac{n-2}{2(n-1)}$, which is just below $\tfrac12$. So on the complete graph the walk mixes in two steps, however many vertices there are! Once more the distance is a power of an eigenvalue. The cycle is at the other extreme.
+
+::: {#exr-mc-cycle}
+## The cycle
+Consider the random walk on the cycle with vertices $0, 1, \ldots, n - 1$, which moves from $x$ to $x - 1$ or $x + 1$ (modulo $n$) with probability $\tfrac12$ each. For a function $g$ on the vertices, $(Pg)(x) = \tfrac12\big(g(x - 1) + g(x + 1)\big)$.
+
+a. Show that $g_j(x) = \cos(2\pi j x/n)$ satisfies $P g_j = \cos(2\pi j/n)\, g_j$, for each integer $j$. So the eigenvalues of the walk are the numbers $\cos(2\pi j/n)$.
+b. For $n = 15$, find the second-largest eigenvalue $\lambda_2$ and the smallest eigenvalue $\lambda_{\min}$. Which is larger in absolute value?
+c. For large $n$, show that $1 - \lambda_2 \approx 2\pi^2/n^2$. Compare with the complete graph.
+d. Use @exr-mc-lazy (b) to find the eigenvalues of the lazy walk on the cycle with $n = 15$. Which of the two walks, lazy or not, has its eigenvalues other than 1 further from $\pm 1$? Which do you expect to mix faster?
+e. Check your prediction in [the app](#graph-walk-app): set *Graph* to *Cycle (n = 15)*, and read *Mixing time* with *Lazy walk* on and off.
+:::
+
+You should find a surprise: on the cycle with 15 vertices the lazy walk mixes in 22 steps and the walk that never rests takes 43, about twice as long! The reason is $\lambda_{\min} = \cos(14\pi/15) \approx -0.978$. A cycle with an odd number of vertices is not bipartite, but it is close to it: the walker can change the parity of its position only by going all the way around. So the walk is aperiodic but only barely, and it remembers the parity of its starting time for a long while. Laziness destroys this memory at once. This also answers the first question of the introduction: the walker on the cycle needs 43 steps to forget its start.
+
+The exercises suggest that the eigenvalue furthest from 0, other than 1 itself, sets the time scale. For a reversible chain write
+$$
+\lambda_\star = \max\{|\lambda| : \lambda \text{ an eigenvalue of } P,\ \lambda \ne 1\}, \qquad t_{\text{rel}} = \frac{1}{1 - \lambda_\star}.
+$$
+The number $1 - \lambda_\star$ is called the *absolute spectral gap* and $t_{\text{rel}}$ the *relaxation time*: it is roughly the number of steps it takes $\lambda_\star^{\,t}$ to shrink by a factor of $e$.
+
+::: {#thm-mc-relaxation}
+## Relaxation time and mixing time
+For a reversible ergodic chain on a finite state space, with $\pi_{\min}$ the smallest entry of $\pi$,
+$$
+(t_{\text{rel}} - 1)\,\ln 2 \;\le\; t_{\text{mix}} \;\le\; \Big\lceil t_{\text{rel}}\,\ln\frac{4}{\pi_{\min}} \Big\rceil
+$$
+[@levin2017, Chapter 12].
+:::
+
+::: {#exr-mc-relaxation}
+## Checking the bounds
+For the random walk on the cycle with 15 vertices (not lazy), use the eigenvalues from @exr-mc-cycle (b) to compute the relaxation time $t_{\text{rel}} = 1/(1 - \lambda_\star)$, where $\lambda_\star$ is the largest absolute value of an eigenvalue other than 1. Evaluate both bounds of @thm-mc-relaxation, and compare them with the mixing time you read off the app in @exr-mc-cycle (e).
+:::
+
+[]{#connection-to-spectral-theory}
+What makes an eigenvalue come close to 1? For a walk on a graph the answer is a *bottleneck*: a set of states that is hard to leave. The *bottleneck ratio* of a set $S$ of states is the probability that a chain started from $\pi$ leaves $S$ in one step, given that it starts in $S$:
+$$
+\Phi(S) = \frac{1}{\pi(S)}\sum_{i \in S,\ j \notin S} \pi(i)\,P(i, j).
+$$
+
+::: {#thm-mc-cheeger}
+## Bottlenecks and the second eigenvalue
+Let $P$ be reversible with respect to $\pi$, with second-largest eigenvalue $\lambda_2$, and let $\Phi_\star$ be the smallest value of $\Phi(S)$ over all sets $S$ with $\pi(S) \le \tfrac12$. Then
+$$
+\frac{\Phi_\star^{\,2}}{2} \;\le\; 1 - \lambda_2 \;\le\; 2\,\Phi_\star
+$$
+[@levin2017, Chapter 13].
+:::
+
+::: {#exr-mc-barbell}
+## The barbell
+The *barbell* in [the app](#graph-walk-app) is made of two complete graphs with 8 vertices each, the bells, and one more vertex in the middle, joined by an edge to one vertex of each bell. It has 17 vertices and 58 edges. Let $S$ be the set of 8 vertices of one bell.
+
+a. Compute $\pi(S)$ for the random walk on the barbell.
+b. Compute the bottleneck ratio $\Phi(S)$ for the lazy walk. Roughly how many steps does the walk spend in a bell before leaving it?
+c. What does @thm-mc-cheeger say about $1 - \lambda_2$? Compare with the readout $\lambda_2$ in the app, with *Graph* on *Barbell (bottleneck)*.
+d. Move *Step t* to 10. Describe the colors of the vertices. Why is the distance still close to $\tfrac12$?
+:::
+
+You should find $\Phi(S) = 1/114$: the walk spreads over its own bell within a few steps, just as it would on a complete graph, and then leaks through the middle vertex at a rate of about one crossing in a hundred steps. The theorem then gives $1 - \lambda_2 \le 0.0175$, and the app shows $1 - \lambda_2 = 0.0079$. @fig-mc-spectrum shows all the eigenvalues of the walk chosen in the app. For the barbell you can see two eigenvalues near 1, which belong to the two bells, well apart from the rest.
 
 ```{ojs}
 //| output: false
-walkSpectrumPlot = VM.plotting.persistentPlot({height: "300px"})
+walkSpectrumPlot = VM.plotting.persistentPlot({height: "280px"})
 ```
+
+:::: {#fig-mc-spectrum}
 
 ```{ojs}
 {
   const ev = walkGraph.eigenvalues
-  const index = [], colors = []
-  for (let i = 0; i < ev.length; i++) {
-    index.push(i + 1)
-    if (i === 1) {
-      colors.push(chartColors.alt)
-    } else {
-      colors.push(chartColors.fn)
-    }
-  }
+  const index = []
+  for (let i = 0; i < ev.length; i++) index.push(i + 1)
   return walkSpectrumPlot([
-    {x: index, y: ev, type: "bar", name: "eigenvalue", marker: {color: colors},
+    {x: index, y: ev, type: "bar", name: "eigenvalue", marker: {color: chartColors.fn},
       hovertemplate: "λ<sub>%{x}</sub> = %{y:.4f}<extra></extra>"}
   ], {
-    xaxis: {title: "index", dtick: 5},
-    yaxis: {title: "eigenvalue λ", range: [-1.05, 1.05]},
-    showlegend: false,
+    xaxis: {title: "index k", dtick: 5},
+    yaxis: {title: "eigenvalue λ<sub>k</sub>", range: [-1.05, 1.05]},
+    showlegend: false, margin: {t: 10},
     uirevision: walkGraphName
   })
 }
 ```
 
+The eigenvalues of the walk chosen in [the app](#graph-walk-app), largest first.
+
 ::::
 
-## Sampling from a Markov Chain
+## Averages along a chain {#sec-mc-averages}
 
-The algorithm to generate sample paths of length $n$ of a Markov chain is simple. Suppose $P$ is the transition matrix of the Markov chain with mixing time $t$.
+[]{#sampling-from-a-markov-chain}
+MCMC does not run a chain to get one sample from $\pi$. It uses the whole path. Given a function $g$ on the states, we estimate its mean under $\pi$,
+$$
+\mathbb{E}_\pi[g] = \sum_{i} \pi(i)\, g(i),
+$$
+by the average of $g$ along the first $n$ steps of the chain,
+$$
+\bar g_n = \frac1n \sum_{t=1}^{n} g(X_t).
+$$
+This is the Monte Carlo principle again, except that the samples $X_1, \ldots, X_n$ are neither independent nor, unless the chain starts from $\pi$, exactly distributed like $\pi$. Is $\bar g_n$ still a good estimator? The first thing to ask is whether it converges at all.
 
-::: {.callout-note}
-## Algorithm: Markov Chain Sampling
-
-Given a transition matrix $P$ and desired number of samples $N$:
-
-1. Start at some initial state $X_0$
-2. For $i = 0, 1, \ldots, N-1$:
-   - Generate $X_{i+1} \sim P(X_i, \cdot)$
-3. Discard the first $T$ samples and return $X_{T+1}, X_{T+2}, \ldots, X_N$
-
-We can interpret this algorithm as generating $N-T$ samples from the stationary distribution of the Markov chain. The number of samples discarded is called the **burn-in period**.
+::: {#thm-mc-ergodic}
+## The ergodic theorem
+Let $X_0, X_1, \ldots$ be an irreducible Markov chain on a finite state space, with stationary distribution $\pi$. Then for every function $g$ on the states and every starting state, with probability 1,
+$$
+\frac1n \sum_{t=1}^{n} g(X_t) \longrightarrow \mathbb{E}_\pi[g] \quad\text{as } n \to \infty
+$$
+[@norris1997, Section 1.10].
 :::
 
-One big issue with this algorithm is that the samples are highly correlated. If independence is important, selecting every $k$-th sample may be beneficial. However, this leads to a lot of wasted samples and it might not get rid of all the correlation. In practice, it is better to generate a large number of samples than to "thin" the samples.
+This is the law of large numbers for Markov chains. Notice that the theorem does not ask for aperiodicity!
 
-::: {#exm-random-walk-on-graph}
+::: {#exr-mc-ergodic}
+## Averages do not need aperiodicity
+Take the two-state chain that jumps to the other state at every step, $P = \begin{pmatrix} 0 & 1 \\ 1 & 0 \end{pmatrix}$, started in state 0.
 
-In the example below we generate a uniform distribution over $\{0, 1, \ldots, 14\}$ by generating a random walk over a cycle of length 15. 
-
-The autocorrelation plot below shows the correlation between samples at different lags, i.e., $X_i$ and $X_{i+k}$ for different values of $k$. We can see that the correlation decreases as $k$ increases and stabilizes around $k = 40$. 
-
-We can either discard the first 40 samples or select every 40th sample to reduce the correlation. If independence is important, then we should select every 40th sample. However, this leads to a lot of wasted samples and it might not get rid of all the correlation. This method is not preferred in practice. In practice, it is better to generate a large number of samples than to "thin" the samples.
-
+a. Find the distribution $\mu_n$ of $X_n$. Does it converge?
+b. Let $g(i) = i$, so that $\bar g_n = \frac1n\sum_{t=1}^n g(X_t)$ is the fraction of the first $n$ steps spent in state 1. Find $\bar g_n$. Does it converge, and is the limit $\mathbb{E}_\pi[g]$?
 :::
+
+::: {#exr-mc-return}
+## Return times
+Let $\pi$ be the stationary distribution of an irreducible chain, and fix a state $i$. Take $g$ to be the indicator of $i$, so that $\bar g_n$ is the fraction of the first $n$ steps spent at $i$.
+
+a. By @thm-mc-ergodic, what is the long-run fraction of time the chain spends at $i$?
+b. The chain returns to $i$ again and again. If the returns are $m_i$ steps apart on average, what fraction of the time does the chain spend at $i$? Conclude that $m_i = 1/\pi(i)$.
+c. A knight starts in a corner of an empty chessboard and makes random moves: at each step, each of its legal moves is equally likely. A knight in a corner has 2 legal moves, and over the 64 squares the numbers of legal moves add up to 336. How many moves does the knight take, on average, to come back to its corner?
+:::
+
+You should find that the knight returns after 168 moves on average, and we did not have to play a single game to find out! The identity $m_i = 1/\pi(i)$ holds for every irreducible chain on a finite state space [@levin2017, Section 1.5].
+
+### The variance of an average {#sec-mc-variance}
+
+[]{#central-limit-theorem-for-markov-chains}
+So $\bar g_n$ converges. How fast? For independent samples the answer is the standard error $\sigma/\sqrt n$, and its derivation used independence to drop the covariances between the samples ([Estimating $\pi$](../estimating-pi/#exr-pi-variance)). Along a chain we have to keep them. To isolate their effect, let us start the chain from its stationary distribution, so that every $X_t$ has distribution $\pi$. Write
+$$
+\sigma^2 = \text{Var}_\pi(g) = \sum_i \pi(i)\,\big(g(i) - \mathbb{E}_\pi[g]\big)^2
+$$
+for the variance of $g$ under $\pi$, and
+$$
+\rho_k = \frac{\text{Cov}\big(g(X_0), g(X_k)\big)}{\sigma^2}
+$$
+for the *autocorrelation* of $g$ at lag $k$.
+
+::: {#exr-mc-variance}
+## The variance of an average
+Let $X_0, X_1, \ldots$ be a Markov chain started from its stationary distribution $\pi$. For a function $g$ on the states, let $\sigma^2 = \text{Var}(g(X_0))$, let $\rho_k = \text{Cov}(g(X_0), g(X_k))/\sigma^2$, and let $\bar g_n = \frac1n\sum_{t=1}^n g(X_t)$.
+
+a. Why does $\text{Cov}(g(X_s), g(X_t))$ depend only on $|t - s|$?
+b. Show that
+$$
+\text{Var}(\bar g_n) = \frac{\sigma^2}{n}\left(1 + 2\sum_{k=1}^{n-1}\Big(1 - \frac kn\Big)\rho_k\right).
+$$
+c. Suppose $|\rho_k| \le C\alpha^k$ for some constants $C$ and $\alpha < 1$. What does the bracket in (b) tend to as $n \to \infty$?
+d. Call the limit in (c) $\tau$. What is $\tau$ for independent samples? How many independent samples from $\pi$ give an average with the same variance as $n$ steps of the chain?
+:::
+
+::: {#def-mc-autocorrelation-time}
+## Autocorrelation time and effective sample size
+The *integrated autocorrelation time* of $g$ is
+$$
+\tau = 1 + 2\sum_{k=1}^{\infty} \rho_k,
+$$
+and the *effective sample size* of $n$ steps of the chain is $n/\tau$.
+:::
+
+::: {.callout-important title="A chain is worth $n/\tau$ samples"}
+For large $n$, the average of $g$ over $n$ steps of a chain has standard error
+$$
+\text{SE}(\bar g_n) \approx \sigma\sqrt{\frac{\tau}{n}},
+$$
+the standard error of $n/\tau$ independent samples. The rate is still $n^{-1/2}$. The correlation changes only the constant.
+:::
+
+### Eigenfunctions {#sec-mc-eigenfunctions}
+
+Can we compute $\tau$? In general the autocorrelations are as hard to find as the powers of $P$. But for one kind of function they come for free. Think of a function $g$ on the states as a column vector. Then
+$$
+(Pg)(i) = \sum_j P(i, j)\, g(j) = \mathbb{E}\big[g(X_{t+1}) \mid X_t = i\big]
+$$
+is the expected value of $g$ one step after the chain is at $i$. We call $g$ an *eigenfunction* of the chain if $Pg = \lambda g$ for some number $\lambda$.
+
+::: {#exr-mc-eigenfunction}
+## The autocorrelation of an eigenfunction
+Let $P$ be the transition matrix of a chain $X_0, X_1, \ldots$ started from its stationary distribution $\pi$, and let $g$ be a real function on the states with $Pg = \lambda g$ for a real number $\lambda$ with $|\lambda| < 1$.
+
+a. Show that $\mathbb{E}[g(X_{t+1}) \mid X_t] = \lambda\, g(X_t)$, and then that $\mathbb{E}[g(X_{t+k}) \mid X_t] = \lambda^k g(X_t)$.
+b. Show that $\mathbb{E}_\pi[g] = 0$. (Compute $\pi P g$ in two ways.)
+c. Show that the autocorrelation of $g$ at lag $k$ is $\rho_k = \lambda^k$.
+d. Show that the integrated autocorrelation time of $g$ is $\tau = \dfrac{1 + \lambda}{1 - \lambda}$.
+e. Evaluate $\tau$ for $\lambda = 0.9$, $\lambda = 0$ and $\lambda = -0.9$. What does $\tau < 1$ mean?
+:::
+
+You should find
+$$
+\tau = \frac{1 + \lambda}{1 - \lambda}.
+$$
+An eigenvalue near 1 makes $\tau$ large, as we would expect: the chain moves slowly, and consecutive values of $g$ are nearly equal. But a negative eigenvalue makes $\tau$ smaller than 1, and then the chain *beats* independent sampling! Consecutive values of $g$ are negatively correlated, so their errors cancel. This is the idea behind the antithetic variates of [Variance reduction](../variance-reduction/). Now we can answer the second question of the introduction.
+
+::: {#exr-mc-cycle-tau}
+## What are 5000 steps worth?
+Consider the random walk on the cycle with 15 vertices $0, 1, \ldots, 14$, whose stationary distribution is uniform. By @exr-mc-cycle (a) the functions $g_j(x) = \cos(2\pi j x/15)$ are eigenfunctions with eigenvalues $\lambda_j = \cos(2\pi j/15)$.
+
+a. Show that $\text{Var}_\pi(g_j) = \tfrac12$ for $j = 1, \ldots, 7$. (Use $\cos^2\theta = \tfrac12(1 + \cos 2\theta)$; by @exr-mc-eigenfunction (b), an eigenfunction with eigenvalue other than 1 has mean zero.)
+b. Compute the integrated autocorrelation time $\tau$ of $g_1$, the effective sample size of 5000 steps of the walk, and the standard error of the average of $g_1$ over them.
+c. Do the same for $g_7$. Check that $g_7(x) = (-1)^x \cos(\pi x/15)$, and explain in words why its consecutive values are negatively correlated.
+d. In [Mixing time](#sec-mc-mixing) the eigenvalue $\lambda_7$ was the reason this walk mixes slowly. Is a chain that mixes slowly always a poor estimator?
+:::
+
+You should find $\tau = \cot^2(\pi/15) \approx 22.1$ for $g_1$, so 5000 steps of the walk are worth about 226 independent samples, and the standard error is $0.047$ instead of $0.01$. For $g_7$ we get $\tau \approx 0.011$, and the same 5000 steps are worth more than 450,000 independent samples! So the same chain is twenty times worse than independent sampling for one function and ninety times better for another. And the eigenvalue $\lambda_7 \approx -0.978$, which slows down the convergence of the *distribution*, speeds up the convergence of *averages*.
+
+A general function is a combination of eigenfunctions. For a reversible chain, @thm-reversibility-symmetry lets us write $g = \mathbb{E}_\pi[g] + \sum_{k \ge 2} a_k f_k$ with the $f_k$ orthonormal under $\pi$, so that the variance of $g$ splits as $\sigma^2 = \sum_{k \ge 2} a_k^2$, and
+$$
+\tau = \sum_{k \ge 2} \frac{a_k^2}{\sigma^2}\cdot\frac{1 + \lambda_k}{1 - \lambda_k}.
+$$
+The autocorrelation time of $g$ is a weighted average of those of the eigenfunctions, with weights given by how much of the variance of $g$ each eigenfunction carries. In particular $\tau \le (1 + \lambda_2)/(1 - \lambda_2)$ for every $g$: the second eigenvalue decides the worst case.
+
+::: {#exr-mc-visits}
+## How often is a vertex visited?
+For the random walk on the cycle with 15 vertices, let $g$ be the indicator of the vertex 0, so that $\bar g_n$ is the fraction of the first $n$ steps spent at 0, an estimate of $\pi(0) = 1/15$. With $g_j(x) = \cos(2\pi j x/15)$ and $\lambda_j = \cos(2\pi j/15)$ as in @exr-mc-cycle-tau,
+$$
+g = \frac{1}{15} + \frac{2}{15}\sum_{j=1}^{7} g_j,
+$$
+and under the uniform distribution the $g_j$ are uncorrelated with each other, with the same variance.
+
+a. Show that the autocorrelation of $g$ at lag $k$ is $\rho_k = \frac17\sum_{j=1}^{7}\lambda_j^{\,k}$.
+b. Show that the integrated autocorrelation time of $g$ is $\tau = \frac17\sum_{j=1}^{7}\cot^2(\pi j/15)$. Evaluate it using the identity $\sum_{j=1}^{n-1}\cot^2(\pi j/n) = \frac{(n-1)(n-2)}{3}$.
+c. Find the standard error of the fraction of 5000 steps spent at vertex 0. How large is it compared to $1/15$?
+d. Compute $\rho_1$ directly from the definition, using the fact that the walker is never at vertex 0 at two consecutive times. It is negative. Why does this not contradict $\tau > 1$?
+:::
+
+You should find $\tau = 13/3$, and a standard error of about $0.0073$, which is $11\%$ of $1/15$.
+
+The central limit theorem also survives the correlation, with $\sigma^2\tau$ in place of $\sigma^2$.
+
+::: {#thm-clt-markov}
+## The central limit theorem for Markov chains
+Let $X_0, X_1, \ldots$ be an ergodic Markov chain on a finite state space, with stationary distribution $\pi$, started from any state. For every function $g$ on the states,
+$$
+\sqrt{n}\,\big(\bar g_n - \mathbb{E}_\pi[g]\big) \xrightarrow{\ d\ } \mathcal{N}\big(0,\ \sigma^2\tau\big),
+$$
+where $\sigma^2 = \text{Var}_\pi(g)$ and $\tau$ is the integrated autocorrelation time of $g$ [@jones2004].
+:::
+
+So an approximate 95% confidence interval for $\mathbb{E}_\pi[g]$ is $\bar g_n \pm 1.96\,\sigma\sqrt{\tau/n}$. If we forget the correlation and use the *naive* standard error $s/\sqrt n$, with $s$ the sample standard deviation of the values $g(X_t)$, the interval is wrong by a factor of $\sqrt\tau$. The app below shows what this does. It runs the walk on the cycle with 15 vertices for $N$ steps from vertex 0, and averages a function $g$ along the path. The upper panel shows the autocorrelations of $g$: the bars are estimated from the path, and the line is exact. The lower panel shows $g(X_t)$ over the first 300 steps.
 
 ```{ojs}
 //| output: false
-// Square: the cycle spans [-1.25, 1.25]^2 at equal scales.
-mcCyclePlot = VM.plotting.persistentPlot({aspectRatio: 1})
-mcBurnInPlot = VM.plotting.persistentPlot({height: "320px"})
-mcThinPlot = VM.plotting.persistentPlot({height: "320px"})
-mcTraceShortPlot = VM.plotting.persistentPlot({height: "320px"})
-mcTraceLongPlot = VM.plotting.persistentPlot({height: "320px"})
-mcRunningPlot = VM.plotting.persistentPlot({height: "380px"})
-mcAcfPlot = VM.plotting.persistentPlot({height: "380px"})
-
-// A simple random walk on the 15-cycle: 5000 steps from vertex 0, each
-// step to one of the two neighbours with probability 1/2.
-mcCycleN = 15
-mcWalk = cycleWalk(VM.sampling.seededRandom(3), mcCycleN, 5000)
-
-function mcFrequencyFigure(plot, walk, title) {
-  const vertices = []
-  for (let v = 0; v < mcCycleN; v++) vertices.push(v)
-  return VM.plotting.plotWithLegend(plot, [
-    {x: vertices, y: visitFrequencies(walk, mcCycleN), type: "bar", name: "Frequency", marker: {color: chartColors.fn}},
-    {x: [-0.5, mcCycleN - 0.5], y: [1 / mcCycleN, 1 / mcCycleN], type: "scatter", mode: "lines", name: "Expected",
-      line: {color: chartColors.alt, dash: "dash", width: 2}}
-  ], {title: {text: title}, margin: {t: 40}, xaxis: {title: "Nodes"}, yaxis: {title: "Frequency"},
-    legend: {orientation: "h", y: -0.25}})
+cycleSize = 15
+cycleMaxSteps = 10000
+cycleMaxLag = 60
+cycleTraceLength = 300
+cycleDefaults = ({seed: 3, n: 5000, g: "slow"})
+cycleP = cycleMatrix(cycleSize)
+cycleUniform = {
+  const out = []
+  for (let i = 0; i < cycleSize; i++) out.push(1 / cycleSize)
+  return out
 }
+// The functions averaged along the path, as tables over the vertices, with
+// their means under the uniform distribution.
+cycleFunctions = [
+  {key: "slow", label: "cos(2πx/15)", table: cycleMode(cycleSize, 1), mean: 0},
+  {key: "fast", label: "cos(14πx/15)", table: cycleMode(cycleSize, 7), mean: 0},
+  {key: "vertex", label: "1 at vertex 0, else 0", table: vertexIndicator(cycleSize, 0), mean: 1 / cycleSize}
+]
+cycleTraceOptions = ["Sample autocorrelation", "Exact autocorrelation", "g along the path"]
+cycleTraceColors = new Map([
+  ["Sample autocorrelation", chartColors.accent2],
+  ["Exact autocorrelation", chartColors.alt],
+  ["g along the path", chartColors.fn]
+])
+```
 
-function mcTraceFigure(plot, count) {
-  const steps = []
-  for (let i = 0; i < count; i++) steps.push(i)
-  return plot([{x: steps, y: mcWalk.slice(0, count), type: "scattergl", mode: "markers",
-    marker: {color: chartColors.fn, size: 2}, hoverinfo: "skip"}], {
-    title: {text: `Trace plot of walk (${count} steps)`}, margin: {t: 40}, showlegend: false,
-    xaxis: {title: "Step"}, yaxis: {title: "Node"}
+<div class="vm-app" id="cycle-app">
+
+<div class="ojs-panel ojs-row">
+
+```{ojs}
+viewof cycleFunction = {
+  const wanted = String(VM.ui.urlParam("cycle_g", cycleDefaults.g))
+  let initial = cycleFunctions[0]
+  for (const option of cycleFunctions) {
+    if (option.key === wanted) initial = option
+  }
+  return Inputs.select(cycleFunctions, {label: "Function g(x)", format: option => option.label, value: initial})
+}
+```
+
+```{ojs}
+// Runs a fresh walk. The first run (on page load) uses the seed in the URL,
+// so a shared link reproduces the same walk.
+viewof cycleRedraw = {
+  const button = Inputs.button("Run again", {value: 0, reduce: v => v + 1})
+  button.classList.add("ojs-end")
+  return button
+}
+```
+
+</div>
+
+```{ojs}
+//| output: false
+cycleSeed = {
+  if (cycleRedraw === 0) return VM.ui.urlParam("cycle_seed", cycleDefaults.seed)
+  return Math.floor(Math.random() * 1e9)
+}
+```
+
+```{ojs}
+//| output: false
+// The whole walk, drawn once per seed: the slider only chooses how many of
+// its steps to use, and the selector which function to read along it.
+cyclePath = cycleWalk(VM.sampling.seededRandom(cycleSeed), cycleSize, cycleMaxSteps)
+```
+
+```{ojs}
+//| output: false
+// g(X_1), ..., g(X_N).
+cycleValues = valuesAlong(cyclePath.slice(1, cycleSteps + 1), cycleFunction.table)
+cycleStats = chainAverage(cycleValues)
+cycleExact = exactAutocorrelation(cycleP, cycleUniform, cycleFunction.table, cycleMaxLag)
+```
+
+```{ojs}
+//| output: false
+cyclePlot = VM.plotting.persistentPlot()
+```
+
+```{ojs}
+//| output: false
+cycleShow = new Set(cycleTraces)
+```
+
+<div class="ojs-chart-block">
+
+```{ojs}
+{
+  const shown = Math.min(cycleTraceLength, cycleSteps)
+  const steps = [], lags = []
+  for (let t = 1; t <= shown; t++) steps.push(t)
+  for (let k = 0; k <= cycleMaxLag; k++) lags.push(k)
+  const sample = VM.mcmc.autocorrelation(cycleValues, cycleMaxLag)
+
+  const data = []
+  if (cycleShow.has("g along the path")) {
+    data.push({x: steps, y: cycleValues.slice(0, shown), type: "scatter", mode: "lines+markers", name: "g along the path", showlegend: false,
+      xaxis: "x2", yaxis: "y2", line: {color: chartColors.fn, width: 1}, marker: {color: chartColors.fn, size: 3},
+      hovertemplate: "t = %{x}<br>g = %{y:.3f}<extra></extra>"})
+  }
+  if (cycleShow.has("Sample autocorrelation")) {
+    data.push({x: lags, y: sample, type: "bar", width: 0.6, name: "Sample autocorrelation", showlegend: false,
+      marker: {color: VM.plotting.alpha(chartColors.accent2, 0.7)},
+      hovertemplate: "lag %{x}<br>sample ρ = %{y:.3f}<extra></extra>"})
+  }
+  if (cycleShow.has("Exact autocorrelation")) {
+    data.push({x: lags, y: cycleExact, type: "scatter", mode: "lines+markers", name: "Exact autocorrelation", showlegend: false,
+      line: {color: chartColors.alt, width: 1.5}, marker: {color: chartColors.alt, size: 4},
+      hovertemplate: "lag %{x}<br>exact ρ = %{y:.3f}<extra></extra>"})
+  }
+
+  // The lower panel's axes copy mathviz's axis chrome (it themes only the
+  // first x/y pair); this cell re-runs on a theme toggle through chartColors.
+  const themed = VM.plotting.layout()
+  return cyclePlot(data, {
+    xaxis: {range: [-0.6, cycleMaxLag + 0.6], title: "lag k", anchor: "y"},
+    yaxis: {domain: [0.58, 1], range: [-1.1, 1.1], title: "autocorrelation ρ<sub>k</sub>"},
+    xaxis2: {...themed.xaxis, range: [0, cycleTraceLength + 1], title: {...themed.xaxis.title, text: "step t"}, anchor: "y2"},
+    yaxis2: {...themed.yaxis, domain: [0, 0.42], range: [-1.1, 1.1], title: {...themed.yaxis.title, text: "g(X<sub>t</sub>)"}, anchor: "x2"},
+    hovermode: "closest",
+    uirevision: "static",
+    autosize: true
   })
 }
 ```
 
 ```{ojs}
-{
-  const xs = [], ys = [], labels = [], edgeX = [], edgeY = []
-  for (let v = 0; v < mcCycleN; v++) {
-    const angle = 2 * Math.PI * v / mcCycleN
-    xs.push(Math.cos(angle))
-    ys.push(Math.sin(angle))
-    labels.push(String(v))
-  }
-  for (let v = 0; v < mcCycleN; v++) {
-    const w = (v + 1) % mcCycleN
-    edgeX.push(xs[v], xs[w], null)
-    edgeY.push(ys[v], ys[w], null)
-  }
-  const hidden = {showticklabels: false, showgrid: false, zeroline: false, showline: false, ticks: ""}
-  return mcCyclePlot([
-    {x: edgeX, y: edgeY, type: "scatter", mode: "lines", line: {color: chartColors.muted, width: 1.5}, hoverinfo: "skip"},
-    {x: xs, y: ys, text: labels, type: "scatter", mode: "markers+text", textposition: "middle center", hoverinfo: "skip",
-      textfont: {color: chartColors.ink}, marker: {size: 26, color: VM.plotting.alpha(chartColors.fn, 0.3), line: {color: chartColors.fn, width: 1}}}
-  ], {title: {text: `Generating 5000 samples on the ${mcCycleN}-cycle`}, margin: {t: 40}, showlegend: false,
-    xaxis: {...hidden, range: [-1.25, 1.25]}, yaxis: {...hidden, range: [-1.25, 1.25], scaleanchor: "x"}})
+viewof cycleTraces = {
+  const items = []
+  for (const label of cycleTraceOptions) items.push({label, color: cycleTraceColors.get(label)})
+  return VM.ui.legendOverlay(items, {value: cycleTraceOptions, corner: "top-right"})
 }
 ```
 
-::: {layout-ncol=2}
+<div class="ojs-chart-controls">
 
 ```{ojs}
-mcFrequencyFigure(mcBurnInPlot, mcWalk.slice(100), "Discarding first 100 samples")
-```
-
-```{ojs}
-{
-  return mcFrequencyFigure(mcThinPlot, thin(mcWalk, 100, 20), "Keeping only every 20th sample")
+viewof cycleSteps = {
+  const initial = Math.min(cycleMaxSteps, Math.max(100, Math.round(VM.ui.urlParam("cycle_n", cycleDefaults.n))))
+  const slider = Inputs.range([100, cycleMaxSteps], {step: 100, value: initial, label: "Steps N"})
+  slider.classList.add("ojs-fill")
+  return slider
 }
 ```
 
-:::
-
-## Reversible Markov Chains
-
-A Markov chain is **reversible** with respect to a distribution $\pi$ if the following holds:
-$$\pi_i P(i, j) = \pi_j P(j, i) \quad \text{for all } i, j.$$ {#eq-reversible}
-
-This is saying that the probability of transitioning from $x$ to $y$ is the same as the probability of transitioning from $y$ to $x$. @eq-reversible is known as the **detailed balance equation**. 
-
-::: {#thm-detailed-balance}
-
-**(Detailed Balance Equation).** If a Markov chain is reversible with respect to a distribution $\pi$, then $\pi$ is a stationary distribution of the Markov chain.
-
-:::
-
-::: {.proof}
-Suppose the Markov chain is reversible with respect to $\pi$. Then,
-$$
-\begin{aligned}
-(\pi P)_i &= \sum_j \pi_j P(j, i) \\
-&= \sum_j \pi_i P(i, j) \\
-&= \pi_i \sum_j P(i, j) \\
-&= \pi_i.
-\end{aligned}
-$$
-Thus, $\pi$ is the stationary distribution of the Markov chain.
-:::
-
-@eq-reversible is a sufficient but not necessary condition for $\pi$ to be the stationary distribution of the Markov chain. You can have a Markov chain with a stationary distribution that is not reversible.
-
-Note that we did not use any properties of the Markov chain in the proof of the theorem, except that the row sum of the transition matrix is $1$. A better way to phrase this theorem would be to say that "if the row sum of the transition matrix is $1$ and the detailed balance equation holds, then $\pi$ is an eigenvector of the transition matrix with eigenvalue $1$."
-
-::: {#exm-random-walks-on-graphs}
-
-**Random Walks on Graphs.** Consider a graph $G = (V, E)$ with vertices $V$ and edges $E$. Let $P(i, j) = 1/\deg(i)$ if $(i, j) \in E$ and $0$ otherwise, where $\deg(i)$ is the degree of vertex $i$. Then, the stationary distribution of the Markov chain is $\pi_i = \deg(i)/(2|E|)$, where $|E|$ is the number of edges in the graph.
-
-The Markov chain is reversible with respect to $\pi$. Consider two vertices $i$ and $j$. If $(i, j) \in E$, then
-$$
-\begin{aligned}
-\pi_i P(i, j) &= \frac{\deg(i)}{2|E|} \cdot \frac{1}{\deg(i)} \\
-&= \frac{1}{2|E|} \\
-&= \frac{\deg(j)}{2|E|} \cdot \frac{1}{\deg(j)} \\
-&= \pi_j P(j, i).
-\end{aligned}
-$$
-If $(i, j) \notin E$, then $\pi_i P(i, j) = \pi_j P(j, i) = 0$.
-:::
-
-Many Markov chains encountered in practice are reversible with respect to some distribution. It is much easier to check the detailed balance equation than to compute the stationary distribution directly. Moreover, reversible Markov chains can be analyzed using spectral methods and we can find good bounds on their mixing time.
-
-### Reversibility and Symmetry 
-
-::: {#thm-reversibility-symmetry}
-
-If a Markov chain is reversible with respect to a distribution $\pi$, then the matrix 
-$$Q = \text{diag}(\sqrt{\pi}) \: P \: \text{diag}(\sqrt{\pi^{-1}})$$
-is symmetric. In particular, $P$ is similar to the symmetric matrix $Q$ and hence has real eigenvalues.
-
-:::
-
-::: {.proof}
-This is because 
-$$
-\begin{aligned}
-Q(i, j) 
-&= \sqrt{\pi_i} P(i, j) \sqrt{\pi_j^{-1}} \\
-&= \sqrt{\pi_i} \frac{\pi_j P(j, i)}{\pi_i} \sqrt{\pi_j^{-1}} \\
-&= \sqrt{\pi_j} P(j, i) \sqrt{\pi_i^{-1}} \\
-&= Q(j, i).
-\end{aligned}
-$$
-Thus, $Q$ is symmetric.
-:::
-
-Now suppose $\mathbf{v}$ is a left eigenvector of $Q$ with eigenvalue $\lambda$. Then,
-$$
-\begin{aligned}
-\mathbf{v} Q &= \lambda \mathbf{v} \\
-\mathbf{v} \text{diag}(\sqrt{\pi}) \: P \: \text{diag}(\sqrt{\pi^{-1}}) &= \lambda \mathbf{v} \\
-\implies \mathbf{v} \text{diag}(\sqrt{\pi}) \: P &= \lambda \mathbf{v} \: \text{diag}(\sqrt{\pi}).
-\end{aligned}
-$$
-
-Hence, $\mathbf{v} \text{diag}(\sqrt{\pi})$ will be an eigenvector of $P$ with the same eigenvalue. As $Q$ is symmetric, it has real eigenvalues and orthogonal eigenvectors. It is easier to do spectral analysis of $Q$ and use that to deduce properties of $P$. For example, we can find the eigenvector corresponding to the largest eigenvalue of $Q$ by solving the optimization problem
-$$\mathbf{v} = \underset{\mathbf{x} \neq 0}{\text{arg max}} \frac{\mathbf{x}^T Q \mathbf{x}}{\mathbf{x}^T \mathbf{x}}.$$
-
-Multiplying the above vector $\mathbf{v}$ by $\text{diag}(\sqrt{\pi})$ gives us the stationary distribution for $P$.
-
-## Transition Kernels
-
-The sample spaces we encounter in MCMC methods are not discrete but continuous. Instead of a transition matrix, we use a **transition kernel** $K(x, y)$ that gives the "probability density for transitioning from state $x$ to state $y$". The transition kernel satisfies the equation:
-$$\mathbb{P}(X_{n+1} \in A \mid X_n = x) = \int_{A} K(x, y) \, dy.$$
-
-All the properties of Markov chains that we discussed earlier can be extended to transition kernels, but the definitions become more technical. The fundamental theorem of Markov chains becomes:
-
-::: {#thm-fundamental-theorem-kernels}
-
-**(Fundamental Theorem of Markov Chains for Kernels).** If a Markov chain with transition kernel $K$ is 
-
-1. **$\phi$-Irreducible**: There exists a measure $\phi$ such that for all sets $A$ with $\phi(A) > 0$ and all $x$, there exists $n$ such that $\mathbb{P}(X_n \in A \mid X_0 = x) > 0$.
-2. **Positive Harris recurrent**: The chain returns to every set of positive $\phi$-measure with probability 1 and the expected return time is finite.
-3. **Aperiodic**: The chain is not confined to a periodic structure (often verified by showing that for some set with positive measure, return times have GCD equal to 1, or by establishing a minorization condition).
-
-Then, the Markov chain has a unique stationary distribution $\Pi$ and for all initial distributions $\pi_0$, 
-$$\|\pi_0 K^n - \Pi\|_{TV} \to 0 \quad \text{as } n \to \infty,$$
-where $\|\cdot\|_{TV}$ denotes the total variation distance.
-
-:::
-
-::: {.callout-note}
-## Practical Verification
-In practice, these conditions can be difficult to verify directly. For MCMC algorithms, aperiodicity is often ensured by design (e.g., having positive probability of staying in place), and irreducibility/positive recurrence are verified through properties of the target distribution and the proposal mechanism.
-:::
-
-## Central Limit Theorem for Markov Chains
-
-A primary motivation for MCMC methods is to estimate expectations of the form $\mathbb{E}_\Pi[g(X)]$ for some function $g: \Omega \to \mathbb{R}$, where $\Pi$ is the stationary distribution. For example, we might want to compute the mean, variance, or higher moments of the stationary distribution.
-
-### Sample Mean Estimator
-
-Given a Markov chain $X_0, X_1, \ldots, X_n$ with stationary distribution $\Pi$, the **sample mean estimator** for $\mathbb{E}_\Pi[g(X)]$ is
-$$\bar{g}_n = \frac{1}{n} \sum_{i=1}^{n} g(X_i).$$
-
-By the ergodic theorem for Markov chains, if the chain is ergodic, then $\bar{g}_n \to \mathbb{E}_\Pi[g(X)]$ almost surely as $n \to \infty$. However, for practical purposes, we need to understand the *rate* of convergence and quantify the uncertainty in our estimate.
-
-### Variance of the Sample Mean
-
-To analyze the quality of our estimator, we compute its variance. Assuming the chain has reached stationarity (i.e., $X_i \sim \Pi$ for all $i$), we have:
-$$\text{Var}(\bar{g}_n) = \text{Var}\left(\frac{1}{n} \sum_{i=1}^{n} g(X_i)\right) = \frac{1}{n^2} \sum_{i=1}^{n} \sum_{j=1}^{n} \text{Cov}(g(X_i), g(X_j)).$$
-
-Unlike independent samples, Markov chain samples are correlated. Splitting the sum into diagonal and off-diagonal terms:
-$$\text{Var}(\bar{g}_n) = \frac{1}{n^2} \left[ \sum_{i=1}^{n} \text{Var}(g(X_i)) + 2\sum_{i=1}^{n} \sum_{j > i} \text{Cov}(g(X_i), g(X_j)) \right].$$
-
-By stationarity, $\text{Var}(g(X_i)) = \sigma_g^2$ for all $i$, and $\text{Cov}(g(X_i), g(X_j))$ depends only on $|j - i|$. Let $\gamma_k = \text{Cov}(g(X_0), g(X_k))$ denote the **lag-$k$ autocovariance**. Then:
-$$\text{Var}(\bar{g}_n) = \frac{\sigma_g^2}{n} + \frac{2}{n^2} \sum_{k=1}^{n-1} (n-k) \gamma_k.$$
-
-For large $n$, this simplifies to:
-$$\text{Var}(\bar{g}_n) \approx \frac{1}{n} \left( \sigma_g^2 + 2\sum_{k=1}^{\infty} \gamma_k \right) = \frac{\sigma_{\text{asy}}^2}{n},$$
-
-where $\sigma_{\text{asy}}^2 = \sigma_g^2 + 2\sum_{k=1}^{\infty} \gamma_k$ is called the **asymptotic variance**.
-
-### Geometric Ergodicity
-
-For the variance of the sample mean to decrease as $O(1/n)$, we need the sum $\sum_{k=1}^{\infty} \gamma_k$ to converge. This requires the autocovariances to decay sufficiently fast.
-
-::: {#def-geometric-ergodicity}
-
-A Markov chain with stationary distribution $\Pi$ is called **geometrically ergodic** if there exist constants $C > 0$ and $\rho \in (0, 1)$ such that for all initial states $x$:
-$$\| \mathbb{P}(X_n \in \cdot \mid X_0 = x) - \Pi(\cdot) \|_{\text{TV}} \leq C(x) \rho^n,$$
-
-where $C(x)$ may depend on the initial state $x$.
-
-:::
-
-Geometric ergodicity implies that the chain converges to its stationary distribution at an exponential rate. This condition is stronger than ordinary ergodicity and has important consequences for estimation.
-
-::: {.callout-tip}
-## Geometric Ergodicity and Covariance Decay
-If a Markov chain is geometrically ergodic, then the autocovariances $\gamma_k$ decay exponentially fast: $|\gamma_k| \leq C' \rho^k$ for some constants $C'$ and $\rho \in (0, 1)$. This ensures that $\sum_{k=1}^{\infty} |\gamma_k| < \infty$, so the asymptotic variance $\sigma_{\text{asy}}^2$ is finite.
-:::
-
-### Central Limit Theorem
-
-Under geometric ergodicity, we have a central limit theorem analogous to the CLT for independent samples:
-
-::: {#thm-clt-markov}
-
-**(CLT for Geometrically Ergodic Chains).** Let $X_0, X_1, \ldots$ be a geometrically ergodic Markov chain with stationary distribution $\Pi$. Let $g: \Omega \to \mathbb{R}$ be a function with $\mathbb{E}_\Pi[g(X)^2] < \infty$. Then:
-$$\sqrt{n}\left(\bar{g}_n - \mathbb{E}_\Pi[g(X)]\right) \xrightarrow{d} \mathcal{N}(0, \sigma_{\text{asy}}^2),$$
-
-where $\sigma_{\text{asy}}^2 = \sigma_g^2 + 2\sum_{k=1}^{\infty} \gamma_k$ is the asymptotic variance.
-
-:::
-
-This theorem tells us that even though MCMC samples are correlated, the sample mean is still asymptotically normal. The key difference from independent sampling is that the variance is inflated by the factor 
-$$\tau = \frac{\sigma_{\text{asy}}^2}{\sigma_g^2} = 1 + 2\sum_{k=1}^{\infty} \frac{\gamma_k}{\sigma_g^2},$$
-
-which is called the **integrated autocorrelation time**. To achieve the same precision as $n$ independent samples, we need approximately $n \cdot \tau$ MCMC samples.
-
-::: {.callout-important}
-## Practical Implications
-1. **Effective Sample Size (ESS)**: The effective sample size is $n_{\text{eff}} = n / \tau$, representing the equivalent number of independent samples.
-2. **Confidence Intervals**: Standard errors for MCMC estimates should use $\sigma_{\text{asy}}/\sqrt{n}$ rather than $\sigma_g/\sqrt{n}$.
-3. **Chain Design**: Algorithms that mix faster (smaller $\tau$) produce more efficient estimates.
-:::
-
-## Analyzing Convergence of Markov Chains
-
-::: {.callout-warning}
-## Chapter Under Revision
-**This chapter is currently being rewritten and may contain incomplete or outdated content. 
-Please see lecture notes.**
-:::
-
-
-In practice we need to decide how many samples to burn and how many samples to generate. We use various heuristics to decide this.
-
-::: {.callout-note}
-## Algorithm: Trace Plot Analysis
-
-To assess convergence of a Markov chain:
-
-1. Generate a long chain of samples $X_1, X_2, \ldots, X_N$
-2. Plot the sequence of samples against time
-3. Look for:
-   - Stabilization around a central value
-   - Absence of trends or drifts
-   - Consistent variability across the chain
-4. If the chain appears to have converged, determine burn-in period
-:::
-
-### Trace Plots
-
-A trace plot is simply a scatter plot of the samples generated by the Markov chain. It is useful to see if the Markov chain has converged. If the Markov chain has converged, the trace plot should look like a cloud of points. If the Markov chain has not converged, the trace plot will show a trend.
-
-Below are the trace plots for @exm-random-walk-on-graph. We can see that the chain does not look uniform even after 1000 samples but after 5000 samples it is starting to look uniform.
-
-
-::: {layout-ncol=2}
+</div>
 
 ```{ojs}
-mcTraceFigure(mcTraceShortPlot, 1000)
+VM.ui.statRow([
+  {label: "Average of g", value: cycleStats.mean.toFixed(4), title: "The average of g over the first N steps of the walk"},
+  {label: "Naive SE", value: cycleStats.naiveError.toFixed(4), title: "s / √N, the standard error if the N values were independent"},
+  {label: "|average − mean|", value: Math.abs(cycleStats.mean - cycleFunction.mean).toFixed(4), title: `The mean of g under the uniform distribution is ${cycleFunction.mean === 0 ? "0" : "1/15"}`},
+  {label: "Lag-1 autocorr.", value: cycleStats.lagOne.toFixed(3), title: "The sample autocorrelation of g at lag 1"}
+])
 ```
 
-```{ojs}
-mcTraceFigure(mcTraceLongPlot, mcWalk.length)
-```
+</div>
 
-:::
-### Running Average
-
-The **running average** (also called cumulative mean) is the average of the first $n$ samples:
-$$\bar{x}_n = \frac{1}{n}\sum_{i=1}^n x_i$$
-
-Running averages are a simple diagnostic tool for assessing MCMC convergence. If a chain has converged, the running average should stabilize around the true mean, with consistent behavior across different starting points.
-
-::: {.callout-warning}
-## Important Limitations of Running Averages
-
-Running averages have critical limitations:
-
-1. **False stability**: Can appear stable even when the chain hasn't converged.
-2. **Slow detection**: Respond slowly to changes due to their cumulative nature.  
-3. **Masking effect**: Early samples heavily influence the average, hiding later issues.
-4. **Limited scope**: Don't reveal whether the chain explores the full distribution.
-
-**Key insight**: Running averages are better at detecting non-convergence than confirming convergence. Always use alongside other diagnostics.
-:::
-
-#### Effective Usage Strategy
-
-**Signs of convergence:**
-
-- Running averages from different starting points converge to similar values.
-- Stabilization occurs consistently regardless of where you start.
-- Absence of persistent trends or sudden jumps.
-
-**Signs of problems:**
-
-- Persistent drift or trending behavior.
-- Different stabilization points from different starting points.
-- Large jumps indicating the chain is moving between regions.
-
-Use running averages as **supporting evidence** for your autocorrelation-based burn-in determination, not as the primary diagnostic.
-
-::: {#exm}
-
-Below is the running average analysis for @exm-random-walk-on-graph. 
-
-```{ojs}
-{
-  // Running averages of the vertex label, from the start of the chain and
-  // after discarding the first 10% and 20%.
-  const n = mcWalk.length
-  const starts = [[0, "Full chain", "fn"], [Math.floor(n / 10), "90% of chain", "alt"], [Math.floor(n / 5), "80% of chain", "ok"]]
-  const traces = []
-  for (const [start, name, color] of starts) {
-    const iterations = []
-    for (let i = start; i < n; i++) iterations.push(i)
-    traces.push({x: iterations, y: VM.mcmc.runningMean(mcWalk.slice(start)), type: "scatter", mode: "lines", name,
-      line: {color: chartColors[color], width: 2}})
-  }
-  return VM.plotting.plotWithLegend(mcRunningPlot, traces, {title: {text: "Running averages from different starting points"}, margin: {t: 40},
-    xaxis: {title: "Iteration"}, yaxis: {title: "Running average"}})
-}
-```
-
-```{ojs}
-{
-  const full = VM.distributions.sampleStats(mcWalk).mean
-  const last80 = VM.distributions.sampleStats(mcWalk.slice(Math.floor(mcWalk.length / 5))).mean
-  return VM.ui.statRow([
-    {label: "Final running average (full chain)", value: full.toFixed(3)},
-    {label: "Average of last 80% of chain", value: last80.toFixed(3)},
-    {label: "Difference", value: Math.abs(full - last80).toFixed(3)}
-  ])
-}
-```
-
-:::
-
-
-### Autocorrelation Function
-
-One method for finding the burn-in period is to use the autocorrelation function. The **autocorrelation function** of a sequence of numbers $x = (x_0, x_1, \ldots, x_n)$ at lag $k$ is defined as
-$$\text{ACF}(k) = \text{Corr}(x[k:], x[:-k])$$
-where by $x[k:]$ we mean the subsequence $x_k, x_{k+1}, \ldots, x_n$ and by $x[:-k]$ we mean the subsequence $x_0, x_1, \ldots, x_{n-k}$. It is the correlation between the sequence $x$ and the same sequence shifted by $k$.
-
-The key insight for using autocorrelation to determine burn-in is that once a Markov chain converges to its stationary distribution, the autocorrelation pattern becomes stable and translation-invariant. This means the autocorrelation function should look the same regardless of which part of the converged chain you analyze.
-
-A common mistake is to burn-in samples simply where autocorrelation is high. This is incorrect because:
-
-- High autocorrelation indicates slow mixing, not lack of convergence.
-- A chain can be perfectly converged but still have high autocorrelation.
-- This approach may discard valid samples from the target distribution.
-
-The correct approach focuses on **autocorrelation stability**, not autocorrelation magnitude.
-
-::: {.callout-note}
-## Algorithm: Choosing Burn-in Period Using ACF Stability
-
-To determine the burn-in period using autocorrelation stability:
-
-1. **Select candidate burn-in points**: Choose several potential burn-in locations (e.g., 10%, 20%, 25%, 33% of chain length).
-
-2. **Calculate ACF for each candidate**: For each candidate burn-in point $s$, compute the autocorrelation function $\text{ACF}_s(k)$ using only the chain from iteration $s$ onward.
-
-3. **Compare ACF patterns**: For consecutive candidates $s_1 < s_2$, calculate the similarity:
-   $$\text{Similarity} = \frac{1}{K}\sum_{k=1}^{K} |\text{ACF}_{s_1}(k) - \text{ACF}_{s_2}(k)|$$
-   where $K$ is the maximum lag considered.
-
-4. **Find convergence point**: The burn-in period ends at the first $s$ where the similarity falls below a threshold $\epsilon$ (e.g., $\epsilon = 0.05$).
-
-5. **Apply safety margin**: Double the detected burn-in period to be conservative.
-:::
-
-::: {.callout-tip}
-## Interpreting Autocorrelation Results
-
-- **High but stable autocorrelation**: Chain has converged but mixes slowly. Solution: run longer chains or improve the sampler, not longer burn-in.
-
-- **Low but changing autocorrelation**: Chain may not have converged yet. The autocorrelation pattern is still evolving.
-
-- **Stable autocorrelation pattern**: Indicates convergence, regardless of whether the values are high or low.
-:::
-From this analysis, we can see whether the autocorrelation patterns are similar across different starting points. If they are, the chain has likely converged by the earliest point where this stability is observed. This approach is more principled than simply thresholding autocorrelation values, as it's based on the fundamental property that converged Markov chains have time-invariant statistical properties.
-
-::: {#exm-autocorrelation}
-
-Below is the autocorrelation analysis for @exm-random-walk-on-graph. Rather than simply looking for where autocorrelation drops below a threshold, we examine whether the autocorrelation pattern has stabilized across different portions of the chain.
+</div>
 
 ```{ojs}
 //| output: false
-// The autocorrelation function (lags 0..49) of the chain after each
-// candidate burn-in.
-mcAcfRuns = {
-  const n = mcWalk.length
-  return acfRuns(mcWalk, [0, Math.floor(n / 10), Math.floor(n / 5), Math.floor(n / 4)], 49)
+cycleUrlSync = VM.ui.syncUrlParams({
+  cycle_seed: [cycleSeed, cycleDefaults.seed],
+  cycle_n: [cycleSteps, cycleDefaults.n],
+  cycle_g: [cycleFunction.key, cycleDefaults.g]
+})
+```
+
+::: {#exr-mc-naive}
+## A confident wrong interval
+In [the app](#cycle-app), the walk on the cycle with 15 vertices is run for $N$ steps, and $g$ is averaged along it. The mean of $g$ under the uniform distribution is 0 for the two cosines.
+
+a. Set *Function g(x)* to $\cos(2\pi x/15)$ and *Steps N* to 5000. Compare the readout *Naive SE* with the standard error you computed in @exr-mc-cycle-tau (b).
+b. Click *Run again* 20 times. Each time, record whether *|average − mean|* is below $1.96$ times *Naive SE*. How many misses would an honest 95% interval have? Use the central limit theorem (@thm-clt-markov) to predict how many misses the naive interval has, and compare.
+c. Switch to $\cos(14\pi x/15)$. How does the error compare with the naive standard error now? Is the naive interval still wrong?
+d. What does the readout *Lag-1 autocorr.* estimate, for each of the two cosines? Compare it with the eigenvalues in @exr-mc-cycle-tau.
+:::
+
+You should find that the naive interval misses about two times in three, where an honest one would miss once in twenty. It reports an error of $0.01$ when the true standard error is nearly five times larger! This is an easy mistake to make, and the reason why MCMC software reports an effective sample size. For the second cosine the naive interval errs in the other direction, and is about ten times too wide.
+
+::: {#rem-mc-estimating-tau .remark}
+## Estimating $\tau$ in practice
+For the cycle we know the eigenvalues, and so we know $\tau$. In practice we don't, and $\tau$ has to be estimated from the path itself, by summing the sample autocorrelations. The sum has to be cut off where the autocorrelations disappear into their own noise, and there are several rules for where to cut [@geyer1992]. The effective sample sizes shown in [Gibbs sampling](../gibbs-sampling/) and [Metropolis--Hastings](../metropolis-hastings/) are computed in this way.
+:::
+
+@fig-mc-rate checks the callout above. It repeats the experiment of the app 400 times, with the walk started from the uniform distribution, and compares the walk with independent uniform samples of the vertices.
+
+```{ojs}
+//| output: false
+// Fixed seeds, so the figure is the same on every load.
+mcRateCounts = checkpoints(10000)
+mcRateSeries = [
+  {label: "Walk, cos(2πx/15)", token: "alt", points: cycleAverageErrors(VM.sampling.seededRandom(11), cycleSize, cycleMode(cycleSize, 1), 0, mcRateCounts, 400)},
+  {label: "Independent samples", token: "fn", points: independentAverageErrors(VM.sampling.seededRandom(13), cycleSize, cycleMode(cycleSize, 1), 0, mcRateCounts, 400)},
+  {label: "Walk, cos(14πx/15)", token: "ok", points: cycleAverageErrors(VM.sampling.seededRandom(12), cycleSize, cycleMode(cycleSize, 7), 0, mcRateCounts, 400)}
+]
+```
+
+:::: {#fig-mc-rate}
+
+<div class="ojs-chart-block ojs-svg-block">
+
+```{ojs}
+{
+  const marks = []
+  const key = []
+  let lo = Infinity, hi = 0
+  for (const s of mcRateSeries) {
+    const color = chartColors[s.token]
+    const bandColor = VM.plotting.alpha(color, 0.15)
+    // The 10%-90% band, clamped above zero for the log axis.
+    const rows = []
+    for (const p of s.points) {
+      rows.push({n: p.n, error: p.error, lo: Math.max(p.lo, 1e-9), hi: p.hi})
+      lo = Math.min(lo, p.error)
+      hi = Math.max(hi, p.hi)
+    }
+    marks.push(Plot.areaY(rows, {x: "n", y1: "lo", y2: "hi", fill: bandColor, clip: true}))
+    marks.push(Plot.line(rows, {x: "n", y: "error", stroke: color, strokeWidth: 2, clip: true}))
+    marks.push(Plot.dot(rows, {x: "n", y: "error", fill: color, r: 2, clip: true}))
+    key.push({label: s.label, marks: [
+      {mark: "area", fill: bandColor},
+      {mark: "line", stroke: color, strokeWidth: 2},
+      {mark: "dot", fill: color, r: 2}
+    ]})
+  }
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: 380, marginLeft: 50, marginBottom: 40,
+    x: mcLogAxis(10, 10000, {label: "Steps or samples (n)", labelAnchor: "center", tickFormat: "~s"}),
+    y: mcLogAxis(lo / 2, hi * 1.25, {label: "|average − mean|"}),
+    marks
+  }))
+  return mcFigure(chart, key)
 }
 ```
 
 ```{ojs}
 {
-  const palette = ["fn", "alt", "ok", "warn"]
-  const traces = []
-  for (let i = 0; i < mcAcfRuns.length; i++) {
-    const run = mcAcfRuns[i]
-    const lags = []
-    for (let lag = 0; lag < run.acf.length; lag++) lags.push(lag)
-    traces.push({x: lags, y: run.acf, type: "scatter", mode: "lines", line: {color: chartColors[palette[i]], width: 2},
-      name: `Start at ${run.burnIn} (${Math.round(100 * run.burnIn / mcWalk.length)}%)`})
+  const stats = []
+  for (const s of mcRateSeries) {
+    stats.push({label: s.label, value: `order ≈ ${convergenceFit(s.points).order.toFixed(2)}`,
+      title: "minus the slope of the least-squares line through the log-log points with n ≥ 100"})
   }
-  return VM.plotting.plotWithLegend(mcAcfPlot, traces, {title: {text: "ACF stability analysis"}, margin: {t: 40}, xaxis: {title: "Lag"}, yaxis: {title: "Autocorrelation"}})
+  return VM.ui.statRow(stats)
 }
 ```
 
-Similarity between consecutive autocorrelation functions (the mean absolute difference over all lags):
+</div>
+
+Error of the average of $g$: the RMS error over 400 runs, and the band holding the middle 80% of runs.
+
+::::
+
+All three errors fall along lines of slope $-1/2$. The lines are a fixed distance apart on the log scale, and that distance is $\sqrt\tau$: a factor of about $4.7$ above the independent samples for the first cosine, and a factor of about $10$ below them for the second.
+
+### Burn-in {#sec-mc-burn-in}
+
+[]{#analyzing-convergence-of-markov-chains}
+So far we started the chain from $\pi$. In practice we can't, since sampling from $\pi$ is the problem we are trying to solve. The chain starts from some fixed state, its early positions are not distributed like $\pi$, and so $\bar g_n$ is biased. The usual remedy is to throw away the first $b$ steps, the *burn-in*, and average over the rest. How much does this matter? Because the estimator is biased, we have to compare its bias with its standard error, as we did for [Buffon's needle](../estimating-pi/#sec-buffon-estimator).
+
+::: {#exr-mc-burn-in}
+## The bias of a fixed start
+Let $P$ be the transition matrix of a chain started at a fixed state $x_0$, and let $g$ be a real function on the states with $Pg = \lambda g$ for a real number $\lambda$ with $0 < \lambda < 1$; its mean $\mathbb{E}_\pi[g]$ under the stationary distribution $\pi$ is the one you found in @exr-mc-eigenfunction (b). Let $\bar g_n = \frac1n\sum_{t=1}^n g(X_t)$.
+
+a. Show that $\mathbb{E}[g(X_t)] = \lambda^t g(x_0)$.
+b. Find the bias $\mathbb{E}[\bar g_n] - \mathbb{E}_\pi[g]$. How fast does it shrink with $n$? Compare with the rate of the standard error.
+c. Take the walk on the cycle with 15 vertices started at $x_0 = 0$, with $g(x) = \cos(2\pi x/15)$ and $\lambda = \cos(2\pi/15)$, and $n = 5000$. Evaluate the bias, and compare it with the standard error from @exr-mc-cycle-tau (b). Which one dominates the mean squared error?
+d. Throwing away the first $b$ steps multiplies the bias by about $\lambda^b$. How large must $b$ be to shrink it by a factor of 100? What fraction of the 5000 steps is that?
+e. The bias is proportional to $g(x_0)$. When would you expect burn-in to matter a great deal?
+:::
+
+You should find
+$$
+\text{Bias}(\bar g_n) = g(x_0)\,\frac{\lambda\,(1 - \lambda^n)}{(1 - \lambda)\,n} \approx \frac{g(x_0)}{n}\cdot\frac{\lambda}{1 - \lambda}.
+$$
+For the cycle this is about $10.6/n$, or $0.002$ at $n = 5000$, against a standard error of $0.047$. So the bias is of order $1/n$ and the standard error of order $n^{-1/2}$, exactly as for [Buffon's estimator](../estimating-pi/#exr-buffon-mse), and for a long run the bias is negligible. A burn-in of 50 steps removes $99\%$ of it and costs $1\%$ of the samples.
+
+::: {.callout-important title="Burn-in fights bias, run length fights variance"}
+A fixed start leaves a bias of order $1/n$ in an average over $n$ steps, and a burn-in of a few relaxation times removes it. The standard error $\sigma\sqrt{\tau/n}$ is of order $n^{-1/2}$, and only a longer run, or a chain with a smaller $\tau$, reduces it.
+:::
+
+Burn-in matters when the chain starts far out in a region where $\pi$ is tiny and $g$ is huge compared with $\sigma$, which is common in the continuous problems of MCMC. Even then it is cheap insurance, not a cure for slow mixing.
+
+Another common habit is *thinning*: keeping only every $k$-th position of the chain, to make the samples less correlated.
+
+::: {#exr-mc-thinning}
+## Thinning
+A chain is run for $n$ steps from its stationary distribution, and $g$ is a function whose autocorrelation at lag $j$ is $\lambda^j$, with $0 < \lambda < 1$ and $\sigma^2 = \text{Var}_\pi(g)$. We keep only every $k$-th value of $g$, which leaves $n/k$ values.
+
+a. What is the autocorrelation of the kept values at lag $j$? What is their integrated autocorrelation time $\tau_k$?
+b. Show that the average of the kept values has variance about $\sigma^2\,k\,\tau_k/n$.
+c. For $\lambda = \cos(2\pi/15)$, the walk on the cycle with 15 vertices, evaluate $k\,\tau_k$ for $k = 1$, $k = 5$ and $k = 20$. Did thinning reduce the variance?
+d. Explain in words why throwing away samples cannot help. So why would anyone thin?
+:::
+
+You should find that thinning never reduces the variance of the average: it makes each kept sample better, but there are fewer of them. On the cycle, keeping every 20th position raises the variance by $26\%$. The other side of this is that it throws away $95\%$ of the positions for that price, so thinning is worth it when storing a position, or evaluating $g$ at it, costs much more than a step of the chain [@geyer1992].
+
+### When the chain has not mixed {#sec-mc-stuck}
+
+Everything in this section assumed that the run is much longer than the autocorrelation time. What happens when it is not?
+
+::: {#exr-mc-stuck}
+## A confident wrong answer
+Run the lazy random walk on the barbell of @exr-mc-barbell for $n = 100$ steps, starting in a bell $S$, and estimate $\pi(S)$ by the fraction of the steps spent in $S$. Let $\Phi(S)$ be the bottleneck ratio you computed in @exr-mc-barbell (b).
+
+a. Pretend that the walk leaves the bell with probability $\Phi(S)$ at each step, independently. Estimate the probability that it is still in the bell after 100 steps.
+b. If the walk never leaves the bell, what is the estimate of $\pi(S)$? What is its naive standard error?
+c. Would a plot of the path, or of its autocorrelations, show that anything is wrong? What would?
+d. Compare with what happened to hit-or-miss for [the ball in the cube](../estimating-integrals/#exr-int-ball).
+:::
+
+You should find that with probability about $0.41$ (the exact value is $0.46$) the walk never leaves its bell. Then the estimate of $\pi(S) = 0.49$ is $1$, with an estimated standard error of $0$: a wrong answer, reported with complete confidence, just as for the ball in the cube! And nothing computed from the path can warn us. The walk looks perfectly mixed within its bell, and the other bell, which holds half of the probability, has left no trace in the data. For this function $\tau \approx 247$, so 100 steps are worth less than one independent sample.
+
+This is the limit of every convergence diagnostic. A plot of the path, a running average or an autocorrelation plot can show that a chain has *not* converged, but none of them can show that it has. Running several chains from widely separated starting points helps, because chains stuck in different bells disagree, but only if we happen to start one in each bell.
+
+## Continuous state spaces {#sec-mc-kernels}
+
+[]{#transition-kernels}
+The chains of [Gibbs sampling](../gibbs-sampling/) and [Metropolis--Hastings](../metropolis-hastings/) live on $\mathbb{R}^d$, not on a finite set. The transition matrix is then replaced by a *transition kernel* $K(x, y)$, the probability density of the next state $y$ given the current state $x$:
+$$
+P(X_{n+1} \in A \mid X_n = x) = \int_A K(x, y)\,dy.
+$$
+Everything above carries over, with sums replaced by integrals. A density $\pi$ is *stationary* if
+$$
+\pi(y) = \int \pi(x)\,K(x, y)\,dx \quad\text{for all } y,
+$$
+and the chain is *reversible* with respect to $\pi$ if $\pi(x)\,K(x, y) = \pi(y)\,K(y, x)$ for all $x, y$, which again implies that $\pi$ is stationary. The simplest example plays the role that the two-state chain played before: everything about it can be computed.
+
+::: {#exr-mc-ar1}
+## The autoregressive chain
+Fix a number $\rho$ with $|\rho| < 1$, and let
+$$
+X_{n+1} = \rho X_n + \sqrt{1 - \rho^2}\; Z_{n+1},
+$$
+where $Z_1, Z_2, \ldots$ are independent standard normal random variables, independent of $X_0$.
+
+a. What is the distribution of $X_{n+1}$ given $X_n = x$? Write down the kernel $K(x, y)$.
+b. Show that if $X_n \sim \mathcal{N}(0, 1)$ then $X_{n+1} \sim \mathcal{N}(0, 1)$, without computing an integral.
+c. Check the detailed balance equation $\pi(x)\,K(x, y) = \pi(y)\,K(y, x)$ for the standard normal density $\pi$.
+d. Start the chain at a fixed point $X_0 = x_0$. Find the distribution of $X_n$. What happens as $n \to \infty$, and how does the speed depend on $\rho$? Check with @fig-mc-ar1.
+e. Show that $\mathbb{E}[X_{n+1} \mid X_n] = \rho X_n$, so that $g(x) = x$ is an eigenfunction with eigenvalue $\rho$. What is the integrated autocorrelation time of the average $\frac1n\sum_t X_t$? Evaluate it for $\rho = 0.9$.
+f. The Gibbs sampler for a pair of standard normal variables with correlation $r$ draws $x$ from $\mathcal{N}(r y, 1 - r^2)$ and then $y$ from $\mathcal{N}(r x, 1 - r^2)$. Show that its $x$-coordinates form the chain above with $\rho = r^2$. How many sweeps is one independent sample worth when $r = 0.9$? When $r = 0.99$?
+:::
+
+<div class="ojs-panel ojs-grid">
+
+```{ojs}
+viewof arRho = {
+  const slider = Inputs.range([0.05, 0.95], {step: 0.05, value: 0.7, label: "Coefficient ρ"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+</div>
+
+:::: {#fig-mc-ar1}
 
 ```{ojs}
 {
-  const rows = []
-  for (let i = 0; i + 1 < mcAcfRuns.length; i++) {
-    const similarity = acfSimilarity(mcAcfRuns[i].acf, mcAcfRuns[i + 1].acf)
-    rows.push([`${mcAcfRuns[i].burnIn} vs ${mcAcfRuns[i + 1].burnIn}`, similarity.toFixed(3)])
+  const start = 4
+  const times = [1, 2, 4, 8, 16]
+  const xLo = -4, xHi = 5, yHi = 1.4
+  const density = (mean, variance) => {
+    const rows = []
+    for (let k = 0; k <= 360; k++) {
+      const x = xLo + (xHi - xLo) * k / 360
+      rows.push({x, y: VM.distributions.normalPdf(x, mean, variance)})
+    }
+    return rows
   }
-  return VM.ui.renderTable({html, rows, headers: ["Burn-in", "Similarity"], filename: "acf-similarity.csv"})
+  const marks = [Plot.line(density(0, 1), {x: "x", y: "y", stroke: chartColors.alt, strokeWidth: 2, strokeDasharray: "6,4"})]
+  for (let i = 0; i < times.length; i++) {
+    const law = autoregressiveLaw(arRho, start, times[i])
+    const peak = Math.min(yHi - 0.12, 1 / Math.sqrt(2 * Math.PI * law.variance))
+    marks.push(Plot.line(density(law.mean, law.variance), {x: "x", y: "y", stroke: chartColors.fn, strokeWidth: 1.5, clip: true}))
+    // Labels alternate between two heights so neighbouring ones stay apart.
+    marks.push(Plot.text([{x: law.mean, y: peak}], {x: "x", y: "y", text: () => `n = ${times[i]}`, dy: -8 - 12 * (i % 2), fill: chartColors.ink}))
+  }
+  marks.push(Plot.ruleX([start], {stroke: chartColors.muted, strokeDasharray: "2,3"}))
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: mcFigureHeight, marginLeft: 46, marginBottom: 40,
+    x: {label: "x", labelAnchor: "center", domain: [xLo, xHi]},
+    y: {label: "Density", domain: [0, yHi]},
+    marks
+  }))
+  return mcFigure(chart, [
+    {label: "Density of Xₙ", stroke: chartColors.fn, strokeWidth: 1.5},
+    {label: "Standard normal", stroke: chartColors.alt, strokeWidth: 2, strokeDasharray: "6,4"},
+    {label: "Start", stroke: chartColors.muted, strokeDasharray: "2,3"}
+  ], `ρ = ${arRho}`)
 }
 ```
 
-Based on visual inspection and similarity analysis, no burn-in is required.
+The autoregressive chain started at $x_0 = 4$.
+
+::::
+
+You should find that $X_n \sim \mathcal{N}\big(\rho^n x_0,\ 1 - \rho^{2n}\big)$, which converges to the standard normal distribution geometrically, at rate $\rho$, and that the average of the chain has $\tau = (1 + \rho)/(1 - \rho)$. These are the same formulas as for a finite chain, with $\rho$ in the role of $\lambda_2$. For the Gibbs sampler with $r = 0.9$ we get $\tau \approx 9.5$ sweeps per independent sample, and for $r = 0.99$ about 100: the more correlated the two coordinates, the slower the sampler.
+
+What takes the place of the fundamental theorem? A chain on $\mathbb{R}^d$ will never return to exactly the point it started from, so irreducibility and aperiodicity have to be restated for sets instead of points. A chain with stationary distribution $\pi$ is called *$\varphi$-irreducible* if, from every starting point, it can reach every set to which $\pi$ gives positive probability in some number of steps, and *aperiodic* if the state space cannot be split into two or more parts that it visits cyclically.
+
+::: {#thm-fundamental-theorem-kernels}
+## The fundamental theorem for kernels
+Suppose a Markov chain on $\mathbb{R}^d$ with kernel $K$ has a stationary distribution $\pi$ and is $\varphi$-irreducible and aperiodic. Then $\pi$ is its only stationary distribution, and for $\pi$-almost every starting point $x$, the distribution of $X_n$ converges to $\pi$ in total variation as $n \to \infty$ [@roberts2004].
 :::
 
-## Concluding Remarks
+Here the total variation distance between two distributions is the largest difference between the probabilities they give to any set, as in @exr-mc-tv (a). Notice that the theorem *assumes* that a stationary distribution exists, which was automatic for finite chains (@thm-mc-existence).
 
-In this module, we have established the foundational theory of Markov chains that underpins modern Monte Carlo methods. The key insights we have developed include:
-
-**Theoretical Foundations**: We have seen how the Markov property leads to a rich mathematical structure, where the long-term behavior of the chain is determined by the spectral properties of the transition matrix. The fundamental theorem guarantees convergence to a unique stationary distribution under ergodicity conditions, providing the theoretical justification for using Markov chains as sampling algorithms.
-
-**Practical Considerations**: The gap between theory and practice is bridged by understanding mixing times and convergence diagnostics. While theoretical convergence is guaranteed, practical implementation requires careful attention to burn-in periods, autocorrelation, and the trade-offs between computational efficiency and sample quality.
-
-**Spectral Connections**: The connection between reversibility and spectral theory provides powerful tools for analysis. Reversible chains, which satisfy detailed balance, can be analyzed using symmetric matrix theory, leading to better bounds on mixing times and deeper understanding of convergence rates.
-
-**Limitations and Challenges**: Despite their theoretical elegance, Markov chains face practical challenges. High-dimensional problems often suffer from slow mixing, and convergence diagnostics can be misleading. The autocorrelation function and trace plots provide useful heuristics, but they cannot guarantee convergence—they are better at detecting non-convergence than confirming convergence.
-
-::: {.callout-important}
-## Looking Ahead
-The theory developed here forms the backbone for advanced MCMC algorithms such as Metropolis-Hastings, Gibbs sampling, and Hamiltonian Monte Carlo. Each of these methods constructs specific transition kernels designed to have desired stationary distributions while maintaining good mixing properties. Understanding the fundamental principles of Markov chain theory is essential for both implementing these algorithms correctly and diagnosing their performance in practice.
+::: {#rem-mc-infinite .remark}
+## No stationary distribution
+On an infinite state space a chain can be irreducible and aperiodic and still have no stationary distribution. The lazy random walk on the integers is an example: a stationary distribution would have to give the same probability to every integer. In MCMC this is never the issue, because the chain is built to have the target $\pi$ as a stationary distribution, usually through detailed balance. What is left to check is that the chain can reach every part of the support of $\pi$.
 :::
 
+[]{#geometric-ergodicity}
+The theorem says nothing about the speed of convergence, and on a continuous state space the convergence need not be geometric.
+
+::: {#def-geometric-ergodicity}
+## Geometric ergodicity
+A Markov chain with kernel $K$ and stationary distribution $\pi$ is *geometrically ergodic* if there are a number $\alpha < 1$ and a function $C(x)$ such that, for $\pi$-almost every starting point $x$ and every $n$, the distribution of $X_n$ is within $C(x)\,\alpha^n$ of $\pi$ in total variation.
+:::
+
+By @thm-fundamental-theorem, every ergodic chain on a finite state space is geometrically ergodic, and the autoregressive chain of @exr-mc-ar1 is too. Geometric ergodicity is what the central limit theorem needs.
+
+::: {#thm-mc-clt-general}
+## The central limit theorem for geometrically ergodic chains
+Let $X_0, X_1, \ldots$ be a geometrically ergodic Markov chain with stationary distribution $\pi$, and let $g$ be a function with $\mathbb{E}_\pi\big[|g|^{2+\delta}\big] < \infty$ for some $\delta > 0$. Then
+$$
+\sqrt{n}\,\big(\bar g_n - \mathbb{E}_\pi[g]\big) \xrightarrow{\ d\ } \mathcal{N}\big(0,\ \sigma^2\tau\big),
+$$
+with $\sigma^2 = \text{Var}_\pi(g)$ and $\tau = 1 + 2\sum_{k \ge 1}\rho_k$ the integrated autocorrelation time of $g$. If the chain is reversible, $\mathbb{E}_\pi[g^2] < \infty$ is enough [@roberts2004; @jones2004].
+:::
+
+So on a continuous state space the effective sample size $n/\tau$ and the interval $\bar g_n \pm 1.96\,\sigma\sqrt{\tau/n}$ mean what they meant before, as long as the chain is geometrically ergodic. When it is not, $\tau$ can be infinite, and the error of $\bar g_n$ can shrink more slowly than $n^{-1/2}$.
+
+## Summary
+
+- In [Markov chains](#sec-mc-chains) we described a chain by its transition matrix $P$, and saw that its distribution moves by matrix multiplication: $\mu_n = \mu_0 P^n$.
+- In [Stationary distributions](#sec-mc-stationary) we looked for the distributions with $\pi = \pi P$, found $\pi(i) = \deg(i)/(2|E|)$ for the random walk on a graph, and saw that a step of a chain never increases the $\|\cdot\|_1$ distance between two distributions.
+- In [Detailed balance](#sec-mc-reversible) we replaced the equations $\pi = \pi P$ by the local equations $\pi(i)P(i,j) = \pi(j)P(j,i)$, which are easier to check and imply them. A reversible chain is a symmetric matrix in disguise, so its eigenvalues are real, and the powers of $P$ are sums of powers of the eigenvalues.
+- In [Convergence](#sec-mc-convergence) the two-state chain showed the two ways a chain can fail to converge, and the fundamental theorem said that an irreducible and aperiodic chain forgets its start geometrically fast. The lazy chain removes periodicity.
+- In [Mixing time](#sec-mc-mixing) we measured the distance to $\pi$ in total variation. The mixing time is governed by the eigenvalue furthest from 0, and an eigenvalue near 1 comes from a bottleneck. On the cycle with 15 vertices the walk takes 43 steps to mix, and the lazy walk only 22.
+- In [Averages along a chain](#sec-mc-averages) we saw that the average over $n$ steps has standard error $\sigma\sqrt{\tau/n}$, so that the chain is worth $n/\tau$ independent samples. For an eigenfunction, $\tau = (1+\lambda)/(1-\lambda)$, which can be far above 1 or far below it. [Burn-in](#sec-mc-burn-in) removes a bias of order $1/n$, thinning never reduces the variance, and a chain that has [not mixed](#sec-mc-stuck) gives a wrong answer with no warning.
+- In [Continuous state spaces](#sec-mc-kernels) kernels replaced matrices and integrals replaced sums. The autoregressive chain showed the same formulas at work, and geometric ergodicity is the condition under which the central limit theorem holds.
+
+The chains that these notes run are built in [Gibbs sampling](../gibbs-sampling/) and [Metropolis--Hastings](../metropolis-hastings/), where detailed balance is what makes the target distribution stationary.
+
+## References
+
+::: {#refs}
+:::
