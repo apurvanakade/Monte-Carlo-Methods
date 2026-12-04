@@ -5,356 +5,1042 @@ execute:
   echo: false
 ---
 
-For continuous random variables, we can use a powerful and elegant method called **inverse transform sampling** that provides a systematic way to generate samples from any distribution whose cumulative distribution function (CDF) we can compute and invert.
+A light bulb's lifetime is exponentially distributed with a mean of 1000 hours, and we want to simulate one. All our computer gives us is a number drawn uniformly from $(0, 1)$, say $U = 0.9$. Which lifetime should $0.9$ become? The answer turns out to be 2303 hours, the lifetime that exactly 90% of bulbs fail to reach.
 
-Consider a continuous random variable $X$ with probability density function $f(x)$. Let $U$ be a random variable with uniform distribution $U(0, 1)$. 
-
-::: {#thm-inverse-transform-sampling}
-
-**(Inverse Transform Sampling)**: Let $F(x)$ be the cumulative distribution function of $X$. If $F(x)$ is strictly increasing and continuous, then the random variable $Y = F^{-1}(U)$ has the same distribution as $X$.
-
-:::
-
-::: {.proof}
-
-Let $F(x)$ be the cumulative distribution function of $X$. The cumulative distribution function of $U$ is given by 
-
-\begin{align*}
-\mathbb{P}(U \leq u) &= u.
-\end{align*}
-
-Since $F(x)$ is strictly increasing and continuous, it has an inverse $F^{-1}(u)$.
-
-The cumulative distribution function of $Y = F^{-1}(U)$ is given by
-
-\begin{align*}
-\mathbb{P}(Y \leq y) &= \mathbb{P}(F^{-1}(U) \leq y) \\
-&= \mathbb{P}(U \leq F(y)) \\
-&= F(y).
-\end{align*}
-
-Thus, $Y$ has the same distribution as $X$. $\blacksquare$
-
-:::
-
-::: {.callout-note}
-## Algorithm
-The inverse transform sampling method can be used to sample from any probability distribution $X$ for which we can compute the cumulative distribution function $F(x)$ and its inverse $F^{-1}(u)$. The algorithm to sample from a probability distribution using the inverse transform sampling method is as follows:
-
-1. Generate a random number $u$ from the uniform distribution $U(0, 1)$.
-2. Compute $x = F^{-1}(u)$.
-3. Return $x$.
-:::
-
-::: {.callout-tip}
-## Generalized Inverse
-Even when $F(x)$ is not strictly increasing, we can still use the inverse transform sampling method by using the generalized inverse of $F(x)$. The generalized inverse of $F(x)$ is defined as
-
-\begin{align*}
-F^{-1}(u) = \inf\{x : F(x) \geq u\}.
-\end{align*}
-
-You can think of $\inf$ as $\min$ for simplicity. This is what we are doing in the discrete case!
-:::
-
-## Exponential Distribution
-
-Let $X$ be a random variable with exponential distribution with rate parameter $\lambda > 0$. The probability density function of $X$ is given by
-
-\begin{align*}
-f(x) = \lambda e^{-\lambda x}, \quad x \geq 0.
-\end{align*}
-
-The cumulative distribution function of $X$ is given by
-
-\begin{align*}
-F(x) = 1 - e^{-\lambda x}, \quad x \geq 0.
-\end{align*}
-
-To find the inverse of the cumulative distribution function, we solve $u = F(x) = 1 - e^{-\lambda x}$ for $x$:
-
-\begin{align*}
-u &= 1 - e^{-\lambda x} \\
-\Rightarrow e^{-\lambda x} &= 1 - u \\
-\Rightarrow -\lambda x &= \log(1 - u) \\
-\Rightarrow x &= -\frac{1}{\lambda} \log(1 - u)
-\end{align*}
-
-Therefore, the inverse of the cumulative distribution function is given by
-
-\begin{align*}
-F^{-1}(u) = -\frac{1}{\lambda} \log(1 - u).
-\end{align*}
-
-::: {.callout-note}
-
-## Sampling Algorithm
-
-To generate an exponential random variable with rate $\lambda$:
-
-1. Generate $u \sim U(0,1)$.
-2. Return $x = -\frac{1}{\lambda} \log(1 - u)$.
-
-Note that since $1-u$ is also uniformly distributed on $(0,1)$ when $u \sim U(0,1)$, we can simplify this to $x = -\frac{1}{\lambda} \log(u)$.
-:::
-
-## Weibull Distribution
-
-The Weibull distribution is a generalization of the exponential distribution. Let $X$ be a random variable with Weibull distribution with shape parameter $k > 0$ and scale parameter $\lambda > 0$. The probability density function of $X$ is given by
-
-\begin{align*}
-f(x) = \frac{k}{\lambda} \left(\frac{x}{\lambda}\right)^{k-1} e^{-(x/\lambda)^k}, \quad x \geq 0.
-\end{align*}
-
-The cumulative distribution function is:
-
-\begin{align*}
-F(x) = 1 - e^{-(x/\lambda)^k}
-\end{align*}
-
-Solving for the inverse:
-\begin{align*}
-u &= 1 - e^{-(x/\lambda)^k} \\
-\Rightarrow e^{-(x/\lambda)^k} &= 1 - u \\
-\Rightarrow -(x/\lambda)^k &= \log(1 - u) \\
-\Rightarrow x &= \lambda[-\log(1 - u)]^{1/k}
-\end{align*}
-
-::: {.callout-note}
-
-## Sampling Algorithm
-
-To generate a Weibull random variable:
-
-1. Generate $u \sim U(0,1)$.
-2. Return $x = \lambda[-\log(1 - u)]^{1/k}$.
-:::
-
-## Triangular Distribution
-
-Let $X$ be a random variable with triangular distribution supported over the interval $[a,b]$ with mode at $c \in [a,b]$. The triangular distribution has a piecewise linear probability density function that increases linearly from $a$ to $c$ and then decreases linearly from $c$ to $b$.
-
-::: {.callout-tip}
-The triangular distribution provides a good example of inverse transform sampling with a piecewise CDF. The inverse function must be computed separately for the two pieces of the distribution, making this a more complex but instructive application of the method.
-:::
-
-The inverse transform sampling method can be used to sample from the triangular distribution, though the derivation involves handling the piecewise nature of both the CDF and its inverse.
+In this chapter we will see why this is the right answer, and how the same recipe turns uniform random numbers into samples from any distribution whose cumulative distribution function we can invert. We then push the recipe to the cases where it seems to break down: distributions with jumps, the normal distribution, and the Poisson distribution.
 
 
 ```{ojs}
 //| output: false
+// VM is the mathviz library, loaded on every page by the mathviz extension.
 VM = window.VM
+
+// vmTheme re-runs every cell that bakes a palette color into a trace when
+// the reader toggles dark mode; chartColors is that palette.
 vmTheme = Generators.observe(notify => VM.plotting.onThemeChange(notify))
 chartColors = VM.plotting.colors(vmTheme)
 
-triPlot = VM.plotting.persistentPlot({height: "360px"})
+// The samplers themselves live in method.js, where method.test.js checks
+// them against theory.
+import {distributions, inverseTransformSample, sampleSummary, histogram, mixedQuantile, boxMullerSample,
+  poissonCounts, countSummary, countFrequencies, knuthMeans} from "./method.js"
+```
 
-// The density lives in method.js, tested in
-// method.test.js.
-import {triangularPdf} from "./method.js"
+```{=html}
+<style>
+/* The static figures (itFigure): Observable Plot charts with their key
+   under them, centered in the column. A pair of charts sits side by side
+   where the column has room, and stacks where it has not. */
+.it-figure { width: fit-content; max-width: 100%; margin-inline: auto; }
+.it-pair { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 16px; }
+</style>
 ```
 
 ```{ojs}
+//| output: false
+// A static figure: one or more Observable Plot charts with a key under them
+// (VM.ui.staticKey, whose swatches are drawn like their marks). This function
+// is called from cells that read chartColors, so every figure built with it
+// redraws on a dark-mode toggle.
+function itFigure(charts, key) {
+  const figure = document.createElement("div")
+  figure.className = "it-figure"
+  const row = document.createElement("div")
+  row.className = "it-pair"
+  for (const chart of charts) row.append(chart)
+  figure.append(row, VM.ui.staticKey(key))
+  return figure
+}
+```
+
+
+## Functions of a uniform {#sec-it-functions}
+
+Our raw material is a stream of independent random numbers $U_1, U_2, \ldots$, each uniform on $(0, 1)$, as produced by the generators of [Random numbers](../random-numbers/). To sample from some other distribution, we have to find a function $g$ for which $g(U)$ has that distribution. In [Discrete distributions](../discrete-distributions/) the function $g$ cut the interval $(0, 1)$ into pieces, one for each outcome. What should $g$ be for a continuous distribution?
+
+Let us first go in the other direction: we pick a function $g$, and ask what the distribution of $g(U)$ is. Recall that the *cumulative distribution function* (CDF) of a random variable $X$ is $F(x) = P(X \le x)$, and that its density, if it has one, is $f = F'$. For the uniform distribution the CDF is as simple as it could be: $P(U \le u) = u$ for $0 \le u \le 1$.
+
+::: {#exr-it-functions}
+## Functions of a uniform
+Let $U$ be uniform on $(0, 1)$, so that $P(U \le u) = u$ for $0 \le u \le 1$.
+
+a. Find the CDF and the density of $\sqrt{U}$. Is $\sqrt U$ more likely to be near 0 or near 1?
+b. Find the CDF and the density of $-\ln U$. Which distribution is this?
+c. Show that $1 - U$ is again uniform on $(0, 1)$.
+d. In (a) and (b) you rewrote the event $\{g(U) \le x\}$ as an event about $U$ alone. Which property of $g$ made this possible? How did the argument differ between $\sqrt{u}$, which is increasing, and $-\ln u$, which is decreasing?
+:::
+
+You should find that $\sqrt U$ has CDF $x^2$ on $[0, 1]$, and that $-\ln U$ is exponentially distributed with rate 1. So a single logarithm turns a uniform random number into an exponential one! In both cases the whole computation was one step, which we will take again and again in this chapter:
+
+::: {.callout-important title="Translate the event back to $U$"}
+To find the distribution of $X = g(U)$, rewrite the event $\{X \le x\}$ as an event about $U$. The probability of an event about $U$ is just the length of an interval.
+:::
+
+The same distribution can often be reached in more than one way, and the ways need not cost the same.
+
+::: {#exr-it-max}
+## One square root or two uniforms
+Let $U_1, U_2, \ldots, U_n$ be independent and uniform on $(0, 1)$, and let $M = \max(U_1, U_2)$.
+
+a. Find the CDF of $M$. Where do you use independence?
+b. Compare with @exr-it-functions (a). What do you conclude about $\max(U_1, U_2)$ and $\sqrt{U_1}$? Are they equal as random variables?
+c. One of the two samplers uses two uniforms and a comparison, and the other uses one uniform and a square root. Which function of a single uniform has the same distribution as $\max(U_1, \ldots, U_n)$?
+:::
+
+You should find that $\max(U_1, \ldots, U_n)$ has the same distribution as $U_1^{1/n}$: the largest of a hundred uniforms can be sampled with a single uniform. We will meet the largest, and the $k$-th largest, of $n$ uniforms again in [Other distributions](../other-distributions/).
+
+
+## The inverse transform {#sec-it-inverse}
+
+Now let us turn the question around. We are given a CDF $F$, and we want an increasing function $g$ for which $g(U)$ has CDF $F$. Translating the event back to $U$,
+$$
+P(g(U) \le x) = P(U \le g^{-1}(x)) = g^{-1}(x).
+$$
+We want this to equal $F(x)$ for every $x$, so $g^{-1} = F$. In other words, $g$ has to be the inverse function of $F$.
+
+::: {#def-it-quantile}
+## The quantile function
+Let $F$ be a CDF that is continuous and strictly increasing wherever $0 < F(x) < 1$. For $0 < u < 1$, the *quantile function* $F^{-1}(u)$ is the unique $x$ with $F(x) = u$. The number $F^{-1}(u)$ is called the *$u$-quantile* of the distribution: a sample falls at or below it with probability $u$. The *median* is $F^{-1}(1/2)$.
+:::
+
+::: {.callout-important title="The inverse transform"}
+A uniform random number is a random percentile. To sample from a distribution with CDF $F$, draw $U$ uniformly from $(0, 1)$ and return the quantile $X = F^{-1}(U)$.
+:::
+
+This is *inverse transform sampling*. The bulb of the opening paragraph is an example: $U = 0.9$ becomes the 90th percentile of the lifetimes.
+
+::: {#exr-it-proof}
+## Why it works
+Let $F$ be a CDF that is continuous and strictly increasing wherever $0 < F(x) < 1$, with quantile function $F^{-1}$ (@def-it-quantile), and let $U$ be uniform on $(0, 1)$.
+
+a. Show that $X = F^{-1}(U)$ has CDF $F$. Where do you use that $F$ is increasing?
+b. Conversely, let $X$ be any random variable with CDF $F$. Show that $F(X)$ is uniform on $(0, 1)$.
+c. A bulb's lifetime, in hours, has CDF $F(x) = 1 - e^{-x/1000}$ for $x \ge 0$. Find $F^{-1}$. Which lifetimes do $U = 0.9$ and $U = 0.5$ become? Which values of $U$ become lifetimes longer than 5000 hours?
+:::
+
+Part (b) is worth remembering. It says that pushing samples *forward* through their own CDF gives uniform numbers, so a sampler for $F$ can be checked with any test of uniformity from [Random numbers](../random-numbers/).
+
+The app below carries out the method. It draws $N$ uniforms and marks them on the vertical axis. Each one travels across to the graph of $F$ and then straight down to the horizontal axis, where it lands at the sample $F^{-1}(u)$; the paths of the first thirty are drawn. The lower panel collects the samples into a histogram, next to the density $f = F'$ that they should follow.
+
+
+```{ojs}
+//| output: false
+itMaxN = 2000
+itDefaultSeed = 1
+itDefaultN = 20
+itDefaultKey = "exponential"
+// Only the first few samples get a path drawn; more would hide the curve.
+itPathCount = 30
+itBins = 40
+
+itTraceItems = [
+  {label: "CDF F(x)", color: chartColors.ink},
+  {label: "Uniforms u", color: chartColors.warn},
+  {label: "Samples F⁻¹(u)", color: chartColors.fn},
+  {label: "Paths", color: chartColors.muted},
+  {label: "Histogram", color: VM.plotting.alpha(chartColors.fn, 0.45)},
+  {label: "Density f(x)", color: chartColors.alt}
+]
+```
+
+
+<div class="vm-app" id="it-app">
+
+<div class="ojs-panel ojs-row">
+
+```{ojs}
+// itKey: a key of `distributions`. An unknown URL value falls back.
+viewof itKey = {
+  const keys = Object.keys(distributions)
+  let initial = String(VM.ui.urlParam("it_dist", itDefaultKey))
+  if (!keys.includes(initial)) initial = itDefaultKey
+  return Inputs.select(keys, {value: initial, label: "Distribution", format: key => distributions[key].label})
+}
+```
+
+```{ojs}
+// Draws fresh uniforms. The first draw (on page load) uses the seed in the
+// URL, so a shared link reproduces the same samples.
+viewof itRedraw = {
+  const button = Inputs.button("Draw new uniforms", {value: 0, reduce: v => v + 1})
+  button.classList.add("ojs-end")
+  return button
+}
+```
+
+</div>
+
+
+```{ojs}
+//| output: false
+itSeed = {
+  if (itRedraw === 0) return VM.ui.urlParam("it_seed", itDefaultSeed)
+  return Math.floor(Math.random() * 1e9)
+}
+```
+
+```{ojs}
+//| output: false
+itDist = distributions[itKey]
+```
+
+```{ojs}
+//| output: false
+// itSample: all itMaxN uniforms and their samples. The N slider only chooses
+// how many to show. A new distribution keeps the seed, so the same uniforms
+// are sent through a different curve.
+itSample = inverseTransformSample(VM.sampling.seededRandom(itSeed), itDist.quantile, itMaxN)
+```
+
+```{ojs}
+//| output: false
+itStats = sampleSummary(itSample.xs, itN)
+```
+
+```{ojs}
+//| output: false
+itPlot = VM.plotting.persistentPlot({height: "560px"})
+```
+
+```{ojs}
+//| output: false
+itShow = new Set(itTraces)
+```
+
+
+<div class="ojs-chart-block">
+
+```{ojs}
 {
-  const xs = [], ys = []
-  for (let i = 0; i <= 200; i++) {
-    const x = i / 200
-    xs.push(x)
-    ys.push(triangularPdf(x, 0, 1, 0.25))
+  const d = itDist
+  const span = d.hi - d.lo
+  // The uniforms sit on a vertical line just left of the window.
+  const left = d.lo - 0.05 * span
+
+  const curveX = [], curveY = [], densityY = []
+  for (let k = 0; k <= 400; k++) {
+    const x = left + (d.hi - left) * k / 400
+    curveX.push(x)
+    curveY.push(d.cdf(x))
+    densityY.push(d.pdf(x))
   }
-  return triPlot([
-    {x: xs, y: ys, type: "scatter", mode: "lines", line: {color: chartColors.fn, width: 2}, name: "f(x)"}
-  ], {
-    title: {text: "Triangular distribution for a = 0, b = 1, c = 0.25"},
-    margin: {t: 40},
-    xaxis: {title: "x"},
-    yaxis: {title: "f(x)", rangemode: "tozero"},
-    showlegend: false
+
+  // A sample outside the window (a large exponential, most of the Cauchy's
+  // tails) keeps its uniform on the left but has no path or landing point.
+  const uniformY = [], sampleX = [], pathX = [], pathY = []
+  for (let i = 0; i < itN; i++) {
+    const u = itSample.us[i]
+    const x = itSample.xs[i]
+    uniformY.push(u)
+    if (x < d.lo || x > d.hi) continue
+    sampleX.push(x)
+    if (i < itPathCount) {
+      pathX.push(left, x, x, null)
+      pathY.push(u, u, 0, null)
+    }
+  }
+  const leftX = [], zeroY = []
+  for (let i = 0; i < uniformY.length; i++) leftX.push(left)
+  for (let i = 0; i < sampleX.length; i++) zeroY.push(0)
+
+  const bars = histogram(itSample.xs, itN, d.lo, d.hi, itBins)
+
+  const data = []
+  if (itShow.has("Paths")) {
+    data.push({x: pathX, y: pathY, type: "scatter", mode: "lines", name: "Paths", showlegend: false,
+      line: {color: chartColors.muted, width: 1}, hoverinfo: "skip"})
+  }
+  if (itShow.has("CDF F(x)")) {
+    data.push({x: curveX, y: curveY, type: "scatter", mode: "lines", name: "CDF F(x)", showlegend: false,
+      line: {color: chartColors.ink, width: 2.5}, hoverinfo: "skip"})
+  }
+  if (itShow.has("Uniforms u")) {
+    data.push({x: leftX, y: uniformY, type: "scattergl", mode: "markers", name: "Uniforms u", showlegend: false,
+      marker: {color: chartColors.warn, size: 5}, hoverinfo: "skip"})
+  }
+  if (itShow.has("Samples F⁻¹(u)")) {
+    data.push({x: sampleX, y: zeroY, type: "scattergl", mode: "markers", name: "Samples F⁻¹(u)", showlegend: false,
+      marker: {color: chartColors.fn, size: 5}, hoverinfo: "skip"})
+  }
+  if (itShow.has("Histogram")) {
+    data.push({x: bars.centers, y: bars.densities, width: bars.width, type: "bar", name: "Histogram", showlegend: false, yaxis: "y2",
+      marker: {color: VM.plotting.alpha(chartColors.fn, 0.35), line: {color: chartColors.fn, width: 0.5}}, hoverinfo: "skip"})
+  }
+  if (itShow.has("Density f(x)")) {
+    data.push({x: curveX, y: densityY, type: "scatter", mode: "lines", name: "Density f(x)", showlegend: false, yaxis: "y2",
+      line: {color: chartColors.alt, width: 2}, hoverinfo: "skip"})
+  }
+
+  // Two panels over one x axis: the CDF with the paths above, the histogram
+  // of the landing points below.
+  return itPlot(data, {
+    xaxis: {range: [left - 0.02 * span, d.hi], anchor: "y2", zeroline: false, title: "x"},
+    yaxis: {domain: [0.42, 1], range: [-0.04, 1.04], zeroline: false, title: "u"},
+    yaxis2: {domain: [0, 0.32], anchor: "x", rangemode: "tozero", zeroline: false, title: "density"},
+    hovermode: false,
+    // A new distribution resets any zoom; a new sample keeps it.
+    uirevision: itKey,
+    autosize: true
   })
 }
 ```
 
-## Normal Distribution
+```{ojs}
+viewof itTraces = {
+  const labels = []
+  for (const item of itTraceItems) labels.push(item.label)
+  return VM.ui.legendOverlay(itTraceItems, {value: labels, corner: "top-right"})
+}
+```
 
-The standard normal distribution with mean $0$ and variance $1$ has the probability density function
+<div class="ojs-chart-controls">
 
-\begin{align*}
-f(x) = \frac{1}{\sqrt{2\pi}} e^{-x^2/2}.
-\end{align*}
+```{ojs}
+viewof itN = {
+  const initial = Math.min(itMaxN, Math.max(10, Math.round(VM.ui.urlParam("it_n", itDefaultN))))
+  const slider = Inputs.range([10, itMaxN], {step: 10, value: initial, label: "Samples N"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
 
-It is not possible to sample from the normal distribution using the inverse transform sampling method because the cumulative distribution function of the normal distribution does not have a closed-form inverse. However, there are other methods to sample from the normal distribution. One such method is the Box-Muller transform.
+</div>
 
-The Box-Muller transform is based on the following idea. Consider a 2D random variable $(X, Y)$ with standard normal distribution. The joint probability density function of $(X, Y)$ is given by
+```{ojs}
+VM.ui.statRow([
+  {label: "Samples N", value: itStats.n.toLocaleString()},
+  {label: "Sample mean", value: itStats.mean.toFixed(4)},
+  {label: "Sample median", value: itStats.median.toFixed(4)},
+  {label: "Largest sample", value: itStats.max.toFixed(4)}
+])
+```
 
-\begin{align*}
-f(x, y) = \frac{1}{2\pi} e^{-(x^2 + y^2)/2}, \quad -\infty < x, y < \infty.
-\end{align*}
+</div>
 
-Let $R = \sqrt{X^2 + Y^2}$ and $\Theta = \arctan(Y/X)$ be the polar coordinates of $(X, Y)$. Then notice that $\Theta$ is uniformly distributed in $[0, 2\pi]$. We can calculate the CDF of $R$ as follows:
+</div>
 
-\begin{align*}
-\mathbb{P}(R \leq r) &= \mathbb{P}(X^2 + Y^2 \leq r^2) \\
-&= \int_{x^2 + y^2 \leq r^2} f(x, y) \, dx \, dy \\
-&= \int_{x^2 + y^2 \leq r^2} \frac{1}{2\pi} e^{-(x^2 + y^2)/2} \, dx \, dy \\
-&= \int_{0}^{2\pi} \int_{0}^{r} \frac{1}{2\pi} e^{-\rho^2/2} \rho \, d\rho \, d\theta \\
-&= 1 - e^{-r^2/2}.
-\end{align*}
 
-We can invert this to get the inverse CDF of $R$:
+```{ojs}
+//| output: false
+itUrlSync = VM.ui.syncUrlParams({
+  it_dist: [itKey, itDefaultKey],
+  it_n: [itN, itDefaultN],
+  it_seed: [itSeed, itDefaultSeed]
+})
+```
 
-\begin{align*}
-F_R^{-1}(u) = \sqrt{-2 \log(1 - u)}.
-\end{align*}
 
-We can summarize the above discussion in the following theorem.
+Notice where the samples pile up. Where the graph of $F$ is steep, a wide range of uniforms lands in a narrow range of $x$, and steep is exactly where the density $f = F'$ is large.
 
-::: {#thm-box-muller-transform}
+::: {#exr-it-exponential}
+## The exponential distribution
+Let $X$ be exponentially distributed with rate $\lambda > 0$, so that its CDF is $F(x) = 1 - e^{-\lambda x}$ for $x \ge 0$.
 
-**(Box-Muller Transform)**: Let $U_1, U_2$ be independent random variables with uniform distribution $U(0, 1)$. Let $R = \sqrt{-2 \log U_1}$ and $\Theta = 2\pi U_2$. Then, the random variables $X = R \cos(\Theta)$ and $Y = R \sin(\Theta)$ are independent and have standard normal distribution.
-
+a. Find the quantile function $F^{-1}(u)$ and the median of $X$.
+b. Set [the app](#it-app) to *Exponential, rate 1* and *Samples N* to 1000. Compare *Sample median* with your answer to (a), and *Sample mean* with $\mathbb{E}[X]$.
+c. Suppose we draw $N$ samples $X_i = F^{-1}(U_i)$. Which of the uniforms produces the largest sample? Show that $P(\max_i X_i \le x) = (1 - e^{-\lambda x})^N$.
+d. Put $x = (\ln N + c)/\lambda$ in (c) and let $N \to \infty$ with $c$ fixed. Around which value does the largest of $N$ samples sit?
+e. Compare your answer to (d) with *Largest sample* in the app at $N = 1000$. Click *Draw new uniforms* a few times.
 :::
 
-::: {.callout-note}
-Note that we are using $U_1$ instead of $1-U_1$ in the formula for $R$. This is because $1-U_1$ is also uniformly distributed in $[0, 1]$.
-:::
+You should find $F^{-1}(u) = -\frac{1}{\lambda}\ln(1 - u)$, and that the largest of $N$ exponential samples sits near $(\ln N)/\lambda$: it grows, but only logarithmically. For $N = 1000$ and $\lambda = 1$ this is about 7, seven times the mean.
 
-This gives us the following algorithm to sample from the normal distribution:
+Since $1 - U$ is uniform whenever $U$ is (@exr-it-functions), we could just as well have used $-\frac1\lambda\ln U$. Does it matter which one we use?
 
-::: {.callout-note}
-## Algorithm
+::: {#exr-it-flip}
+## $U$ or $1 - U$?
+Let $U$ be uniform on $(0, 1)$, and let $X = -\ln(1 - U)$ and $X' = -\ln U$.
 
-1. Generate two random numbers $u_1, u_2$ from the uniform distribution $U(0, 1)$.
-2. Compute $R = \sqrt{-2 \log u_1}$ and $\Theta = 2\pi u_2$.
-3. Compute $X = R \cos(\Theta)$ and $Y = R \sin(\Theta)$.
-4. Return $X$ (or $Y$).
-
-::: 
-
-::: {.callout-tip}
-
-Note that if $X$ is a standard normal random variable, then $Z = \sigma X + \mu$ is a normal random variable with mean $\mu$ and variance $\sigma^2$. Thus, to sample from a normal distribution with mean $\mu$ and variance $\sigma^2$, we can use the above algorithm to sample from the standard normal distribution and then transform the result using $Z = \sigma X + \mu$.
-:::
-
-## Poisson Distribution
-
-The Poisson distribution with parameter $\lambda > 0$ is a discrete distribution that models the number of events occurring in a fixed interval of time or space, where $\lambda$ is the average rate of events. In unit time $T$, the expected number of events is $\lambda T$. The probability mass function of the Poisson distribution is given by
-
-\begin{align*}
-\mathrm{Pois}(n) = \frac{e^{-\lambda} \lambda^n}{n!}, \quad n \in \mathbb{N}.
-\end{align*}
-
-The PMF of the Poisson distribution measures the probability of observing $n$ events in time $T$. 
-
-### Relation between Poisson and Binomial Distribution
-
-The Poisson distribution can be approximated by the binomial distribution when the number of trials $n$ is large and the probability of success $p$ is small. Let $X$ be a random variable with binomial distribution with parameters $n$ and $p$. As $n \to \infty$ and $p \to 0$ such that $\lambda = np$ remains constant, the PMF of $X$ converges to the PMF of the Poisson distribution with parameter $\lambda$. This gives us a simple algorithm to sample from the Poisson distribution:
-
-::: {.callout-note}
-## Algorithm
-
-1. Set $X = 0$.
-2. Choose $n$ to be a large integer (something like $n > 10\lambda$). 
-3. Set $p = \lambda/n$.
-4. Generate $X$ according to the binomial distribution with parameters $n$ and $p$.
-
-:::
-
-::: {.callout-tip}
-This is a fast method to sample from the binomial approximation to the Poisson distribution and is good when $\lambda$ is small. For large $\lambda$, the method described below is more efficient as the number of trials $n$ required for the binomial distribution to approximate the Poisson distribution becomes very large.
-:::
-
-### Relation between Poisson and Exponential Distribution
-
-We exploit the relation between the Poisson and exponential distributions to sample from the Poisson distribution. When events occur at a constant rate $\lambda$, the time between events follows an exponential distribution with rate parameter $\lambda$. More precisely,
-
-::: {#thm-poisson-exponential}
-
-**(Inter-arrival Times)**:
-
-Let $X_1, X_2, \ldots$ be independent random variables with exponential distribution with rate parameter $\lambda$.
-Define 
-
-\begin{align*}
-N = \max \left\{ n : X_1 + X_2 + \dots + X_n \le 1 \right\}.
-\end{align*}
-
-Then, $N$ has Poisson distribution with parameter $\lambda$.
-
-:::
-
-::: {.proof}
-The key insight is that $N$ counts the number of events (exponential inter-arrival times) that occur within a unit time interval. Let $S_n = X_1 + X_2 + \cdots + X_n$ be the time of the $n$-th event. Then:
-
-\begin{align*}
-\mathbb{P}(N = n) &= \mathbb{P}(S_n \leq 1 < S_{n+1}) \\
-&= \mathbb{P}(S_n \leq 1) - \mathbb{P}(S_{n+1} \leq 1)
-\end{align*}
-
-Since the sum of $n$ independent exponential random variables with rate $\lambda$ follows a gamma distribution with shape parameter $n$ and rate parameter $\lambda$, we have $S_n \sim \text{Gamma}(n, \lambda)$ with PDF:
-
-\begin{align*}
-f_{S_n}(t) = \frac{\lambda^n t^{n-1} e^{-\lambda t}}{(n-1)!}
-\end{align*}
-
-Therefore:
-\begin{align*}
-\mathbb{P}(S_n \leq 1) = \int_0^1 \frac{\lambda^n t^{n-1} e^{-\lambda t}}{(n-1)!} dt
-\end{align*}
-
-Using integration by parts repeatedly (or recognizing this as the CDF of the gamma distribution), we get:
-
-\begin{align*}
-\mathbb{P}(S_n \leq 1) = 1 - e^{-\lambda} \sum_{k=0}^{n-1} \frac{\lambda^k}{k!}
-\end{align*}
-
-Thus:
-\begin{align*}
-\mathbb{P}(N = n) &= \left(1 - e^{-\lambda} \sum_{k=0}^{n-1} \frac{\lambda^k}{k!}\right) - \left(1 - e^{-\lambda} \sum_{k=0}^{n} \frac{\lambda^k}{k!}\right) \\
-&= e^{-\lambda} \frac{\lambda^n}{n!}
-\end{align*}
-
-This is exactly the PMF of the Poisson distribution with parameter $\lambda$. $\blacksquare$
-:::
-
-The Poisson-Exponential connection gives us a simple algorithm to sample from the Poisson distribution:
-
-::: {.callout-note}
-## Algorithm
-
-1. Set $S = 0$ and $N = 0$.
-2. While True:
-    1. Generate a random number $x \sim \mathrm{Exp}(\lambda)$.
-    2. Set $S = S + x$.
-    3. If $S > 1$, return $N$.
-    4. Else, set $N = N + 1$.
-
-:::
-
-### Knuth's Algorithm
-
-In the above algorithm, we rely on @thm-poisson-exponential to generate $X_i \sim \mathrm{Exp}(\lambda)$, we use inverse transform sampling. However, this is inefficient as taking logarithms repeatedly can lead to floating point errors. It is possible to avoid this by using the following insight.
-
-Consider the following set of inequalities:
-
+a. Show that $X$ and $X'$ are both exponential with rate 1. Is $X$ an increasing or a decreasing function of $U$? And $X'$?
+b. Most generators return numbers in $[0, 1)$: they can return exactly 0 but never exactly 1. Which of the two formulas can then fail, and how?
+c. Since $X$ and $X'$ are computed from the same $U$, they are not independent. Before computing anything, should their covariance be positive or negative?
+d. Expand $\ln(1 - u) = -\sum_{k \ge 1} u^k/k$ and use $\int_0^1 u^k \ln u\,du = -\frac{1}{(k+1)^2}$ to show that
 $$
-\begin{align*}
-    X_1 + X_2 + \dots + X_n &< 1 \\
-    \Leftrightarrow -\dfrac{1}{\lambda} \ln(U_1) + \dfrac{1}{\lambda} \ln(U_2) + \dots + \dfrac{1}{\lambda} \ln(U_n) &< -1 \\
-    \Leftrightarrow \ln(U_1 U_2 \dots U_n) &> \lambda \\
-    \Leftrightarrow U_1 U_2 \dots U_n &> e^\lambda 
-\end{align*}
+\mathbb{E}[XX'] = \int_0^1 \ln u\,\ln(1 - u)\,du = \sum_{k=1}^{\infty}\frac{1}{k(k+1)^2}.
 $$
+e. Use $\frac{1}{k(k+1)^2} = \frac1k - \frac{1}{k+1} - \frac{1}{(k+1)^2}$ and $\sum_{k \ge 1} 1/k^2 = \pi^2/6$ to evaluate the sum. What is the correlation of $X$ and $X'$?
+:::
 
-This is the motivation behind Knuth's algorithm:
+You should find that the correlation is $1 - \pi^2/6 \approx -0.645$. The two samples are far from independent: when one of them is large the other is small. This is a nuisance if we forget about it, and a tool if we don't. Two samples that err in opposite directions have an average that is better than either, an idea that [Variance reduction](../variance-reduction/) builds on.
 
-::: {.callout-note}
-## Algorithm
+### More distributions {#sec-it-examples}
 
-1. Set $S = 1$ and $N = 0$.
-2. While True:
-    1. Generate a random number $u \sim F(0, 1)$.
-    2. Set $S = S * u$.
-    3. If $S > e^{\lambda}$, return $N$.
-    4. Else, set $N = N + 1$.
+The method applies whenever we can solve $F(x) = u$ for $x$. The next three exercises do this for three more of the app's distributions.
 
+::: {#exr-it-weibull}
+## The Weibull distribution
+The *Weibull distribution* with shape $k > 0$ and scale $\lambda > 0$ has CDF $F(x) = 1 - e^{-(x/\lambda)^k}$ for $x \ge 0$. It is used to model lifetimes whose failure rate changes with age.
+
+a. Find the quantile function $F^{-1}(u)$.
+b. Let $E$ be exponential with rate 1. Using (a), write a Weibull random variable as a function of $E$. What is the case $k = 1$?
+c. Find the median for $k = 2$ and $\lambda = 1$, and check it against *Sample median* in [the app](#it-app) with *Weibull, shape 2, scale 1* and $N = 2000$.
+:::
+
+::: {#exr-it-triangular}
+## The triangular distribution
+The *triangular distribution* on $[0, 1]$ with mode $c$, where $0 < c < 1$, has a density that rises linearly from 0 at $x = 0$ to its peak at $x = c$, and falls linearly back to 0 at $x = 1$.
+
+a. The area under the density is 1. How high is the peak?
+b. Find the CDF $F(x)$, separately for $x \le c$ and for $x \ge c$. What is $F(c)$?
+c. Find the quantile function $F^{-1}(u)$. For which values of $u$ do you use each of your two formulas from (b)?
+d. Take $c = 1/4$. Compute $F^{-1}(0.1)$ and the median, and check the median against [the app](#it-app) with *Triangular on [0, 1], mode 1/4* and $N = 2000$.
+e. What does your formula become as $c \to 1$? Have you seen this sampler before?
+:::
+
+You should find that a Weibull random variable is $\lambda E^{1/k}$, a power of an exponential one, and that the triangular quantile function is
+$$
+F^{-1}(u) = \begin{cases}
+\sqrt{c\,u} & \text{if } u \le c, \\
+1 - \sqrt{(1 - c)(1 - u)} & \text{if } u > c.
+\end{cases}
+$$
+A CDF given in pieces has a quantile function given in pieces, and the pieces change over at the height $u = F(c)$ rather than at $x = c$.
+
+::: {#exr-it-cauchy}
+## The Cauchy distribution
+The *Cauchy distribution* has density $f(x) = \frac{1}{\pi(1 + x^2)}$ on the whole real line.
+
+a. Find the CDF $F(x)$ and the quantile function $F^{-1}(u)$.
+b. A spotlight at the point $(0, 1)$ of the plane is turned to a uniformly random angle $\Theta \in (-\pi/2, \pi/2)$ from the downward vertical. Where does its beam hit the $x$-axis? How is this related to (a)?
+c. Find $P(|X| > 1000)$, using $\arctan t \approx t$ for small $t$. Among 2000 samples, how many do you expect beyond $\pm 1000$? Which uniforms produce them?
+d. Set [the app](#it-app) to *Cauchy* and $N = 2000$, and click *Draw new uniforms* ten times. How do *Sample mean* and *Sample median* behave? Which of them estimates the center $0$ of the distribution?
+e. The law of large numbers says that sample means converge to $\mathbb{E}[X]$. Compute $\mathbb{E}|X|$ to see why it does not apply here.
+:::
+
+You should find $F^{-1}(u) = \tan\!\big(\pi(u - \tfrac12)\big)$. About one sample in 1600 lies beyond $\pm 1000$, and a single such sample moves the mean of 2000 samples by a half or more. So the sample mean never settles down, while the sample median does! The inverse transform reproduces the distribution faithfully, heavy tails included. Whether an average of the samples is of any use is a separate question, which depends on the variance, as we saw in [Estimating integrals](../estimating-integrals/#sec-int-hard).
+
+
+## Jumps and flat stretches {#sec-it-general}
+
+So far we have assumed that $F$ is continuous and strictly increasing, so that $F(x) = u$ has exactly one solution. Neither assumption holds in general. The CDF of a discrete distribution is a staircase: it *jumps* at each value the distribution takes, so for most $u$ the equation $F(x) = u$ has no solution at all. And where a distribution has no mass, $F$ is *flat*, so for some $u$ there are infinitely many solutions. Can we still invert $F$?
+
+::: {#def-it-generalized}
+## The generalized inverse
+Let $F$ be any CDF. For $0 < u < 1$, its *generalized inverse*, or quantile function, is
+$$
+F^{-1}(u) = \min\{x : F(x) \ge u\},
+$$
+the first point at which $F$ reaches the height $u$.
+:::
+
+The minimum exists because a CDF is continuous from the right: at a jump, $F$ takes the upper value. When $F$ is continuous and strictly increasing this is the ordinary inverse of @def-it-quantile. @fig-it-mixed shows a distribution that has both a jump and a flat stretch: $X = 0$ with probability $0.3$, and otherwise $X$ is uniform on $[1, 2]$.
+
+
+::::: {#fig-it-mixed}
+
+```{ojs}
+{
+  // The CDF: 0 before the jump at 0, 0.3 on the flat stretch [0, 1], rising
+  // to 1 over [1, 2].
+  const before = [{x: -0.5, y: 0}, {x: 0, y: 0}]
+  const after = [{x: 0, y: 0.3}, {x: 1, y: 0.3}, {x: 2, y: 1}, {x: 2.5, y: 1}]
+  const jump = [{x: 0, y: 0}, {x: 0, y: 0.3}]
+
+  // Three uniforms: each goes across to the first point where F reaches its
+  // height, then down.
+  const us = [0.1, 0.22, 0.65]
+  const paths = [], starts = [], ends = []
+  for (const u of us) {
+    const x = mixedQuantile(u)
+    paths.push({u, x: -0.5, y: u}, {u, x, y: u}, {u, x, y: 0})
+    starts.push({x: -0.5, y: u})
+    ends.push({x, y: 0})
+  }
+
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: 320, marginLeft: 46, marginBottom: 40,
+    x: {domain: [-0.5, 2.5], label: "x", labelAnchor: "center", ticks: [0, 1, 2], tickFormat: tick => String(tick)},
+    y: {domain: [-0.03, 1.05], label: "u", ticks: [0, 0.3, 1], tickFormat: tick => String(tick)},
+    marks: [
+      Plot.line(paths, {x: "x", y: "y", z: "u", stroke: chartColors.muted, strokeWidth: 1}),
+      Plot.line(jump, {x: "x", y: "y", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "3,3"}),
+      Plot.line(before, {x: "x", y: "y", stroke: chartColors.ink, strokeWidth: 2.5}),
+      Plot.line(after, {x: "x", y: "y", stroke: chartColors.ink, strokeWidth: 2.5}),
+      Plot.dot([{x: 0, y: 0}], {x: "x", y: "y", fill: chartColors.halo, stroke: chartColors.ink, strokeWidth: 1.5, r: 4}),
+      Plot.dot([{x: 0, y: 0.3}], {x: "x", y: "y", fill: chartColors.ink, r: 4}),
+      Plot.dot(starts, {x: "x", y: "y", fill: chartColors.warn, r: 4, clip: false}),
+      Plot.dot(ends, {x: "x", y: "y", fill: chartColors.fn, r: 4})
+    ]
+  }))
+  return itFigure([chart], [
+    {label: "CDF F(x)", stroke: chartColors.ink, strokeWidth: 2.5},
+    {label: "Uniforms u", mark: "dot", fill: chartColors.warn, r: 4},
+    {label: "Samples F⁻¹(u)", mark: "dot", fill: chartColors.fn, r: 4}
+  ])
+}
+```
+
+A CDF with a jump at $0$ and a flat stretch over $[0, 1]$.
+
+:::::
+
+::: {#exr-it-mixed}
+## A jump and a flat stretch
+Let $X = 0$ with probability $0.3$, and otherwise let $X$ be uniform on $[1, 2]$. Its CDF $F$ is drawn in @fig-it-mixed, and $F^{-1}(u) = \min\{x : F(x) \ge u\}$ is its generalized inverse (@def-it-generalized).
+
+a. Find $F^{-1}(u)$ for $u \le 0.3$ and for $u > 0.3$.
+b. Let $U$ be uniform on $(0, 1)$. Find $P(F^{-1}(U) = 0)$. Which feature of the graph of $F$ produces a single value with positive probability?
+c. Does $F^{-1}$ ever return a point of the flat stretch $(0, 1)$? Should it?
+d. Find a $u$ with $F(F^{-1}(u)) \ne u$, and an $x$ with $F^{-1}(F(x)) \ne x$. So $F^{-1}$ is not an inverse of $F$ in the usual sense. What remains true?
+:::
+
+What remains true is one equivalence, and it is all that the proof of @exr-it-proof ever used.
+
+::: {#exr-it-galois}
+## The one equivalence
+Let $F$ be any CDF, with generalized inverse $F^{-1}(u) = \min\{x : F(x) \ge u\}$ for $0 < u < 1$ (@def-it-generalized).
+
+a. Show that, for every $x$ and every $0 < u < 1$,
+$$
+F^{-1}(u) \le x \quad\Longleftrightarrow\quad u \le F(x).
+$$
+For one direction you need that $F$ is nondecreasing, and for the other that $F^{-1}(u)$ is a minimum.
+b. Let $U$ be uniform on $(0, 1)$. Deduce that $F^{-1}(U)$ has CDF $F$.
+c. In @exr-it-proof (b) you showed that $F(X)$ is uniform when $F$ is continuous. Is this still true for the distribution of @fig-it-mixed? Which values does $F(X)$ take there?
+:::
+
+So inverse transform sampling works for *every* distribution on the real line, with no assumption on $F$ at all: if $U$ is uniform on $(0, 1)$, then $F^{-1}(U)$ has CDF $F$. In particular, it contains the method for discrete distributions as a special case.
+
+::: {#exr-it-discrete}
+## The discrete case
+Let $X$ take the values $x_1 < x_2 < \cdots < x_n$ with probabilities $p_1, \ldots, p_n$, and let $F_i = p_1 + \cdots + p_i$, with $F_0 = 0$.
+
+a. Sketch the CDF of $X$. Where are its jumps, and how high are they?
+b. Show that the generalized inverse (@def-it-generalized) is $F^{-1}(u) = x_i$ for $F_{i-1} < u \le F_i$. Compare with the algorithm of [Discrete distributions](../discrete-distributions/).
+:::
+
+In general a discrete quantile function has to be evaluated by searching through the sums $F_i$. But sometimes there is a formula!
+
+::: {#exr-it-geometric}
+## A discrete inverse in closed form
+Let $G$ be the number of independent trials, each succeeding with probability $p$, up to and including the first success, so that $P(G = k) = (1 - p)^{k-1}p$ for $k = 1, 2, \ldots$ This is the *geometric distribution*.
+
+a. Show that the CDF is $F(k) = 1 - (1 - p)^k$ at the integers $k \ge 1$. Can you interpret $(1 - p)^k$ directly?
+b. Show that the generalized inverse (@def-it-generalized) is
+$$
+F^{-1}(u) = \left\lceil \frac{\ln(1 - u)}{\ln(1 - p)} \right\rceil.
+$$
+c. Let $E$ be exponential with rate $\mu$. Show that $\lceil E \rceil$ is geometric. What is its success probability $p$ in terms of $\mu$?
+d. We roll a die until the first six. How many rolls does $u = 0.9$ become?
+e. Simulating the trials one by one also samples $G$. How many uniforms does that use on average? How many does (b) use?
+:::
+
+You should find that an exponential random variable rounded up to the next integer is geometric, with $p = 1 - e^{-\mu}$. So one uniform and one logarithm replace $1/p$ simulated trials on average, which for a rare success is a large saving. For the die, $u = 0.9$ becomes 13 rolls.
+
+
+## Sampling from a slice {#sec-it-slice}
+
+Suppose that we want samples of $X$ *conditioned* to lie in an interval $(a, b]$: lifetimes of the bulbs that survive their first 5000 hours, or values of a standard normal $Z$ beyond 4. The obvious method is to sample $X$ over and over until it lands in $(a, b]$. This is a first example of [rejection sampling](../rejection-sampling/), and it can be very wasteful: only about one standard normal sample in thirty thousand exceeds 4.
+
+The inverse transform does much better. Let us translate the event back to $U$ once more. By the equivalence of @exr-it-galois, the sample $X = F^{-1}(U)$ lies in $(a, b]$ exactly when $U$ lies in $(F(a), F(b)]$. So conditioning $X$ on an interval is the same as conditioning $U$ on an interval, and a uniform conditioned on an interval is still uniform, on the shorter interval. @fig-it-slice shows this for a standard normal conditioned on $(1, 2]$.
+
+
+::::: {#fig-it-slice}
+
+```{ojs}
+{
+  const a = 1, b = 2
+  const lower = VM.distributions.normalCdf(a)
+  const upper = VM.distributions.normalCdf(b)
+
+  const curve = []
+  for (let k = 0; k <= 300; k++) {
+    const x = -4 + 8 * k / 300
+    curve.push({x, y: VM.distributions.normalCdf(x)})
+  }
+
+  // Evenly spaced heights in the slice (F(a), F(b)), each sent across to the
+  // curve and down.
+  const count = 9
+  const paths = [], starts = [], ends = []
+  for (let i = 0; i < count; i++) {
+    const u = lower + (upper - lower) * (i + 0.5) / count
+    const x = VM.distributions.normalQuantile(u)
+    paths.push({u, x: -4, y: u}, {u, x, y: u}, {u, x, y: 0})
+    starts.push({x: -4, y: u})
+    ends.push({x, y: 0})
+  }
+
+  const sliceFill = VM.plotting.alpha(chartColors.warn, 0.18)
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: 320, marginLeft: 46, marginBottom: 40,
+    x: {domain: [-4, 4], label: "x", labelAnchor: "center"},
+    y: {domain: [-0.03, 1.05], label: "u"},
+    marks: [
+      Plot.rect([{x1: -4, x2: 4, y1: lower, y2: upper}], {x1: "x1", x2: "x2", y1: "y1", y2: "y2", fill: sliceFill}),
+      Plot.line(paths, {x: "x", y: "y", z: "u", stroke: chartColors.muted, strokeWidth: 1}),
+      Plot.line(curve, {x: "x", y: "y", stroke: chartColors.ink, strokeWidth: 2.5}),
+      Plot.dot(starts, {x: "x", y: "y", fill: chartColors.warn, r: 3.5, clip: false}),
+      Plot.dot(ends, {x: "x", y: "y", fill: chartColors.fn, r: 3.5})
+    ]
+  }))
+  return itFigure([chart], [
+    {label: "CDF Φ(x)", stroke: chartColors.ink, strokeWidth: 2.5},
+    {label: "Heights between Φ(1) and Φ(2)", marks: [
+      {mark: "area", fill: sliceFill},
+      {mark: "dot", fill: chartColors.warn, r: 3.5}
+    ]},
+    {label: "Samples", mark: "dot", fill: chartColors.fn, r: 3.5}
+  ])
+}
+```
+
+Uniforms from the slice between $\Phi(1)$ and $\Phi(2)$ land between $1$ and $2$.
+
+:::::
+
+::: {#exr-it-slice}
+## Sampling from a slice
+Let $X$ have CDF $F$ and quantile function $F^{-1}$, and let $a < b$ with $F(a) < F(b)$. Let $U$ and $V$ be independent uniforms on $(0, 1)$.
+
+a. Show that, given $F(a) < U \le F(b)$, the random variable $U$ is uniform on $(F(a), F(b)]$. Conclude that
+$$
+X' = F^{-1}\big(F(a) + V\,(F(b) - F(a))\big)
+$$
+has the distribution of $X = F^{-1}(U)$ conditioned on $a < X \le b$.
+b. Let $X$ be exponential with rate $\lambda$, and condition on $X > a$, so that $b = \infty$ and $F(b) = 1$. Simplify the formula for $X'$. What does the answer say about a bulb that has already burned for $a$ hours?
+c. Let $Z$ be standard normal with CDF $\Phi$, for which $1 - \Phi(4) \approx 3.17 \times 10^{-5}$. How many samples of $Z$ does it take, on average, to see one with $Z > 4$? How many uniforms does the formula in (a) use?
+d. In (c), which value of $V$ gives the median of $Z$ conditioned on $Z > 4$? Write the median in terms of $\Phi$ and $\Phi^{-1}$.
+:::
+
+You should find that an exponential lifetime conditioned on $X > a$ is $a$ plus a fresh exponential lifetime: a bulb that has survived $a$ hours is as good as new. This is the *memoryless property* of the exponential distribution, and the inverse transform hands it to us in one line of algebra. For the normal tail, repeated sampling needs about 31,600 draws for each sample beyond 4, while the slice needs one uniform. The median in (d) is $\Phi^{-1}\big(1 - \tfrac12(1 - \Phi(4))\big) \approx 4.16$, so a normal sample that exceeds 4 typically exceeds it by very little.
+
+But we have been using $\Phi^{-1}$ as if we had it. Do we?
+
+
+## The normal distribution {#sec-it-normal}
+
+The standard normal distribution has density and CDF
+$$
+\varphi(x) = \frac{1}{\sqrt{2\pi}}\,e^{-x^2/2}, \qquad \Phi(x) = \int_{-\infty}^{x}\varphi(t)\,dt.
+$$
+The integral cannot be written in terms of elementary functions, and neither can the quantile function $\Phi^{-1}$. It is tempting to conclude that inverse transform sampling fails for the most important distribution of all. But it does not! The method needs a way to *compute* $F^{-1}(u)$, and a formula is only one way of computing. We describe two ways around the missing formula. The first one computes $\Phi^{-1}$ numerically, and the second one is a trick that avoids $\Phi^{-1}$ altogether.
+
+### Solving $\Phi(x) = u$ {#sec-it-newton}
+
+The number $\Phi^{-1}(u)$ is the root of the equation $\Phi(x) - u = 0$, and root-finding is a standard problem of numerical analysis. *Newton's method* improves a guess $x_n$ for a root of $h$ by following the tangent line at $x_n$ down to the axis,
+$$
+x_{n+1} = x_n - \frac{h(x_n)}{h'(x_n)}.
+$$
+It suits our problem well, because the derivative of $\Phi$ is the density $\varphi$, which we do have a formula for. And $\Phi$ itself, although it is not elementary, can be computed to full precision by standard library routines.
+
+::: {#exr-it-newton}
+## Newton's method for a quantile
+Let $\varphi$ and $\Phi$ be the density and the CDF of the standard normal distribution, and let $0 < u < 1$.
+
+a. Write down Newton's iteration for the equation $\Phi(x) - u = 0$.
+b. Take $u = 0.975$ and start at $x_0 = 0$, where $\Phi(0) = 0.5$ and $\varphi(0) = 1/\sqrt{2\pi} \approx 0.3989$. Compute $x_1$. The root is the $1.96$ of a 95% confidence interval. How far is $x_1$ from it?
+c. For $x > 0$ the function $\Phi$ is concave, so its graph lies below each of its tangent lines. Deduce that for $u > 1/2$ the iterates started at $x_0 = 0$ increase toward the root and never overshoot it.
+d. The table below counts the steps Newton's method takes from $x_0 = 0$ until a step is smaller than $10^{-12}$. Why does it take more steps as $u$ approaches 1? Look at the size of a step, $(u - \Phi(x_n))/\varphi(x_n)$, when the root is far out in the tail.
+:::
+
+| $u$ | $0.6$ | $0.9$ | $0.975$ | $0.999$ | $1 - 10^{-6}$ |
+|---|---|---|---|---|---|
+| $\Phi^{-1}(u)$ | $0.253$ | $1.282$ | $1.960$ | $3.090$ | $4.753$ |
+| Newton steps | 4 | 6 | 8 | 11 | 18 |
+
+You should find $x_1 \approx 1.19$, and that Newton's method always converges here. So a normal sample costs one uniform and a handful of evaluations of $\Phi$. Libraries do better still: they approximate $\Phi^{-1}$ directly by a ratio of two polynomials, fitted once and for all, at the cost of a few multiplications [@wichura1988], followed if necessary by one Newton-like step to reach full precision. The *Standard normal* option of [the app](#it-app) samples in this way.
+
+### The Box–Muller transform {#sec-it-boxmuller}
+
+The second way is one of the most famous tricks in simulation [@box1958]. In one dimension the normal CDF has no formula. But what about two dimensions? Let $X$ and $Y$ be independent standard normal random variables, and think of $(X, Y)$ as a random point of the plane. Its density
+$$
+f(x, y) = \varphi(x)\,\varphi(y) = \frac{1}{2\pi}\,e^{-(x^2 + y^2)/2}
+$$
+depends only on the distance to the origin, which suggests polar coordinates. Let $R = \sqrt{X^2 + Y^2}$ be the distance of the point from the origin, and let $\Theta \in [0, 2\pi)$ be its angle, so that $X = R\cos\Theta$ and $Y = R\sin\Theta$.
+
+::: {#exr-it-boxmuller}
+## The Box–Muller transform
+Let $X$ and $Y$ be independent standard normal random variables, and let $R \ge 0$ and $\Theta \in [0, 2\pi)$ be the polar coordinates of the point $(X, Y)$.
+
+a. Integrate the joint density $\frac{1}{2\pi}e^{-(x^2 + y^2)/2}$ over the disk of radius $r$, in polar coordinates, to find the CDF $P(R \le r)$. Which factor makes the integral elementary? Where does it come from?
+b. Repeat (a) over a sector of the disk, with angles between $0$ and $\theta$, to show that $R$ and $\Theta$ are independent and that $\Theta$ is uniform on $[0, 2\pi)$.
+c. Find the quantile function of $R$. Which distribution does $R^2$ have?
+d. Let $U_1$ and $U_2$ be independent uniforms on $(0, 1)$. Combine (b) and (c) into formulas for two independent standard normal samples $X$ and $Y$ in terms of $U_1$ and $U_2$.
+e. In @fig-it-boxmuller the points are colored by the quarter of $(0, 1)$ that $U_1$ falls in. Find the radii of the three circles that separate the colors in the right panel. Within which radius does half of the points of a two-dimensional standard normal lie?
+:::
+
+You should find that $P(R \le r) = 1 - e^{-r^2/2}$, which *does* have an inverse in closed form. This gives the *Box–Muller transform*:
+$$
+X = \sqrt{-2\ln(1 - U_1)}\,\cos(2\pi U_2), \qquad Y = \sqrt{-2\ln(1 - U_1)}\,\sin(2\pi U_2).
+$$
+What made the difference is the factor $r$ of the area element $r\,dr\,d\theta$, which is exactly the derivative that $e^{-r^2/2}$ was missing. It is the same trick that computes $\int_{-\infty}^{\infty} e^{-x^2}\,dx = \sqrt\pi$. Notice also that $R^2$ is exponential with rate $1/2$, so the radius is an exponential sample in disguise, and the Box–Muller transform is inverse transform sampling after all, applied to $R$ and to $\Theta$.
+
+
+```{ojs}
+//| output: false
+// The same 1500 pairs in both panels of the Box-Muller figure.
+itBoxMuller = boxMullerSample(VM.sampling.seededRandom(2), 1500)
+```
+
+::::: {#fig-it-boxmuller}
+
+```{ojs}
+{
+  // One color for each quarter of (0, 1) that U1 falls in.
+  const colors = [chartColors.fn, chartColors.ok, chartColors.warn, chartColors.alt]
+  const points = []
+  for (let i = 0; i < itBoxMuller.xs.length; i++) {
+    points.push({
+      u1: itBoxMuller.u1s[i], u2: itBoxMuller.u2s[i], x: itBoxMuller.xs[i], y: itBoxMuller.ys[i],
+      color: colors[Math.min(3, Math.floor(4 * itBoxMuller.u1s[i]))]
+    })
+  }
+
+  // Side by side where the column has room for two squares, stacked otherwise.
+  let side = Math.min(width, 420)
+  if (width >= 560) side = Math.floor((width - 16) / 2)
+
+  const square = Plot.plot(VM.plotting.plotOptions({
+    width: side, height: side, marginLeft: 40, marginBottom: 40,
+    x: {domain: [0, 1], label: "U₁", labelAnchor: "center", ticks: [0, 0.25, 0.5, 0.75, 1], tickFormat: tick => String(tick)},
+    y: {domain: [0, 1], label: "U₂", ticks: [0, 0.25, 0.5, 0.75, 1], tickFormat: tick => String(tick)},
+    marks: [Plot.dot(points, {x: "u1", y: "u2", fill: "color", r: 1.5})]
+  }))
+  const plane = Plot.plot(VM.plotting.plotOptions({
+    width: side, height: side, marginLeft: 40, marginBottom: 40,
+    x: {domain: [-4, 4], label: "X", labelAnchor: "center"},
+    y: {domain: [-4, 4], label: "Y"},
+    marks: [Plot.dot(points, {x: "x", y: "y", fill: "color", r: 1.5, clip: true})]
+  }))
+  return itFigure([square, plane], [
+    {label: "U₁ < ¼", mark: "dot", fill: colors[0], r: 3},
+    {label: "¼ ≤ U₁ < ½", mark: "dot", fill: colors[1], r: 3},
+    {label: "½ ≤ U₁ < ¾", mark: "dot", fill: colors[2], r: 3},
+    {label: "U₁ ≥ ¾", mark: "dot", fill: colors[3], r: 3}
+  ])
+}
+```
+
+Uniform points $(U_1, U_2)$ of the square, and their images $(X, Y)$ under the Box–Muller transform.
+
+:::::
+
+So which of the two should we use? The Box–Muller transform turns two uniforms into two normal samples at the cost of a logarithm, a square root, a sine and a cosine. Inversion turns one uniform into one normal sample, so neither wastes any uniforms. The difference is that $\Phi^{-1}$ is an increasing function of a single uniform: a larger $u$ always gives a larger sample. This is what made [slices](#sec-it-slice) possible, and it is what the paired samples of @exr-it-flip rely on. The Box–Muller transform has no such order, so it cannot be restricted to $Z > 4$. Either way, once we have a standard normal sample $Z$, the sample $\mu + \sigma Z$ is normal with mean $\mu$ and variance $\sigma^2$.
+
+
+## Poisson counts from exponential gaps {#sec-it-poisson}
+
+Our last distribution is discrete. The *Poisson distribution* with parameter $\lambda > 0$ has
+$$
+P(N = n) = \frac{e^{-\lambda}\lambda^n}{n!}, \qquad n = 0, 1, 2, \ldots,
+$$
+and models the number of events in a unit of time, such as arrivals at a counter or decays of a radioactive sample, when events occur at an average rate of $\lambda$ per unit time. Its mean and its variance are both $\lambda$.
+
+Since it is discrete, we can already sample it with the generalized inverse.
+
+::: {#exr-it-poisson-search}
+## Poisson by inversion
+Let $p_n = e^{-\lambda}\lambda^n/n!$ for $n = 0, 1, 2, \ldots$ be the Poisson probabilities.
+
+a. Show that $p_{n+1} = p_n\,\lambda/(n + 1)$. Why is this a better way to compute the $p_n$ than the formula with the factorial?
+b. Write an algorithm that takes one uniform $u$ and returns $\min\{n : p_0 + \cdots + p_n \ge u\}$, by adding up the $p_n$ one at a time.
+c. If the algorithm returns $n$, it has made $n + 1$ comparisons. How many comparisons does it make on average?
+:::
+
+You should find that the search uses one uniform and, on average, $\lambda + 1$ comparisons. But there is a second, quite different route to the Poisson distribution, which goes through the exponential distribution and explains where the Poisson distribution comes from. Suppose that events arrive one after another, and that the *gaps* between consecutive arrivals are independent exponential random variables $X_1, X_2, \ldots$ with rate $\lambda$. The $n$-th arrival then occurs at time $S_n = X_1 + \cdots + X_n$. Let
+$$
+N = \max\{n : S_n \le 1\}
+$$
+be the number of arrivals up to time 1, with $N = 0$ if even the first arrival comes after time 1.
+
+::: {#exr-it-arrivals}
+## Counting arrivals
+Let $X_1, X_2, \ldots$ be independent exponential random variables with rate $\lambda$, let $S_n = X_1 + \cdots + X_n$, and let $N = \max\{n : S_n \le 1\}$, with $N = 0$ if $X_1 > 1$.
+
+a. Explain why $\{N \ge n\} = \{S_n \le 1\}$ for $n \ge 1$, and conclude that $P(N = n) = P(S_n \le 1) - P(S_{n+1} \le 1)$.
+b. Show by induction on $n$ that $S_n$ has density
+$$
+f_n(t) = \frac{\lambda^n t^{n-1}e^{-\lambda t}}{(n-1)!}, \qquad t \ge 0.
+$$
+For the induction step, $S_{n+1} = S_n + X_{n+1}$ is a sum of independent random variables, so $f_{n+1}(t) = \int_0^t f_n(s)\,\lambda e^{-\lambda(t-s)}\,ds$.
+c. Integrate $\int_0^1 f_{n+1}(t)\,dt$ by parts, once, to show that
+$$
+P(S_{n+1} \le 1) = P(S_n \le 1) - \frac{e^{-\lambda}\lambda^n}{n!}.
+$$
+d. Conclude that $N$ has the Poisson distribution with parameter $\lambda$. Check the case $n = 0$ separately.
+:::
+
+So counting exponential gaps until they add up to more than 1 gives a Poisson sample, and each gap is one inverse transform, $X_i = -\frac1\lambda\ln U_i$. The app below does this for many unit intervals, each started afresh. The upper panel compares the counts of all 2000 intervals with the Poisson probabilities, and the lower panel shows the arrivals in the first ten of the intervals, with the count at the end of each row.
+
+
+```{ojs}
+//| output: false
+poisSamples = 2000
+poisRows = 10
+poisDefaultSeed = 1
+poisDefaultRate = 4
+
+poisTraceItems = [
+  {label: "Fraction of intervals", color: VM.plotting.alpha(chartColors.fn, 0.45)},
+  {label: "Poisson probabilities", color: chartColors.alt}
+]
+```
+
+
+<div class="vm-app" id="pois-app">
+
+<div class="ojs-panel">
+
+```{ojs}
+viewof poisRedraw = {
+  const button = Inputs.button("Draw new arrivals", {value: 0, reduce: v => v + 1})
+  button.classList.add("ojs-end")
+  return button
+}
+```
+
+</div>
+
+
+```{ojs}
+//| output: false
+poisSeed = {
+  if (poisRedraw === 0) return VM.ui.urlParam("pois_seed", poisDefaultSeed)
+  return Math.floor(Math.random() * 1e9)
+}
+```
+
+```{ojs}
+//| output: false
+// poisData: the counts of poisSamples unit intervals, and the arrival times
+// in the first poisRows of them. Moving the rate keeps the seed, so the same
+// uniforms give gaps that only shrink or stretch.
+poisData = poissonCounts(VM.sampling.seededRandom(poisSeed), poisRate, poisSamples, poisRows)
+```
+
+```{ojs}
+//| output: false
+poisStats = countSummary(poisData.counts)
+```
+
+```{ojs}
+//| output: false
+poisPlot = VM.plotting.persistentPlot({height: "560px"})
+```
+
+```{ojs}
+//| output: false
+poisShow = new Set(poisTraces)
+```
+
+
+<div class="ojs-chart-block">
+
+```{ojs}
+{
+  // Lower panel: one row for each of the first poisRows intervals, with a
+  // dot at each arrival time and the count at the end of the row.
+  const lineX = [], lineY = [], arrivalX = [], arrivalY = [], countY = [], countText = []
+  for (let row = 0; row < poisRows; row++) {
+    lineX.push(0, 1, null)
+    lineY.push(row + 1, row + 1, null)
+    for (const t of poisData.times[row]) {
+      arrivalX.push(t)
+      arrivalY.push(row + 1)
+    }
+    countY.push(row + 1)
+    countText.push(String(poisData.counts[row]))
+  }
+  const countX = []
+  for (let row = 0; row < poisRows; row++) countX.push(1.05)
+
+  // Upper panel: the fraction of intervals with each count, against the
+  // Poisson probabilities, out to four standard deviations above the mean,
+  // and far enough for the bars to be low under the legend in the top right
+  // corner (they are, from about one standard deviation above the mean).
+  const sd = Math.sqrt(poisRate)
+  const maxCount = Math.ceil(Math.max(poisRate + 4 * sd + 2, (poisRate + sd + 1) / 0.58))
+  const fractions = countFrequencies(poisData.counts, maxCount)
+  const ks = [], masses = []
+  for (let k = 0; k <= maxCount; k++) {
+    ks.push(k)
+    masses.push(VM.distributions.poissonPmf(k, poisRate))
+  }
+
+  const data = [
+    {x: lineX, y: lineY, type: "scatter", mode: "lines", showlegend: false,
+      line: {color: chartColors.muted, width: 1}, hoverinfo: "skip"},
+    {x: countX, y: countY, text: countText, type: "scatter", mode: "text", showlegend: false,
+      textfont: {color: chartColors.ink}, hoverinfo: "skip"},
+    {x: arrivalX, y: arrivalY, type: "scatter", mode: "markers", showlegend: false,
+      marker: {color: chartColors.fn, size: 7}, hoverinfo: "skip"}
+  ]
+  if (poisShow.has("Fraction of intervals")) {
+    data.push({x: ks, y: fractions, type: "bar", width: 0.7, name: "Fraction of intervals", showlegend: false, xaxis: "x2", yaxis: "y2",
+      marker: {color: VM.plotting.alpha(chartColors.fn, 0.35), line: {color: chartColors.fn, width: 1}}, hoverinfo: "skip"})
+  }
+  if (poisShow.has("Poisson probabilities")) {
+    data.push({x: ks, y: masses, type: "scatter", mode: "markers", name: "Poisson probabilities", showlegend: false, xaxis: "x2", yaxis: "y2",
+      marker: {color: chartColors.alt, size: 7}, hoverinfo: "skip"})
+  }
+
+  return poisPlot(data, {
+    xaxis: {domain: [0, 1], anchor: "y", range: [-0.02, 1.1], zeroline: false, showgrid: false, title: "time",
+      tickmode: "array", tickvals: [0, 0.25, 0.5, 0.75, 1]},
+    yaxis: {domain: [0, 0.42], anchor: "x", range: [poisRows + 0.7, 0.3], zeroline: false, showgrid: false, showticklabels: false, ticks: ""},
+    xaxis2: {domain: [0, 1], anchor: "y2", range: [-0.6, maxCount + 0.6], zeroline: false, title: "count"},
+    yaxis2: {domain: [0.6, 1], anchor: "x2", rangemode: "tozero", zeroline: false, title: "fraction"},
+    hovermode: false,
+    uirevision: "static",
+    autosize: true
+  })
+}
+```
+
+```{ojs}
+viewof poisTraces = {
+  const labels = []
+  for (const item of poisTraceItems) labels.push(item.label)
+  return VM.ui.legendOverlay(poisTraceItems, {value: labels, corner: "top-right"})
+}
+```
+
+<div class="ojs-chart-controls">
+
+```{ojs}
+viewof poisRate = {
+  let initial = Number(VM.ui.urlParam("pois_rate", poisDefaultRate))
+  if (!(initial >= 0.5 && initial <= 20)) initial = poisDefaultRate
+  const slider = Inputs.range([0.5, 20], {step: 0.5, value: initial, label: "Rate λ"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+</div>
+
+```{ojs}
+VM.ui.statRow([
+  {label: "Mean count", value: poisStats.mean.toFixed(3)},
+  {label: "Variance of counts", value: poisStats.variance.toFixed(3)},
+  {label: "No arrivals", value: poisStats.zeroFraction.toFixed(4), title: "the fraction of the intervals with no arrival"},
+  {label: "Uniforms per count", value: (poisData.uniforms / poisSamples).toFixed(3), title: "the average number of uniforms used for one count"}
+])
+```
+
+</div>
+
+</div>
+
+
+```{ojs}
+//| output: false
+poisUrlSync = VM.ui.syncUrlParams({
+  pois_rate: [poisRate, poisDefaultRate],
+  pois_seed: [poisSeed, poisDefaultSeed]
+})
+```
+
+
+::: {#exr-it-poisson-app}
+## Predict, then check
+We sample $N$, the number of arrivals up to time 1, by drawing exponential gaps with rate $\lambda$ one at a time until their sum exceeds 1.
+
+a. For $\lambda = 4$, what are the mean and the variance of $N$? What is the probability of no arrival at all?
+b. How many uniforms does one sample of $N$ use, in terms of $N$? How many on average?
+c. Set *Rate λ* to 4 in [the app](#pois-app) and compare the four readouts with your answers to (a) and (b).
+d. Move *Rate λ* down to $0.5$. What fraction of the intervals should have no arrival now? Watch the arrivals as you move the slider: why do they slide to the right instead of jumping around?
+:::
+
+You should find that a count of $N$ uses $N + 1$ uniforms, the last one for the gap that crosses time 1, and so $\lambda + 1$ uniforms on average.
+
+### Knuth's product {#sec-it-knuth}
+
+Each sample above costs $N + 1$ logarithms, one for each gap. Knuth [@knuth1997] noticed that they can all be avoided. Write each gap as $X_i = -\frac1\lambda \ln U_i$, and translate the event $\{S_n \le 1\}$ back to the uniforms.
+
+::: {#exr-it-knuth}
+## Knuth's product
+Let $U_1, U_2, \ldots$ be independent uniforms on $(0, 1)$, let $X_i = -\frac1\lambda\ln U_i$ be exponential gaps with rate $\lambda$, and let $S_n = X_1 + \cdots + X_n$.
+
+a. Show that
+$$
+S_n \le 1 \quad\Longleftrightarrow\quad U_1 U_2 \cdots U_n \ge e^{-\lambda}.
+$$
+Take care with the direction of the inequality at each step.
+b. Use (a) to write an algorithm for $N = \max\{n : S_n \le 1\}$ that multiplies uniforms and never takes a logarithm.
+c. How many multiplications does your algorithm make on average? How many times does it evaluate the exponential function?
+:::
+
+You should find the following algorithm: compute $L = e^{-\lambda}$ once, multiply uniforms together until the product drops below $L$, and return the number of factors minus one. It makes $\lambda + 1$ multiplications on average, in place of as many logarithms.
+
+So the product is cheaper. Is it also safe? A computer stores real numbers to finite precision, and the smallest positive number in standard double precision is about $4.9 \times 10^{-324} = e^{-744.4}$. Anything smaller is rounded to zero.
+
+::: {#exr-it-underflow}
+## A confident wrong answer
+Knuth's algorithm computes $L = e^{-\lambda}$, multiplies uniforms $U_1 U_2 \cdots$ until the product is at most $L$, and returns the number of factors minus one. Positive numbers below about $e^{-744.4}$ are rounded to zero.
+
+a. For which $\lambda$ is $L$ rounded to zero?
+b. For such a $\lambda$, when does the loop stop? Roughly what does the algorithm return, whatever $\lambda$ is? Use that $-\ln(U_1\cdots U_n)$ is a sum of $n$ exponential random variables with rate 1.
+c. For $\lambda = 1000$, how many standard deviations of the Poisson distribution lie between your answer to (b) and the true mean? Does the algorithm give any sign that something is wrong?
+d. Does adding up the exponential gaps, as in the app, have the same problem? Does the search of @exr-it-poisson-search?
+:::
+
+@fig-it-knuth shows the outcome. Up to $\lambda \approx 745$ the counts follow the line of slope 1, as they should. Beyond it they stay near 745, whatever $\lambda$ is! For $\lambda = 1000$ the returned counts are about eight standard deviations below the mean, and nothing in the output warns us. Adding up the gaps is slower but has no such limit, because it never forms the tiny number $e^{-\lambda}$. The search of @exr-it-poisson-search, on the other hand, starts from $p_0 = e^{-\lambda}$ and breaks down at the same place.
+
+
+```{ojs}
+//| output: false
+// Knuth's sampler at rates 50, 100, ..., 1500, 40 counts at each.
+itKnuth = {
+  const rates = []
+  for (let rate = 50; rate <= 1500; rate += 50) rates.push(rate)
+  return knuthMeans(VM.sampling.seededRandom(11), rates, 40)
+}
+```
+
+::::: {#fig-it-knuth}
+
+```{ojs}
+{
+  const bandColor = VM.plotting.alpha(chartColors.fn, 0.2)
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: 320, marginLeft: 50, marginBottom: 40,
+    x: {domain: [0, 1500], label: "λ", labelAnchor: "center"},
+    y: {domain: [0, 1500], label: "returned count"},
+    marks: [
+      Plot.line([{x: 0, y: 0}, {x: 1500, y: 1500}], {x: "x", y: "y", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4"}),
+      Plot.areaY(itKnuth, {x: "rate", y1: "lo", y2: "hi", fill: bandColor}),
+      Plot.line(itKnuth, {x: "rate", y: "mean", stroke: chartColors.fn, strokeWidth: 2}),
+      Plot.dot(itKnuth, {x: "rate", y: "mean", fill: chartColors.fn, r: 2.5})
+    ]
+  }))
+  return itFigure([chart], [
+    {label: "Mean of 40 counts", marks: [
+      {mark: "line", stroke: chartColors.fn, strokeWidth: 2},
+      {mark: "dot", fill: chartColors.fn, r: 2.5}
+    ]},
+    {label: "Middle 80% of counts", mark: "area", fill: bandColor},
+    {label: "True mean λ", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4"}
+  ])
+}
+```
+
+Counts returned by Knuth's product in double precision.
+
+:::::
+
+All three samplers take a time proportional to $\lambda$ for each sample. For large $\lambda$ there are methods whose cost does not grow with $\lambda$ at all, built on [rejection sampling](../rejection-sampling/); Devroye's book [@devroye1986] is the standard reference for these, and for sampling from non-uniform distributions in general.
+
+::: {#rem-it-binomial .remark}
+## The binomial approximation
+The Poisson distribution is also the limit of the binomial distribution with $n$ trials and success probability $\lambda/n$, as $n \to \infty$. So we could sample it approximately, by simulating $n$ trials for a large $n$. But this is a poor trade. Le Cam's inequality [@lecam1960] bounds the error, $\sum_k |P(B = k) - P(N = k)| \le 2\lambda^2/n$ for a binomial $B$ and a Poisson $N$, so for $\lambda = 4$ an error bound of $0.01$ needs $n = 3200$ uniforms for each sample. The exact samplers above use five or fewer.
+:::
+
+
+## Summary
+
+- In [Functions of a uniform](#sec-it-functions) we found the distribution of $g(U)$ by translating the event $\{g(U) \le x\}$ back to $U$, and saw that $-\ln U$ is exponential and that $\sqrt U$ has the distribution of the larger of two uniforms.
+- In [The inverse transform](#sec-it-inverse) we turned this around: a uniform is a random percentile, and $F^{-1}(U)$ has CDF $F$. We sampled the exponential, Weibull, triangular and Cauchy distributions this way, and saw that $-\ln U$ and $-\ln(1 - U)$ have correlation $1 - \pi^2/6$.
+- In [Jumps and flat stretches](#sec-it-general) we defined the generalized inverse, and saw that the single equivalence $F^{-1}(u) \le x \Leftrightarrow u \le F(x)$ makes the method work for every distribution, discrete ones included. Rounding an exponential up gives a geometric.
+- In [Sampling from a slice](#sec-it-slice) we conditioned $X$ on an interval by restricting $U$ to an interval, at the cost of one uniform however unlikely the interval is, and read off the memoryless property of the exponential distribution.
+- In [The normal distribution](#sec-it-normal) we saw that a missing formula does not stop the method: $\Phi^{-1}$ can be computed by Newton's method, and the Box–Muller transform inverts the CDF of the radius in two dimensions instead.
+- In [Poisson counts from exponential gaps](#sec-it-poisson) we counted exponential gaps to get a Poisson sample, replaced the logarithms by Knuth's product, and saw the product return a wrong answer without warning once $e^{-\lambda}$ underflows.
+
+The next chapter, [Other distributions](../other-distributions/), builds samplers for distributions whose CDF is harder to invert, out of the samplers we now have.
+
+
+## References
+
+::: {#refs}
 :::
