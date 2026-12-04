@@ -1,508 +1,1560 @@
 ---
-title: "Variance Reduction Techniques"
+title: "Variance Reduction"
 
 execute:
   echo: false
 ---
 
+In [Estimating integrals](../estimating-integrals/#sec-int-ball) we tried to measure the volume of the unit ball in twenty dimensions by throwing uniform points into the cube around it, and we found that we would need about four billion points to get the answer to within 10%. By the end of this chapter, about 300 points will do! The $N^{-1/2}$ rate will not have changed at all. What changes is the constant in front of it.
 
-We have seen various techniques to sample from a target distribution.
-One of the main uses of sampling is to estimate some quantity $\mathbb{E}[f(X)]$. Many applications rely on the sample mean estimator:
+Recall that the average of $N$ independent samples with variance $\sigma^2$ has standard error $\sigma/\sqrt N$. So there are two ways to make a Monte Carlo estimate more accurate. We can raise $N$, which is slow: every extra decimal place costs a hundred times as many samples. Or we can lower $\sigma$.
 
-$$
-\hat{\ell} = \frac{1}{N}\sum_{i=1}^{N}f(X_i).
-$$
-
-Many sampling techniques do not guarantee independence of samples. As such, the variance is given by:
-
-$$
-\text{Var}(\hat{\ell}) = \frac{1}{N^2} \sum_{i=1}^{N} \text{Var}(f(X_i)) + \frac{2}{N^2} \sum_{i=1}^{N} \sum_{j=1, j \neq i}^{N} \text{Cov}(f(X_i), f(X_j)).
-$$
-
-One way to reduce the variance is to "thin the samples" by choosing samples. In this chapter, we'll look at other techniques that allow us to change how we sample to reduce estimator variance. 
-
-::: {.exm-estimating-rare-events}
-
-**Estimation of Rare-Event Probabilities.** Let's start with an example. Consider estimation of the tail probability $\ell = P(X > \gamma)$ of some random variable $X$ for a large number $\gamma$. 
-We can use the following estimator:
-
-$$
-\hat{\ell} = \frac{1}{N} \sum_{i=1}^{N} \mathbb{I}_{> \gamma}(X_i),
-$$
-
-where $\mathbb{I}_{> \gamma}(X_i)$ is an indicator function that is 1 if $X_i > \gamma$ and 0 otherwise. The variance of this estimator is:
-
-$$
-\text{Var}(\hat{\ell}) = \frac{1}{N} \ell (1 - \ell).
-$$
-
-The relative width of the confidence interval is:
-
-$$
-\text{Relative Width} = \frac{2z_{1-\alpha/2} \sqrt{\ell (1 - \ell)}}{\hat{\ell} \sqrt{N}} \approx \frac{2z_{1-\alpha/2}}{\sqrt{N}} \sqrt{\frac{1 - \ell}{\ell}} \approx \frac{2z_{1-\alpha/2}}{\sqrt{N \ell}}
-$$
-
-When $\ell$ is small, the relative width of the confidence interval is large. This means that we need a large number of samples to get a good estimate of $\ell$.
+::: {.callout-important title="Same mean, smaller variance"}
+To make a Monte Carlo estimate more accurate without drawing more samples, replace the random variable we average by another one with the same mean and a smaller variance.
 :::
 
-## Importance Sampling
+Where does such a random variable come from? Each method in this chapter builds one out of something we know about the problem: a symmetry, an integral we can already do, a second system that behaves like the first, or the region where the integrand is large. The methods are standard, and you can read more about them in @rubinstein2017 and @owen2013.
 
-Importance sampling is a method to reduce the variance of an estimator by changing the distribution from which we sample. The key insight is that we can sample from regions that contribute more to our estimate, then correct for this bias by weighting the samples appropriately.
-
-For example, when estimating the tail probability $\ell = P(X > \gamma)$, if $\ell$ is small, then most samples from the original distribution fall in the region $X \leq \gamma$, contributing nothing to the estimate. Importance sampling allows us to sample more frequently from the tail region while maintaining an unbiased estimate through proper weighting.
-
-::: {.def-importance-sampling}
-**Definition: Importance Sampling.** Let $X$ be a random variable with probability density function (pdf) $p(x)$, and let $q(x)$ be a proposal pdf such that $q(x) > 0$ for all $x$ where $p(x)f(x) \neq 0$. The importance sampling estimator of $\ell = \mathbb{E}_p[f(X)]$ is:
-
-$$
-\hat{\ell}_{\text{IS}} = \frac{1}{N} \sum_{i=1}^{N} f(X_i) \frac{p(X_i)}{q(X_i)},
-$$
-
-where $X_1, X_2, \ldots, X_N$ are i.i.d. samples from the distribution with pdf $q(x)$. 
-
-For clarity, we denote:
-- $\hat{\ell}_{\text{crude}}$: the standard sample mean estimator using samples from $p(x)$
-- $\hat{\ell}_{\text{IS}}$: the importance sampling estimator using samples from $q(x)$
-:::
-
-### Unbiasedness of the Importance Sampling Estimator
-
-Consider the case where $N = 1$:
-
-$$
-\hat{\ell}_{\text{IS}} = f(X) \frac{p(X)}{q(X)}, \quad \text{where } X \sim q(x).
-$$
-
-We can verify that this estimator is unbiased:
-
-$$
-\begin{aligned}
-\mathbb{E}_q[\hat{\ell}_{\text{IS}}] &= \mathbb{E}_q\left[f(X) \frac{p(X)}{q(X)}\right] \\
-&= \int f(x) \frac{p(x)}{q(x)} q(x) \, dx \\
-&= \int f(x) p(x) \, dx \\
-&= \mathbb{E}_p[f(X)] \\
-&= \ell.
-\end{aligned}
-$$
-
-### Optimal Proposal Distribution
-
-The variance of the importance sampling estimator depends on the choice of $q(x)$:
-
-$$
-\text{Var}_q(\hat{\ell}_{\text{IS}}) \neq \text{Var}_p(\hat{\ell}_{\text{crude}}).
-$$
-
-For non-negative functions $f(x) \geq 0$, the optimal proposal distribution that minimizes variance is:
-
-$$
-q^*(x) \propto p(x) f(x).
-$$
-
-With this choice, the importance sampling estimator becomes a constant (zero variance!). For general functions, the optimal proposal is:
-
-$$
-q^*(x) \propto p(x) |f(x)|.
-$$
-
-However, these optimal choices require knowing the very quantity we're trying to estimate, making them impractical. In practice, we choose $q(x)$ to:
-1. Be easy to sample from
-2. Have heavier tails than $p(x)$ in regions where $|f(x)|$ is large
-3. Have a known normalizing constant
-
-::: {.exm-importance-sampling}
-**Importance Sampling for Rare Events.** Consider estimating the tail probability $\ell = P(X > 2)$ for $X \sim \mathcal{N}(0, 1)$. We use an exponential distribution shifted to start at 2 as our proposal:
-
-$$
-q(x) = \lambda e^{-\lambda (x-2)}, \quad x \geq 2.
-$$
-
-This proposal concentrates samples in the tail region where the indicator function is non-zero.
-:::
 
 ```{ojs}
 //| output: false
+// VM is the mathviz library, loaded on every page by the mathviz extension.
 VM = window.VM
+
+// vmTheme re-runs every cell that bakes a palette color into a trace when
+// the reader toggles dark mode; chartColors is that palette.
 vmTheme = Generators.observe(notify => VM.plotting.onThemeChange(notify))
 chartColors = VM.plotting.colors(vmTheme)
 
-// The simulations themselves live in method.js, where
-// method.test.js checks them against theory.
-import {runningAverage, importanceTailEstimate, controlVariateStudy, antitheticStudy, crnStudy, crnDemoStudy} from "./method.js"
-
-// Indices 1..n, for x-axes counting samples.
-function vrCounts(n) {
-  const out = []
-  for (let i = 1; i <= n; i++) out.push(i)
-  return out
-}
-
-// A running-average chart: one line per estimator plus the true value.
-function vrConvergenceFigure(plot, series, trueValue, xTitle, title, yRange) {
-  const n = series[0].values.length
-  const traces = []
-  for (const s of series) {
-    traces.push({x: vrCounts(n), y: s.values, type: "scatter", mode: "lines", name: s.name, line: {color: chartColors[s.color], width: 2}})
-  }
-  traces.push({x: [1, n], y: [trueValue, trueValue], type: "scatter", mode: "lines",
-    name: `True value: ${trueValue.toFixed(6)}`, line: {color: chartColors.ink, dash: "dash", width: 2}})
-  const yaxis = {title: "Running average"}
-  if (yRange) yaxis.range = yRange
-  return VM.plotting.plotWithLegend(plot, traces, {title: {text: title}, margin: {t: 40}, xaxis: {title: xTitle}, yaxis})
-}
-
-vrIsPlot = VM.plotting.persistentPlot({height: "420px"})
-
-// Estimate P(X > 2) for X ~ N(0, 1), with N = 4000 samples each way.
-vrImportance = importanceTailEstimate(VM.sampling.seededRandom(42), 4000)
+// The methods themselves live in method.js, where method.test.js checks them
+// against theory.
+import {integrands, integrandMoments, antitheticSample, antitheticEstimate, controlSample, controlEstimate,
+  checkpoints, estimatorErrors, queueStudy, derivativeTheory, derivativeErrors,
+  normalTail, tailSample, tailEstimate, tailRelativeVariance, exponentialTailRelativeVariance, tailWeightStudy,
+  ballVolume, ballWeightBound, ballSecondMoment, ballWeightStudy, scaleRuns, median} from "./method.js"
 ```
 
-```{ojs}
-{
-  const r = vrImportance
-  return vrConvergenceFigure(vrIsPlot, [
-    {name: "Crude MC", values: runningAverage(r.crude), color: "fn"},
-    {name: "Importance sampling", values: runningAverage(r.weighted), color: "warn"}
-  ], r.trueValue, "Number of samples", "Importance sampling vs. crude Monte Carlo", [0, 0.04])
-}
+```{=html}
+<style>
+/* The analysis figures (vrFigure): an Observable Plot chart with its title
+   above and its key under, centered in the column. */
+.vr-figure { width: fit-content; max-width: 100%; margin-inline: auto; }
+.vr-figure-title { font-weight: 600; text-align: center; color: var(--vm-text); }
+</style>
 ```
 
-```{ojs}
-{
-  const r = vrImportance
-  const rows = []
-  for (const [name, stats] of [["Importance sampling", r.isStats], ["Crude Monte Carlo", r.crudeStats]]) {
-    // Variance of the estimator (the sample mean), and its relative error.
-    const variance = stats.variance / r.N
-    rows.push([name, stats.mean.toFixed(5), variance.toExponential(2), (Math.sqrt(variance) / stats.mean).toFixed(3)])
-  }
-  const factor = r.crudeStats.variance / r.isStats.variance
-  return html`${VM.ui.renderTable({html, rows, headers: ["Method", "Estimate", "Variance", "Relative error"], filename: "importance-sampling.csv"})}
-    ${VM.ui.statRow([{label: "True value", value: r.trueValue.toFixed(5)}, {label: "Variance reduction factor", value: `${factor.toFixed(1)}×`}])}`
-}
-```
-
-### Key Considerations for Importance Sampling
-
-1. **Proposal Selection**: The optimal proposal $q^*(x) \propto p(x)|f(x)|$ is usually unknown. We must choose proposals that approximate this ideal while remaining tractable to sample from.
-
-2. **Normalizing Constants**: Unlike rejection sampling or MCMC, importance sampling requires knowing the normalizing constant of $q(x)$. This limits us to standard distributions like exponential, normal, uniform, or mixtures thereof.
-
-3. **Support Requirements**: The proposal must have positive density wherever $p(x)f(x) \neq 0$. For rare event estimation, this means ensuring $q(x) > 0$ in the tail regions of interest.
-
-4. **Weight Degeneracy**: Poor choice of $q(x)$ can lead to a few samples having very large weights, effectively reducing the sample size and increasing variance.
-
-## Control Variates
-
-Control variates exploit positive correlation with a random variable whose expectation we know. The idea is to use this known information to "correct" our estimates.
-
-Given a function $h(x)$ with known expectation $\mathbb{E}[h(X)] = h_0$, the control variate estimator is:
-
-$$
-\hat{\ell}_{\text{CV}} = \frac{1}{N} \sum_{i=1}^{N} \left[f(X_i) - \beta (h(X_i) - h_0)\right],
-$$
-
-where $\beta$ is a parameter we can optimize.
-
-**Variance Analysis**: The variance of this estimator is:
-
-$$
-\text{Var}(\hat{\ell}_{\text{CV}}) = \frac{1}{N} \left[\text{Var}(f(X)) + \beta^2 \text{Var}(h(X)) - 2\beta\text{Cov}(f(X), h(X))\right].
-$$
-
-
-Define
-
-$$
-\beta^* = \frac{\text{Cov}(f(X), h(X))}{\text{Var}(h(X))}.
-$$
-
-Then the control variate estimator improves on crude Monte Carlo, i.e., $\text{Var}(\hat{\ell}_{\text{CV}}) < \text{Var}(\hat{\ell}_{\text{crude}}) = \frac{1}{N}\text{Var}(f(X))$, if and only if:
-
-$$
-\beta^2 \text{Var}(h(X)) < 2\beta \,\text{Cov}(f(X), h(X)),
-$$
-
-or equivalently, $\beta(\beta - 2\beta^*) < 0$, meaning $\beta \in (0,\, 2\beta^*)$ when $\text{Cov}(f(X), h(X)) > 0$, and $\beta \in (2\beta^*,\, 0)$ when $\text{Cov}(f(X), h(X)) < 0$. In particular, any control variate $h$ with nonzero correlation to $f$ admits a $\beta$ that yields variance reduction. In both cases, the optimal $\beta$ is the midpoint $\beta^*$.
-
-In practice, we often estimate $\beta^*$ from pilot samples or use a reasonable approximation.
-
-::: {#exm-control-variates}
-**Control Variates.** We estimate $\ell = \int_0^1 x e^{-x} dx$ using the control function $h(x) = x$. Since $X \sim \text{Uniform}(0,1)$, we know $\mathbb{E}[h(X)] = \frac{1}{2}$.
-:::
 
 ```{ojs}
 //| output: false
-vrCvPlot = VM.plotting.persistentPlot({height: "420px"})
-vrCvConvergencePlot = VM.plotting.persistentPlot({height: "420px"})
+// The analysis figures are static Observable Plot charts with a key under
+// them. These functions read chartColors, so every figure built with them
+// redraws on a dark-mode toggle.
 
-// Estimate the integral of x e^{-x} over [0, 1] with the control h(x) = x.
-vrControl = controlVariateStudy(VM.sampling.seededRandom(42), 1000, 100)
-```
-
-```{ojs}
-{
-  const r = vrControl
-  const betas = [], variances = [], testedBetas = [], testedVariances = []
-  for (const point of r.curve) {
-    betas.push(point.beta)
-    variances.push(point.variance)
+// A chart with a key under it (VM.ui.staticKey) and an optional title above.
+// The title is a plain div rather than Plot's own `title` option, which
+// renders an <h2> and so takes the page's section-heading style.
+function vrFigure(chart, key, title) {
+  const figure = document.createElement("div")
+  figure.className = "vr-figure"
+  if (title) {
+    const heading = document.createElement("div")
+    heading.className = "vr-figure-title"
+    heading.textContent = title
+    figure.append(heading)
   }
-  for (const point of r.tested) {
-    testedBetas.push(point.beta)
-    testedVariances.push(point.variance)
-  }
-  return VM.plotting.plotWithLegend(vrCvPlot, [
-    {x: betas, y: variances, type: "scatter", mode: "lines", name: "Variance", line: {color: chartColors.fn, width: 2}},
-    {x: testedBetas, y: testedVariances, type: "scatter", mode: "markers", name: "Tested β", marker: {color: chartColors.alt, size: 9}},
-    {x: [-0.5, 1], y: [r.standard.variance, r.standard.variance], type: "scatter", mode: "lines", name: "Standard MC variance",
-      line: {color: chartColors.warn, dash: "dash", width: 2}},
-    {x: [r.betaEst, r.betaEst], y: [0, Math.max(...variances)], type: "scatter", mode: "lines",
-      name: `Estimated optimal β = ${r.betaEst.toFixed(3)}`, line: {color: chartColors.ok, dash: "dot", width: 2}}
-  ], {title: {text: "Control variate variance as a function of β"}, margin: {t: 40}, xaxis: {title: "β"}, yaxis: {title: "Variance", rangemode: "tozero"}})
+  figure.append(chart, VM.ui.staticKey(key))
+  return figure
 }
-```
 
-```{ojs}
-{
-  const r = vrControl
-  const rows = []
-  for (const point of r.tested) {
-    rows.push([point.beta.toFixed(3), point.estimate.toFixed(6), point.variance.toExponential(6),
-      `${(r.standard.variance / point.variance).toFixed(2)}×`])
-  }
-  return html`${VM.ui.statRow([
-      {label: "True value", value: r.trueValue.toFixed(6)},
-      {label: "Standard MC estimate", value: r.standard.estimate.toFixed(6)},
-      {label: "Standard MC variance", value: r.standard.variance.toExponential(6)}
-    ])}
-    ${VM.ui.renderTable({html, rows, headers: ["β", "Estimate", "Variance", "Reduction"], filename: "control-variates.csv"})}`
+// "10⁻³" for 0.001: tick labels for a log axis whose ticks are powers of ten.
+function vrPowerOfTen(value) {
+  const superscripts = {"-": "⁻", "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹"}
+  let exponent = ""
+  for (const ch of String(Math.round(Math.log10(value)))) exponent += superscripts[ch]
+  return `10${exponent}`
 }
+
+// A log axis over [lo, hi] with a tick at every `every`-th power of ten.
+function vrLogAxis(lo, hi, options, every = 1) {
+  const ticks = []
+  for (let k = Math.ceil(Math.log10(lo) - 1e-9); k <= Math.floor(Math.log10(hi) + 1e-9); k++) {
+    if (k % every === 0) ticks.push(10 ** k)
+  }
+  return {type: "log", domain: [lo, hi], ticks, tickFormat: vrPowerOfTen, ...options}
+}
+
+// A slider's value once it has paused for 300 ms: for a figure that
+// re-simulates on every change, too much for every tick of a drag.
+function vrPaused(input) {
+  return Generators.observe(notify => {
+    let timer = null
+    const onInput = () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => notify(input.value), 300)
+    }
+    notify(input.value)
+    input.addEventListener("input", onInput)
+    return () => {
+      clearTimeout(timer)
+      input.removeEventListener("input", onInput)
+    }
+  })
+}
+
+// A readout: four decimals, or scientific notation for a small number.
+function vrNumber(value) {
+  if (value === null) return "—"
+  if (value === 0) return "0"
+  if (Math.abs(value) < 0.001) return value.toExponential(2)
+  return value.toFixed(4)
+}
+
+// The curve of f over [0, 1], for the two apps.
+function vrCurve(f) {
+  const xs = [], ys = []
+  for (let k = 0; k <= 200; k++) {
+    xs.push(k / 200)
+    ys.push(f(k / 200))
+  }
+  return {xs, ys}
+}
+
+// Sample sizes for the figures: log-spaced, so they read evenly on a log axis.
+vrCounts = checkpoints(10000)
 ```
 
-```{ojs}
-vrConvergenceFigure(vrCvConvergencePlot, [
-  {name: "Standard Monte Carlo", values: vrControl.runningStandard, color: "fn"},
-  {name: `Control variate (β = ${vrControl.betaEst.toFixed(3)})`, values: vrControl.runningControl, color: "warn"}
-], vrControl.trueValue, "Number of samples", "Convergence: standard MC vs. control variates")
-```
 
+## What a smaller variance buys {#sec-vr-efficiency}
 
-## Antithetic Variates
+Suppose we want $\ell = \mathbb{E}[Y]$, and we estimate it by the average $\bar Y_N$ of $N$ independent copies of $Y$. If $\sigma^2 = \text{Var}(Y)$, then $\text{SE}(\bar Y_N) = \sigma/\sqrt N$. Now suppose somebody hands us a second random variable $Y'$ with the same mean $\ell$ and a smaller variance $\sigma'^2$. How much is it worth?
 
-The antithetic variates method uses pairs of negatively correlated random variables to reduce variance. The key insight is that if we can generate two estimates that tend to err in opposite directions, their average will be more stable.
+::: {#exr-vr-factor}
+## Variance against samples
+Let $Y$ and $Y'$ be random variables with the same mean $\ell$ and with variances $\sigma^2$ and $\sigma'^2$. We estimate $\ell$ either by the average of $N$ independent copies of $Y$, or by the average of $N'$ independent copies of $Y'$. Write $k = \sigma^2/\sigma'^2$.
 
-**Key Result**: For a monotonic function $f$ on $[a, b]$ and $X \sim \text{Uniform}(a, b)$:
-
-$$
-\text{Cov}(f(X), f(a + b - X)) \leq 0.
-$$
-
-This leads to the antithetic variates estimator:
-
-$$
-\hat{\ell}_{\text{anti}} = \frac{b - a}{2N} \sum_{i=1}^{N} \left[f(X_i) + f(a + b - X_i)\right],
-$$
-
-where $X_1, \ldots, X_N \sim \text{Uniform}(a, b)$.
-
-::: {#thm-antithetic-variate}
-**Theorem**: For monotonic functions, $\text{Var}(\hat{\ell}_{\text{anti}}) \leq \text{Var}(\hat{\ell}_{\text{crude}})$.
+a. How large must $N$ be, in terms of $N'$ and $k$, for the two averages to have the same standard error?
+b. Suppose one copy of $Y'$ takes $c$ times as long to compute as one copy of $Y$. For which $k$ is $Y'$ the better choice?
+c. In [Estimating integrals](../estimating-integrals/#exr-int-hitmiss) we met two estimators of $\pi = \int_0^1 4\sqrt{1-x^2}\,dx$. One point of hit-or-miss has variance $\pi(4 - \pi)$, and one point of the sample mean has variance $\tfrac{32}{3} - \pi^2$. What is $k$?
 :::
 
-::: {#exm-antithetic-variables}
-**Antithetic Variates.** We estimate $\ell = \int_0^1 \frac{1}{1 + x^2} dx$ using antithetic variates. Since $f(x) = \frac{1}{1 + x^2}$ is decreasing on $[0, 1]$, the pairs $(f(X), f(1-X))$ are negatively correlated.
+You should find that $Y'$ is worth exactly $k$ times as many samples. We call $k = \sigma^2/\sigma'^2$ the *variance reduction factor*, and we will always compare two methods at equal cost, since a factor of 2 is no gain at all if every sample takes twice as long. Part (c) shows that we have already met our first variance reduction method: [conditioning](../estimating-integrals/#sec-int-compare) turned hit-or-miss into the sample mean, a factor of about 3.4, without a single extra evaluation of the integrand.
+
+We will try the next few methods on a test integral which is as simple as possible,
+$$
+I = \int_0^1 e^x\,dx = \mathbb{E}\big[e^U\big] = e - 1,
+$$
+where $U$ is uniform on $[0, 1]$. Of course we know the answer, and that is exactly what makes it a good test.
+
+::: {#exr-vr-exp}
+## A test integral
+Let $U$ be uniform on $[0, 1]$ and $Y = e^U$.
+
+a. Compute $\sigma^2 = \text{Var}(Y)$.
+b. How many samples does the sample-mean estimator of $I = \int_0^1 e^x\,dx$ need for a standard error of at most $0.001$?
 :::
+
+You should find $\sigma^2 = \tfrac12(e^2 - 1) - (e - 1)^2 \approx 0.2420$, so three correct decimal places cost about 242,000 evaluations of $e^x$. Let us see how far we can bring this number down.
+
+
+## Antithetic variates {#sec-vr-antithetic}
+
+So far all our samples have been independent, and independence is what gave the average the variance $\sigma^2/N$. But the *mean* of an average never needed independence, only linearity. So what happens to the variance if we let the samples depend on each other?
+
+::: {#exr-vr-pair}
+## Two dependent samples
+Let $Y_1$ and $Y_2$ be random variables with the same mean $\ell$, the same variance $\sigma^2$ and correlation $\rho$.
+
+a. Show that $\tfrac12(Y_1 + Y_2)$ is an unbiased estimator of $\ell$, whatever $\rho$ is.
+b. Compute $\text{Var}\big(\tfrac12(Y_1 + Y_2)\big)$ in terms of $\sigma^2$ and $\rho$.
+c. Compare with two independent samples. For which $\rho$ is the dependent pair better, and what is the variance reduction factor?
+d. What happens at $\rho = -1$? And at $\rho = 1$?
+:::
+
+You should find
+$$
+\text{Var}\big(\tfrac12(Y_1 + Y_2)\big) = \frac{\sigma^2}{2}\,(1 + \rho),
+$$
+a factor of $1/(1 + \rho)$ better than two independent samples. Dependence is not a nuisance here. If the two samples tend to err in opposite directions, their errors cancel when we add them. This is one half of an idea that we will use three times in this chapter.
+
+::: {.callout-important title="Correlation is a resource"}
+$$\text{Var}(A \pm B) = \text{Var}(A) + \text{Var}(B) \pm 2\,\text{Cov}(A, B).$$
+Samples that we add should be negatively correlated, and samples that we subtract should be positively correlated.
+:::
+
+How do we manufacture two samples with the same distribution and a negative correlation? There is a very cheap way. If $U$ is uniform on $[0, 1]$, then so is its mirror image $1 - U$, and when $U$ is large, $1 - U$ is small. The pair $(U, 1 - U)$ is called *antithetic* [@hammersley1956].
+
+::: {#def-vr-antithetic}
+## The antithetic estimator
+Given $n$ independent uniform points $U_1, \ldots, U_n$ in $[0, 1]$, estimate $I = \int_0^1 f(x)\,dx$ by
+$$\hat I_n^{\,\text{A}} = \frac1n\sum_{i=1}^n \frac{f(U_i) + f(1 - U_i)}{2}.$$
+It uses $2n$ evaluations of $f$.
+:::
+
+The app below draws $n$ antithetic pairs. Each point $U_i$ and its mirror image $1 - U_i$ are drawn on the graph of $f$, and the average of their two heights is drawn above $U_i$. The readouts compare the antithetic estimate with crude Monte Carlo at the same cost, that is, with the plain average of $f$ at $2n$ independent points.
+
 
 ```{ojs}
 //| output: false
-vrAntitheticPlot = VM.plotting.persistentPlot({height: "420px"})
-
-// Estimate the integral of 1 / (1 + x²) over [0, 1] with N = 200 samples.
-vrAntithetic = antitheticStudy(VM.sampling.seededRandom(42), 200)
+antiMaxPairs = 1000
+antiDefaultSeed = 1
+antiDefaultN = 50
+antiDefaultKey = "exp"
 ```
 
-```{ojs}
-vrConvergenceFigure(vrAntitheticPlot, [
-  {name: "Standard Monte Carlo", values: vrAntithetic.runningStandard, color: "fn"},
-  {name: "Antithetic variates", values: vrAntithetic.runningAntithetic, color: "warn"}
-], vrAntithetic.trueValue, "Number of sample pairs", "Convergence: standard MC vs. antithetic variates")
-```
+
+<div class="vm-app" id="anti-app">
+
+<div class="ojs-panel ojs-row">
 
 ```{ojs}
-{
-  const r = vrAntithetic
-  const rows = [
-    ["Standard Monte Carlo", r.standard.estimate.toFixed(6), r.standard.variance.toExponential(6)],
-    ["Antithetic variates", r.antithetic.estimate.toFixed(6), r.antithetic.variance.toExponential(6)]
-  ]
-  return html`${VM.ui.renderTable({html, rows, headers: ["Method", "Estimate", "Variance"], filename: "antithetic-variates.csv"})}
-    ${VM.ui.statRow([{label: "True value", value: r.trueValue.toFixed(6)},
-      {label: "Variance reduction factor", value: `${(r.standard.variance / r.antithetic.variance).toFixed(2)}×`}])}`
+// antiKey: a key of `integrands`. An unknown URL value falls back.
+viewof antiKey = {
+  const keys = Object.keys(integrands)
+  let initial = String(VM.ui.urlParam("anti_f", antiDefaultKey))
+  if (!keys.includes(initial)) initial = antiDefaultKey
+  return Inputs.select(keys, {value: initial, label: "Integrand on [0, 1]", format: key => integrands[key].label})
 }
 ```
 
-## Common Random Numbers
+```{ojs}
+// Draws a fresh set of pairs. The first draw (on page load) uses the seed
+// in the URL, so a shared link reproduces the same points.
+viewof antiRedraw = {
+  const button = Inputs.button("Draw new pairs", {value: 0, reduce: v => v + 1})
+  button.classList.add("ojs-end")
+  return button
+}
+```
 
-When comparing two systems or estimating differences between expectations, using common random numbers (CRN) can significantly reduce variance. This technique is particularly valuable in simulation studies where we want to compare different policies, parameters, or system configurations.
+</div>
 
-**The Problem**: Suppose we want to estimate the difference $\delta = \mathbb{E}[f(X)] - \mathbb{E}[g(X)]$ where $X$ represents random inputs to two different systems. The naive approach uses independent samples:
-
-$$
-\hat{\delta}_{\text{indep}} = \frac{1}{N}\sum_{i=1}^{N} f(X_i) - \frac{1}{N}\sum_{i=1}^{N} g(Y_i),
-$$
-
-where $X_i$ and $Y_i$ are independent. The variance is:
-
-$$
-\text{Var}(\hat{\delta}_{\text{indep}}) = \frac{1}{N}[\text{Var}(f(X)) + \text{Var}(g(Y))].
-$$
-
-**The CRN Solution**: Use the same random numbers for both systems:
-
-$$
-\hat{\delta}_{\text{CRN}} = \frac{1}{N}\sum_{i=1}^{N} [f(X_i) - g(X_i)],
-$$
-
-where the same $X_i$ is used for both $f$ and $g$. The variance becomes:
-
-$$
-\text{Var}(\hat{\delta}_{\text{CRN}}) = \frac{1}{N}[\text{Var}(f(X)) + \text{Var}(g(X)) - 2\text{Cov}(f(X), g(X))].
-$$
-
-When $f(X)$ and $g(X)$ are positively correlated (which often happens when they represent similar systems), the variance reduction can be substantial.
-
-::: {#exm-common-random-numbers}
-**Comparing Queue Systems.** Consider comparing average waiting times in two queueing systems with different service rates. We simulate both systems using the same arrival times and service requirements.
-:::
 
 ```{ojs}
 //| output: false
-vrArrivalRate = 1
-vrServiceRates = [1.5, 2]
-
-// 100 replications of 1000 customers: the difference in mean waiting time
-// between the two systems, with common random numbers and with independent ones.
-vrCrn = crnStudy(VM.sampling.seededRandom(42), 1000, 100, vrArrivalRate, vrServiceRates[0], vrServiceRates[1])
-```
-
-```{ojs}
-{
-  const r = vrCrn
-  const rows = []
-  for (const [name, stats] of [["Common random numbers", r.crn], ["Independent sampling", r.independent]]) {
-    rows.push([name, stats.mean.toFixed(4), stats.variance.toFixed(6), stats.sd.toFixed(4)])
-  }
-  return html`${VM.ui.statRow([
-      {label: `System 1 (μ = ${vrServiceRates[0]})`, value: r.theory[0].toFixed(4), title: "λ / (μ(μ − λ)), the steady-state mean wait in queue"},
-      {label: `System 2 (μ = ${vrServiceRates[1]})`, value: r.theory[1].toFixed(4), title: "λ / (μ(μ − λ)), the steady-state mean wait in queue"},
-      {label: "Theoretical difference", value: (r.theory[0] - r.theory[1]).toFixed(4)},
-      {label: "Variance reduction factor", value: `${(r.independent.variance / r.crn.variance).toFixed(2)}×`}
-    ])}
-    ${VM.ui.renderTable({html, rows, headers: [`Method (${r.replications} replications)`, "Mean difference", "Variance", "Std deviation"], filename: "common-random-numbers.csv"})}`
+antiSeed = {
+  if (antiRedraw === 0) return VM.ui.urlParam("anti_seed", antiDefaultSeed)
+  return Math.floor(Math.random() * 1e9)
 }
 ```
 
 ```{ojs}
 //| output: false
-vrCorrelationPlot = VM.plotting.persistentPlot({height: "440px"})
-vrPairedPlot = VM.plotting.persistentPlot({height: "440px"})
-
-vrCrnDemo = {
-  const demo = crnDemoStudy(VM.sampling.seededRandom(7), vrServiceRates[0], vrServiceRates[1])
-  return {...demo, highlighted: [10, 25, 40]}
-}
+antiIntegrand = integrands[antiKey]
 ```
 
 ```{ojs}
-{
-  const d = vrCrnDemo
-  const lo = Math.min(...d.demo1), hi = Math.max(...d.demo1)
-  return VM.plotting.plotWithLegend(vrCorrelationPlot, [
-    {x: d.demo1, y: d.demo2, type: "scatter", mode: "markers", name: "Customers", marker: {color: VM.plotting.alpha(chartColors.fn, 0.6), size: 7}},
-    {x: [lo, hi], y: [d.fit.slope * lo + d.fit.intercept, d.fit.slope * hi + d.fit.intercept], type: "scatter", mode: "lines",
-      name: `Linear fit (y = ${d.fit.slope.toFixed(2)}x + ${d.fit.intercept.toFixed(2)})`, line: {color: chartColors.alt, dash: "dash", width: 2}}
-  ], {title: {text: `Correlation between systems (ρ = ${d.correlation.toFixed(3)})`}, margin: {t: 40},
-    xaxis: {title: "Waiting time, system 1"}, yaxis: {title: "Waiting time, system 2"}})
-}
+//| output: false
+// antiSample: all antiMaxPairs pairs, drawn once per seed and integrand. The
+// slider only chooses how many of them to show.
+antiSample = antitheticSample(VM.sampling.seededRandom(antiSeed), antiIntegrand.f, antiMaxPairs)
 ```
 
 ```{ojs}
+//| output: false
+antiStats = antitheticEstimate(antiSample, antiN)
+```
+
+```{ojs}
+//| output: false
+antiPlot = VM.plotting.persistentPlot({height: "420px"})
+```
+
+```{ojs}
+//| output: false
+antiTraceItems = [
+  {label: "f(x)", color: chartColors.ink},
+  {label: "f(U)", color: chartColors.fn},
+  {label: "f(1 − U)", color: chartColors.warn},
+  {label: "Pair averages", color: chartColors.alt}
+]
+```
+
+```{ojs}
+//| output: false
+antiShow = new Set(antiTraces)
+```
+
+
+<div class="ojs-chart-block">
+
+```{ojs}
 {
-  const d = vrCrnDemo
-  const customers = vrCounts(d.wait1.length)
-  const shapes = [], annotations = []
-  for (const c of d.highlighted) {
-    shapes.push({type: "line", x0: c, x1: c, yref: "paper", y0: 0, y1: 1, line: {color: chartColors.muted, dash: "dot", width: 1}})
-    // An arrow spanning the paired difference for this customer.
-    annotations.push({x: c, y: d.wait2[c - 1], ax: c, ay: d.wait1[c - 1], axref: "x", ayref: "y", showarrow: true,
-      arrowhead: 2, arrowside: "end+start", arrowcolor: chartColors.alt, text: ""})
+  const curve = vrCurve(antiIntegrand.f)
+  let lo = Infinity, hi = -Infinity
+  for (const y of curve.ys) {
+    lo = Math.min(lo, y)
+    hi = Math.max(hi, y)
   }
-  return VM.plotting.plotWithLegend(vrPairedPlot, [
-    {x: customers, y: d.wait1, type: "scatter", mode: "lines+markers", name: `System 1 (μ = ${vrServiceRates[0]})`,
-      line: {color: chartColors.fn, width: 1}, marker: {size: 5}},
-    {x: customers, y: d.wait2, type: "scatter", mode: "lines+markers", name: `System 2 (μ = ${vrServiceRates[1]})`,
-      line: {color: chartColors.warn, width: 1}, marker: {size: 5, symbol: "square"}}
-  ], {title: {text: "Paired wait times with common random numbers"}, margin: {t: 40},
-    xaxis: {title: "Customer number"}, yaxis: {title: "Waiting time"}, shapes, annotations})
+  const pad = 0.06 * (hi - lo)
+
+  const mirrorX = [], averages = []
+  for (let i = 0; i < antiN; i++) {
+    mirrorX.push(1 - antiSample.us[i])
+    averages.push((antiSample.fu[i] + antiSample.fm[i]) / 2)
+  }
+  const us = antiSample.us.slice(0, antiN)
+
+  const data = []
+  if (antiShow.has("f(x)")) {
+    data.push({x: curve.xs, y: curve.ys, type: "scatter", mode: "lines", name: "f(x)", showlegend: false,
+      line: {color: chartColors.ink, width: 2.5}, hoverinfo: "skip"})
+  }
+  if (antiShow.has("f(U)")) {
+    data.push({x: us, y: antiSample.fu.slice(0, antiN), type: "scattergl", mode: "markers", name: "f(U)", showlegend: false,
+      marker: {color: chartColors.fn, size: 5}, hoverinfo: "skip"})
+  }
+  if (antiShow.has("f(1 − U)")) {
+    data.push({x: mirrorX, y: antiSample.fm.slice(0, antiN), type: "scattergl", mode: "markers", name: "f(1 − U)", showlegend: false,
+      marker: {color: chartColors.warn, size: 5}, hoverinfo: "skip"})
+  }
+  if (antiShow.has("Pair averages")) {
+    data.push({x: us, y: averages, type: "scattergl", mode: "markers", name: "Pair averages", showlegend: false,
+      marker: {color: chartColors.alt, size: 5}, hoverinfo: "skip"})
+  }
+
+  return antiPlot(data, {
+    xaxis: {range: [-0.03, 1.03], zeroline: false, title: "x"},
+    yaxis: {range: [lo - pad, hi + pad], zeroline: false},
+    hovermode: false,
+    // A new integrand resets any zoom; a new sample keeps it.
+    uirevision: antiKey,
+    autosize: true
+  })
+}
+```
+
+```{ojs}
+viewof antiTraces = {
+  const labels = []
+  for (const item of antiTraceItems) labels.push(item.label)
+  return VM.ui.legendOverlay(antiTraceItems, {value: labels})
+}
+```
+
+<div class="ojs-chart-controls">
+
+```{ojs}
+viewof antiN = {
+  const initial = Math.min(antiMaxPairs, Math.max(10, Math.round(VM.ui.urlParam("anti_n", antiDefaultN))))
+  const slider = Inputs.range([10, antiMaxPairs], {step: 10, value: initial, label: "Pairs n"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+</div>
+
+```{ojs}
+VM.ui.statRow([
+  {label: "Antithetic estimate", value: antiStats.estimate.toFixed(4), title: "the mean of the n pair averages"},
+  {label: "Antithetic SE", value: vrNumber(antiStats.stdError), title: "sample standard deviation of the n pair averages, over sqrt(n)"},
+  {label: "Crude SE", value: vrNumber(antiStats.crudeStdError), title: "standard error of the mean of f at 2n independent points: the same number of evaluations"},
+  {label: "True value I", value: antiIntegrand.exact.toFixed(4)}
+])
+```
+
+</div>
+
+</div>
+
+
+```{ojs}
+//| output: false
+antiUrlSync = VM.ui.syncUrlParams({
+  anti_f: [antiKey, antiDefaultKey],
+  anti_n: [antiN, antiDefaultN],
+  anti_seed: [antiSeed, antiDefaultSeed]
+})
+```
+
+
+::: {#exr-vr-anti-exp}
+## Antithetic pairs for $e^x$
+Let $U$ be uniform on $[0, 1]$, and let $\sigma^2 = \text{Var}(e^U)$ be the variance you computed in @exr-vr-exp.
+
+a. Compute $\text{Cov}\big(e^U, e^{1-U}\big)$ and the correlation $\rho$ of $e^U$ and $e^{1-U}$. What is special about the product $e^U e^{1-U}$?
+b. Use @exr-vr-pair to find the variance reduction factor of the antithetic estimator (@def-vr-antithetic) over crude Monte Carlo with the same number of evaluations.
+c. In [the app](#anti-app), choose $e^x$ and set *Pairs n* to 500. Does the ratio of *Crude SE* to *Antithetic SE* match (b)?
+d. How many evaluations of $e^x$ does the antithetic estimator need for a standard error of at most $0.001$? Compare with @exr-vr-exp (b).
+:::
+
+You should find $\rho \approx -0.968$, and so a variance reduction factor of about 31. The antithetic estimator reaches three decimal places with about 7,800 evaluations in place of 242,000, and all we did was to reflect each point.
+
+Why was the correlation negative? Because $e^x$ is increasing: a large $U$ gives a large $e^U$ and a small $e^{1-U}$. The same is true of every monotone integrand, and there is a neat way to prove it.
+
+::: {#exr-vr-monotone}
+## Monotone integrands
+Let $f$ be an increasing function on $[0, 1]$, and let $U$ and $V$ be independent and uniform on $[0, 1]$.
+
+a. Explain why $\big(f(U) - f(V)\big)\big(f(1 - U) - f(1 - V)\big) \le 0$, whatever the values of $U$ and $V$.
+b. Take the expectation of (a) and expand the product to show that $\text{Cov}\big(f(U), f(1 - U)\big) \le 0$. Where do you use that $U$ and $V$ are independent, and that they have the same distribution?
+c. What changes if $f$ is decreasing?
+d. Let $g$ be a second increasing function. Adapt the argument to show that $\text{Cov}\big(f(U), g(U)\big) \ge 0$.
+:::
+
+So for a monotone integrand, antithetic pairs can never lose. The trick of bringing in an independent copy $V$ is worth remembering, and so is part (d): two increasing functions of the same random input are positively correlated. We will need it again in [Common random numbers](#sec-vr-crn).
+
+The inequality tells us that antithetic pairs help a monotone integrand, but not by how much, and it says nothing at all about integrands that are not monotone. Fortunately there is an exact identity behind it. Let us split $f$ into its *even* and *odd* parts about the midpoint $\tfrac12$,
+$$
+f_e(x) = \frac{f(x) + f(1 - x)}{2}, \qquad f_o(x) = \frac{f(x) - f(1 - x)}{2},
+$$
+so that $f = f_e + f_o$, with $f_e(1 - x) = f_e(x)$ and $f_o(1 - x) = -f_o(x)$.
+
+::: {#exr-vr-even-odd}
+## What the mirror removes
+Let $U$ be uniform on $[0, 1]$. Let $f_e(x) = \tfrac12\big(f(x) + f(1-x)\big)$ and $f_o(x) = \tfrac12\big(f(x) - f(1-x)\big)$ be the even and odd parts of $f$ about $\tfrac12$, and write $\sigma_e^2 = \text{Var}(f_e(U))$ and $\sigma_o^2 = \text{Var}(f_o(U))$.
+
+a. Show that the pair average $\tfrac12\big(f(U) + f(1 - U)\big)$ is $f_e(U)$. In [the app](#anti-app), which curve do the *Pair averages* trace out?
+b. Show that $\mathbb{E}[f_o(U)] = 0$ and $\text{Cov}\big(f_e(U), f_o(U)\big) = 0$, and conclude that $\text{Var}(f(U)) = \sigma_e^2 + \sigma_o^2$. (Replace $U$ by $1 - U$, which has the same distribution.)
+c. Express the correlation $\rho$ of $f(U)$ and $f(1 - U)$ in terms of $\sigma_e^2$ and $\sigma_o^2$.
+d. With $2n$ evaluations of $f$, crude Monte Carlo has variance $(\sigma_e^2 + \sigma_o^2)/(2n)$. What is the variance of the antithetic estimator with $n$ pairs? When does it win?
+e. Take $f(x) = \sin(\pi x)$. What are $f_o$ and $\rho$? By what factor do antithetic pairs change the variance? Check your answer in the app.
+:::
+
+You should find
+$$
+\rho = \frac{\sigma_e^2 - \sigma_o^2}{\sigma_e^2 + \sigma_o^2}.
+$$
+In other words, the mirror removes the odd part of $f$ *exactly* and leaves the even part untouched, and for this it charges two evaluations per sample. So antithetic pairs win precisely when $\sigma_o^2 > \sigma_e^2$, that is, when most of the variance of $f$ sits in its odd part. On $[0, 1]$ the function $e^x$ is nearly a straight line, which is odd about the midpoint: $\sigma_o^2 \approx 0.2381$ and $\sigma_e^2 \approx 0.0039$. But $\sin(\pi x)$ is symmetric about $\tfrac12$, so its odd part is zero and each pair is the same number twice. We pay for $2n$ evaluations and receive $n$ samples, and the variance doubles! You will sometimes read that antithetic variates are free and can do no harm. For a monotone integrand this is true (@exr-vr-monotone), and in general it is not.
+
+
+## Control variates {#sec-vr-control}
+
+For $e^x$, the antithetic pairs removed the odd part of the integrand, and most of that odd part was a straight line. There is a more direct way to remove a straight line, and it uses something else that we know: the mean of $U$ is exactly $\tfrac12$.
+
+Here is the idea. Suppose that in some run the points $U_1, \ldots, U_N$ happen to have an average above $\tfrac12$. Since $e^x$ is increasing, the average of the $e^{U_i}$ is then probably too high as well. But we can *see* how far off the average of the $U_i$ is, because we know what it should be. So we can use the visible error in one average to correct the invisible error in the other.
+
+In general, let $Y$ be the random variable whose mean $\ell = \mathbb{E}[Y]$ we want. A *control variate* is a second random variable $C$, computed from the same sample as $Y$, whose mean $c_0 = \mathbb{E}[C]$ we know exactly.
+
+::: {#def-vr-control}
+## The control-variate estimator
+Let $(Y_1, C_1), \ldots, (Y_N, C_N)$ be independent copies of $(Y, C)$, and let $\beta$ be a constant. Estimate $\ell = \mathbb{E}[Y]$ by
+$$\hat\ell_\beta = \frac1N\sum_{i=1}^N \big(Y_i - \beta\,(C_i - c_0)\big) = \bar Y - \beta\,(\bar C - c_0).$$
+:::
+
+For an integral $I = \int_0^1 f(x)\,dx$ we have $Y = f(U)$, and the simplest control is $C = U$ with $c_0 = \tfrac12$. The app below uses this control. The corrected samples $f(U_i) - \beta\,(U_i - \tfrac12)$ lie on the *tilted* curve $f(x) - \beta\,(x - \tfrac12)$, and the slider $\beta$ sets the tilt. At $\beta = 0$ the app is crude Monte Carlo.
+
+
+```{ojs}
+//| output: false
+cvMaxN = 2000
+cvDefaultSeed = 1
+cvDefaultN = 100
+cvDefaultKey = "exp"
+cvDefaultBeta = 0
+cvBetaRange = [-1, 3.5]
+```
+
+
+<div class="vm-app" id="cv-app">
+
+<div class="ojs-panel ojs-row">
+
+```{ojs}
+// cvKey: a key of `integrands`. An unknown URL value falls back.
+viewof cvKey = {
+  const keys = Object.keys(integrands)
+  let initial = String(VM.ui.urlParam("cv_f", cvDefaultKey))
+  if (!keys.includes(initial)) initial = cvDefaultKey
+  return Inputs.select(keys, {value: initial, label: "Integrand on [0, 1]", format: key => integrands[key].label})
+}
+```
+
+```{ojs}
+// Draws a fresh set of points. The first draw (on page load) uses the seed
+// in the URL, so a shared link reproduces the same points.
+viewof cvRedraw = {
+  const button = Inputs.button("Draw new points", {value: 0, reduce: v => v + 1})
+  button.classList.add("ojs-end")
+  return button
+}
+```
+
+</div>
+
+
+```{ojs}
+//| output: false
+cvSeed = {
+  if (cvRedraw === 0) return VM.ui.urlParam("cv_seed", cvDefaultSeed)
+  return Math.floor(Math.random() * 1e9)
+}
+```
+
+```{ojs}
+//| output: false
+cvIntegrand = integrands[cvKey]
+```
+
+```{ojs}
+//| output: false
+// cvSample: all cvMaxN points, drawn once per seed and integrand. Moving β
+// keeps the points and only tilts them.
+cvSample = controlSample(VM.sampling.seededRandom(cvSeed), cvIntegrand.f, cvMaxN)
+```
+
+```{ojs}
+//| output: false
+cvStats = controlEstimate(cvSample, cvN, cvBeta)
+```
+
+```{ojs}
+//| output: false
+// The y range that holds the tilted curve for every β of the slider, so the
+// axis stays put while β moves.
+cvYRange = {
+  const curve = vrCurve(cvIntegrand.f)
+  let lo = Infinity, hi = -Infinity
+  for (const beta of cvBetaRange) {
+    for (let k = 0; k < curve.xs.length; k++) {
+      const y = curve.ys[k] - beta * (curve.xs[k] - 0.5)
+      lo = Math.min(lo, y)
+      hi = Math.max(hi, y)
+    }
+  }
+  const pad = 0.04 * (hi - lo)
+  return [lo - pad, hi + pad]
+}
+```
+
+```{ojs}
+//| output: false
+cvPlot = VM.plotting.persistentPlot({height: "420px"})
+```
+
+```{ojs}
+//| output: false
+cvTraceItems = [
+  {label: "f(x)", color: chartColors.ink},
+  {label: "f(U)", color: chartColors.fn},
+  {label: "Tilted curve", color: chartColors.muted},
+  {label: "f(U) − β(U − ½)", color: chartColors.alt}
+]
+```
+
+```{ojs}
+//| output: false
+cvShow = new Set(cvTraces)
+```
+
+
+<div class="ojs-chart-block">
+
+```{ojs}
+{
+  const curve = vrCurve(cvIntegrand.f)
+  const tilted = []
+  for (let k = 0; k < curve.xs.length; k++) tilted.push(curve.ys[k] - cvBeta * (curve.xs[k] - 0.5))
+
+  const us = cvSample.us.slice(0, cvN)
+  const corrected = []
+  for (let i = 0; i < cvN; i++) corrected.push(cvSample.fs[i] - cvBeta * (cvSample.us[i] - 0.5))
+
+  const data = []
+  if (cvShow.has("f(x)")) {
+    data.push({x: curve.xs, y: curve.ys, type: "scatter", mode: "lines", name: "f(x)", showlegend: false,
+      line: {color: chartColors.ink, width: 2.5}, hoverinfo: "skip"})
+  }
+  if (cvShow.has("Tilted curve")) {
+    data.push({x: curve.xs, y: tilted, type: "scatter", mode: "lines", name: "Tilted curve", showlegend: false,
+      line: {color: chartColors.muted, width: 2, dash: "dash"}, hoverinfo: "skip"})
+  }
+  if (cvShow.has("f(U)")) {
+    data.push({x: us, y: cvSample.fs.slice(0, cvN), type: "scattergl", mode: "markers", name: "f(U)", showlegend: false,
+      marker: {color: chartColors.fn, size: 5}, hoverinfo: "skip"})
+  }
+  if (cvShow.has("f(U) − β(U − ½)")) {
+    data.push({x: us, y: corrected, type: "scattergl", mode: "markers", name: "f(U) − β(U − ½)", showlegend: false,
+      marker: {color: chartColors.alt, size: 5}, hoverinfo: "skip"})
+  }
+
+  return cvPlot(data, {
+    xaxis: {range: [-0.03, 1.03], zeroline: false, title: "x"},
+    yaxis: {range: cvYRange, zeroline: false},
+    hovermode: false,
+    // A new integrand resets any zoom; a new sample or β keeps it.
+    uirevision: cvKey,
+    autosize: true
+  })
+}
+```
+
+```{ojs}
+viewof cvTraces = {
+  const labels = []
+  for (const item of cvTraceItems) labels.push(item.label)
+  return VM.ui.legendOverlay(cvTraceItems, {value: labels})
+}
+```
+
+<div class="ojs-chart-controls ojs-grid">
+
+```{ojs}
+viewof cvBeta = {
+  let initial = Number(VM.ui.urlParam("cv_beta", cvDefaultBeta))
+  if (!(initial >= cvBetaRange[0] && initial <= cvBetaRange[1])) initial = cvDefaultBeta
+  const slider = Inputs.range(cvBetaRange, {step: 0.05, value: initial, label: "Coefficient β"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+```{ojs}
+viewof cvN = {
+  const initial = Math.min(cvMaxN, Math.max(10, Math.round(VM.ui.urlParam("cv_n", cvDefaultN))))
+  const slider = Inputs.range([10, cvMaxN], {step: 10, value: initial, label: "Points N"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+</div>
+
+```{ojs}
+VM.ui.statRow([
+  {label: "Estimate", value: cvStats.estimate.toFixed(4), title: "the mean of f(U) − β(U − ½)"},
+  {label: "Standard error", value: vrNumber(cvStats.stdError), title: "sample standard deviation of f(U) − β(U − ½), over sqrt(N)"},
+  {label: "|estimate − I|", value: Math.abs(cvStats.estimate - cvIntegrand.exact).toFixed(4)},
+  {label: "True value I", value: cvIntegrand.exact.toFixed(4)}
+])
+```
+
+</div>
+
+</div>
+
+
+```{ojs}
+//| output: false
+cvUrlSync = VM.ui.syncUrlParams({
+  cv_f: [cvKey, cvDefaultKey],
+  cv_beta: [cvBeta, cvDefaultBeta],
+  cv_n: [cvN, cvDefaultN],
+  cv_seed: [cvSeed, cvDefaultSeed]
+})
+```
+
+
+Which $\beta$ should we choose?
+
+::: {#exr-vr-control}
+## The best coefficient
+Let $Y$ and $C$ be random variables with variances $\sigma_Y^2$ and $\sigma_C^2$ and correlation $\rho$, and suppose we know $c_0 = \mathbb{E}[C]$. For a constant $\beta$ write $Y(\beta) = Y - \beta\,(C - c_0)$, so that the control-variate estimator (@def-vr-control) is the average of $N$ independent copies of $Y(\beta)$.
+
+a. Show that $\mathbb{E}[Y(\beta)] = \mathbb{E}[Y]$ for every $\beta$.
+b. Compute $\text{Var}(Y(\beta))$. It is a quadratic in $\beta$: find the $\beta^*$ that minimizes it, and the minimum.
+c. For which values of $\beta$ is $\text{Var}(Y(\beta)) < \text{Var}(Y)$?
+d. Does a control variate have to be positively correlated with $Y$? What happens if $\rho = 0$?
+:::
+
+You should find
+$$
+\beta^* = \frac{\text{Cov}(Y, C)}{\text{Var}(C)}, \qquad \text{Var}(Y(\beta^*)) = (1 - \rho^2)\,\sigma_Y^2,
+$$
+a variance reduction factor of $1/(1 - \rho^2)$. Notice that only $\rho^2$ matters. A control that is negatively correlated with $Y$ is just as useful as one that is positively correlated, because $\beta^*$ changes sign with $\rho$. Notice also how steeply the factor grows: a correlation of $0.9$ gives a factor of about 5, and a correlation of $0.99$ a factor of 50. And any $\beta$ between $0$ and $2\beta^*$ is better than none.
+
+::: {#exr-vr-control-exp}
+## A straight line for $e^x$
+Let $U$ be uniform on $[0, 1]$, $Y = e^U$ and $C = U$, with $c_0 = \tfrac12$ and $\text{Var}(U) = \tfrac1{12}$.
+
+a. Compute $\text{Cov}(e^U, U)$, the best coefficient $\beta^*$ of @exr-vr-control, and $\rho^2$.
+b. What is the variance reduction factor? How many evaluations of $e^x$ now give a standard error of at most $0.001$? Compare with @exr-vr-anti-exp (d).
+c. In [the app](#cv-app), choose $e^x$ and set *Points N* to 1000. Record *Standard error* at $\beta = 0$, at your $\beta^*$ and at $2\beta^*$. Do the three numbers agree with (b) and with @exr-vr-control (c)?
+d. Now choose $\sin(\pi x)$. Which $\beta$ is best? Why is $U$ useless as a control here, and which control variate would you try instead?
+:::
+
+You should find $\beta^* \approx 1.690$ and a variance reduction factor of about 61, so about 3,900 evaluations are enough. That is half of what the antithetic pairs needed. Is this a coincidence?
+
+::: {#exr-vr-anti-control}
+## Mirror against straight line
+As in @exr-vr-even-odd, $f_e$ and $f_o$ are the even and odd parts of $f$ about $\tfrac12$, and $\sigma_e^2 = \text{Var}(f_e(U))$ for $U$ uniform on $[0, 1]$. Write
+$$r^2 = \min_\beta\, \text{Var}\big(f_o(U) - \beta\,(U - \tfrac12)\big)$$
+for the variance that is left in the odd part once its best straight line has been removed.
+
+a. Show that $\text{Cov}\big(f_e(U), U\big) = 0$. Conclude that the control $U$ acts on the odd part only: with the best $\beta$, one sample of the control-variate estimator has variance $\sigma_e^2 + r^2$.
+b. With $N$ evaluations of $f$, the antithetic estimator has variance $2\sigma_e^2/N$ (@exr-vr-even-odd). When does the control variate win, and when do the antithetic pairs?
+c. For $e^x$, $\sigma_e^2 \approx 0.003912$ and $r^2 \approx 0.000028$. Evaluate both variances.
+:::
+
+You should find that the two methods fail in opposite ways. The antithetic pairs remove the whole odd part, but they pay for every sample twice. The control variate pays once, but it removes only the straight line in the odd part. For $e^x$ the odd part is almost exactly a straight line, so $r^2$ is tiny and the control variate wins by nearly a factor of 2.
+
+### Estimating the coefficient {#sec-vr-regression}
+
+There is one difficulty that we skipped. The best coefficient $\beta^*$ contains $\text{Cov}(Y, C)$, and if we do not know $\mathbb{E}[Y]$ then we certainly do not know this covariance. In practice we estimate $\beta^*$ from the samples themselves,
+$$
+\hat\beta = \frac{\sum_{i}(Y_i - \bar Y)(C_i - \bar C)}{\sum_{i}(C_i - \bar C)^2}.
+$$
+You may recognize this formula: it is the slope of the least-squares line through the points $(C_i, Y_i)$. This line passes through $(\bar C, \bar Y)$, and so its height at $c_0$ is $\bar Y - \hat\beta\,(\bar C - c_0)$, which is exactly our estimator. In other words, the method of control variates is linear regression! We fit a line to the cloud of points $(C_i, Y_i)$ and read off its height at the one place where we know what $C$ should be.
+
+But now $\hat\beta$ is random, and it is computed from the very samples that it multiplies.
+
+::: {#exr-vr-control-bias}
+## A random coefficient
+Let $(Y_1, C_1), \ldots, (Y_N, C_N)$ be independent copies of $(Y, C)$, with $c_0 = \mathbb{E}[C]$ known, and let $\hat\ell = \bar Y - \hat\beta\,(\bar C - c_0)$, where $\hat\beta$ is the least-squares slope computed from the same $N$ samples.
+
+a. Why does your argument in @exr-vr-control (a) no longer apply? Show that $\text{Bias}(\hat\ell) = -\text{Cov}\big(\hat\beta, \bar C\big)$.
+b. Suppose instead that $\hat\beta$ is computed from a separate *pilot* sample, independent of the $N$ samples above. Show that $\hat\ell$ is then unbiased.
+c. The bias in (a) is of order $1/N$. How does it compare with the standard error as $N$ grows? Which estimator in [Estimating $\pi$](../estimating-pi/#sec-buffon-estimator) behaved in the same way?
+:::
+
+For $e^x$ with only $N = 10$ points, the bias is about $-0.007$, against a standard error of about $0.024$, and it shrinks like $1/N$ while the standard error shrinks like $N^{-1/2}$. So just as for Buffon's needle, the bias is real but negligible, and in practice $\hat\beta$ is computed from the same samples.
+
+@fig-vr-three runs our three estimators of $e - 1$ against each other, at equal numbers of evaluations of $e^x$. Notice that all three errors fall along lines of slope $-\tfrac12$. Antithetic pairs and control variates do not change the rate. They move the line down.
+
+```{ojs}
+//| output: false
+// The exact best coefficient for e^x, 12 Cov(e^U, U).
+vrBetaStar = 12 * integrandMoments(integrands.exp.f).controlCov
+vrThree = estimatorErrors(VM.sampling.seededRandom(51), integrands.exp, vrBetaStar, vrCounts, 200)
+vrThreeSeries = [
+  {label: "Crude", token: "warn", points: vrThree.crude},
+  {label: "Antithetic pairs", token: "fn", points: vrThree.antithetic},
+  {label: "Control variate U", token: "ok", points: vrThree.control}
+]
+```
+
+:::: {#fig-vr-three}
+
+<div class="ojs-chart-block ojs-svg-block">
+
+```{ojs}
+{
+  const xDomain = [10, 10000], yDomain = [1e-5, 1]
+  const marks = [], key = []
+  for (const s of vrThreeSeries) {
+    const color = chartColors[s.token]
+    const bandColor = VM.plotting.alpha(color, 0.15)
+    // The band's lower edge is clamped to the axis floor, which a log axis needs.
+    const band = []
+    for (const p of s.points) band.push({n: p.n, lo: Math.max(p.lo, yDomain[0]), hi: p.hi})
+    marks.push(Plot.areaY(band, {x: "n", y1: "lo", y2: "hi", fill: bandColor, clip: true}))
+    marks.push(Plot.line(s.points, {x: "n", y: "error", stroke: color, strokeWidth: 2, clip: true}))
+    marks.push(Plot.dot(s.points, {x: "n", y: "error", fill: color, r: 2, clip: true}))
+    key.push({label: s.label, marks: [
+      {mark: "area", fill: bandColor},
+      {mark: "line", stroke: color, strokeWidth: 2},
+      {mark: "dot", fill: color, r: 2}
+    ]})
+  }
+  // A reference line of slope -1/2, labelled at its right end.
+  const reference = [{n: xDomain[0], error: 0.5}, {n: xDomain[1], error: 0.5 * Math.sqrt(xDomain[0] / xDomain[1])}]
+  marks.push(Plot.line(reference, {x: "n", y: "error", stroke: chartColors.muted, strokeWidth: 1, strokeDasharray: "2,3"}))
+  marks.push(Plot.text([reference[1]], {x: "n", y: "error", text: () => "N⁻¹ᐟ²", textAnchor: "start", dx: 4, fill: chartColors.muted}))
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: 320, marginLeft: 50, marginRight: 44, marginBottom: 40,
+    x: vrLogAxis(xDomain[0], xDomain[1], {label: "Evaluations of eˣ (N)", labelAnchor: "center"}),
+    y: vrLogAxis(yDomain[0], yDomain[1], {label: "|estimate − (e − 1)|"}),
+    marks
+  }))
+  return vrFigure(chart, key)
 }
 ```
 
 ```{ojs}
 {
-  const d = vrCrnDemo
+  const last = vrCounts.length - 1
+  return VM.ui.statRow([
+    {label: "Crude / antithetic", value: (vrThree.crude[last].error / vrThree.antithetic[last].error).toFixed(2),
+      title: "RMS error of crude Monte Carlo divided by RMS error of the antithetic estimator, at N = 10,000"},
+    {label: "Crude / control", value: (vrThree.crude[last].error / vrThree.control[last].error).toFixed(2),
+      title: "RMS error of crude Monte Carlo divided by RMS error of the control-variate estimator with β*, at N = 10,000"}
+  ])
+}
+```
+
+</div>
+
+Three estimators of $\int_0^1 e^x\,dx$: RMS error over 200 runs, with the middle 80% of runs.
+
+::::
+
+::: {#exr-vr-three}
+## Reading the constants
+The readouts under @fig-vr-three are ratios of RMS errors at $N = 10{,}000$ evaluations. Predict both of them from the variance reduction factors you found in @exr-vr-anti-exp (b) and @exr-vr-control-exp (b).
+:::
+
+
+## Common random numbers {#sec-vr-crn}
+
+Very often we do not want one expectation but the *difference* of two. Is the new design better than the old one? How much does the answer change if we change a parameter? In such problems we want
+$$
+\delta = \mathbb{E}[A] - \mathbb{E}[B],
+$$
+where $A$ and $B$ are the outputs of two simulations. This is where the other half of the callout [Correlation is a resource](#sec-vr-antithetic) comes in.
+
+::: {#exr-vr-crn}
+## A difference
+Let $A$ and $B$ be random variables with variances $\sigma_A^2$ and $\sigma_B^2$ and correlation $\rho$. We estimate $\delta = \mathbb{E}[A] - \mathbb{E}[B]$ by the average of $N$ independent copies of $A - B$.
+
+a. Compute $\text{Var}(A - B)$ when $A$ and $B$ are independent, and when they have correlation $\rho$.
+b. Suppose $\sigma_A = \sigma_B$. What is the variance reduction factor of a correlation $\rho > 0$ over independence? What happens as $\rho \to 1$?
+c. Suppose $A = a(X)$ and $B = b(X')$, where $X$ and $X'$ are the random numbers fed to the two simulations. How would you choose $X'$ to make $\rho$ positive?
+:::
+
+You should find a factor of $1/(1 - \rho)$ when the two variances are equal, which has no upper limit as $\rho \to 1$. The simplest way to make two simulations positively correlated is to feed both of them the *same* random numbers, $X' = X$. This is the method of *common random numbers*. It costs nothing, and in fact it uses fewer random numbers than before.
+
+Here is an example. Customers arrive at a single server one at a time. The gap $G_i$ between customer $i - 1$ and customer $i$ is exponential with mean 1, and customer $i$ brings an amount of work $S_i$, also exponential with mean 1. A server of rate $\mu$ needs time $S_i/\mu$ to serve customer $i$. A customer who arrives while the server is busy has to wait, and the waiting times follow the recursion
+$$
+W_1 = 0, \qquad W_{i+1} = \max\big(0,\; W_i + S_i/\mu - G_{i+1}\big).
+$$
+We have a server of rate $\mu_1 = 1.5$ and we are thinking of replacing it by a faster one of rate $\mu_2$. How much shorter would the average wait of the first 1000 customers be? Each dot in @fig-vr-queue is one run of 1000 customers: its coordinates are the average waits under the two servers. In one set of runs both servers see the same customers, and in the other each server gets its own. Move the slider to change $\mu_2$.
+
+<div class="ojs-panel ojs-grid">
+
+```{ojs}
+viewof vrQueueRate = {
+  const slider = Inputs.range([1.6, 3], {step: 0.1, value: 2, label: "Rate μ₂ of server 2"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+</div>
+
+```{ojs}
+//| output: false
+vrQueueRatePaused = vrPaused(viewof vrQueueRate)
+```
+
+```{ojs}
+//| output: false
+// 100 runs of 1000 customers, arrival rate 1, server 1 of rate 1.5. A fixed
+// seed, so the same rate always draws the same picture.
+vrQueue = queueStudy(VM.sampling.seededRandom(42), 1000, 100, 1, 1.5, vrQueueRatePaused)
+```
+
+:::: {#fig-vr-queue}
+
+<div class="ojs-chart-block ojs-svg-block">
+
+```{ojs}
+{
+  const same = [], different = []
+  for (let i = 0; i < vrQueue.replications; i++) {
+    same.push({x: vrQueue.slow[i], y: vrQueue.common[i]})
+    different.push({x: vrQueue.slow[i], y: vrQueue.independent[i]})
+  }
+  // Fixed axes, so only the dots move with the slider.
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: 340, marginLeft: 46, marginBottom: 40,
+    x: {domain: [0.6, 3.1], label: "Average wait, server 1 (rate 1.5)", labelAnchor: "center"},
+    y: {domain: [0, 2.2], label: "Average wait, server 2"},
+    marks: [
+      Plot.dot(different, {x: "x", y: "y", stroke: chartColors.warn, strokeWidth: 1.5, r: 3, clip: true}),
+      Plot.dot(same, {x: "x", y: "y", fill: chartColors.fn, r: 3, clip: true})
+    ]
+  }))
+  return vrFigure(chart, [
+    {label: "Same customers", mark: "dot", fill: chartColors.fn, r: 3},
+    {label: "Different customers", mark: "dot", stroke: chartColors.warn, strokeWidth: 1.5, r: 3}
+  ], `Two servers, μ₂ = ${vrQueueRatePaused}`)
+}
+```
+
+```{ojs}
+VM.ui.statRow([
+  {label: "SD, server 1", value: vrQueue.slowSd.toFixed(3), title: "standard deviation of server 1's average wait over the 100 runs"},
+  {label: "SD, server 2", value: vrQueue.fastSd.toFixed(3), title: "standard deviation of server 2's average wait over the 100 runs with the same customers"},
+  {label: "Correlation", value: vrQueue.commonStats.correlation.toFixed(3), title: "correlation of the two average waits when both servers see the same customers"},
+  {label: "Variance ratio", value: (vrQueue.independentStats.variance / vrQueue.commonStats.variance).toFixed(2),
+    title: "variance of the difference with different customers, divided by its variance with the same customers"}
+])
+```
+
+</div>
+
+Average waits of 1000 customers under two servers, in 100 runs.
+
+::::
+
+::: {#exr-vr-queue}
+## Two servers
+Customer $i$ arrives a time $G_i$ after customer $i - 1$ and brings work $S_i$. Under a server of rate $\mu$ the waiting times are $W_1 = 0$ and $W_{i+1} = \max(0, W_i + S_i/\mu - G_{i+1})$. Let $A$ be the average wait of the first 1000 customers under a server of rate $\mu_1 = 1.5$, and $B$ their average wait under a server of rate $\mu_2 > \mu_1$.
+
+a. Use the recursion to explain why, with the same customers, $B \le A$ in every run, and why $A$ and $B$ both increase when any $S_i$ increases and decrease when any $G_i$ increases. Why does this suggest that $A$ and $B$ are positively correlated? (Recall @exr-vr-monotone (d).)
+b. Set $\mu_2 = 2$ in @fig-vr-queue. Use the first three readouts to predict $\text{Var}(A - B)$ with the same customers and with different ones, and compare their ratio with *Variance ratio*. (That readout is measured from separate runs, so expect agreement to within ten percent or so.)
+c. The correlation in (b) is high, and yet the gain is modest. Why? How large could the gain be if the correlation were 1?
+d. Predict what happens to *Variance ratio* as $\mu_2$ approaches $\mu_1 = 1.5$, and as $\mu_2$ grows. Check with the slider at $\mu_2 = 1.6$ and at $\mu_2 = 3$.
+:::
+
+You should find that at $\mu_2 = 2$ a correlation of $0.87$ buys a factor of only about $1.9$. The reason is that the two variances are far from equal: the fast server's average wait has a standard deviation of $0.088$, against $0.34$ for the slow one, and a small fluctuation cannot cancel a large one. Even a correlation of 1 would give a factor below 2 here. So common random numbers work best when the two systems are nearly the same. At $\mu_2 = 1.6$ the factor is about 14, and at $\mu_2 = 3$ it is only $1.15$.
+
+### Derivatives {#sec-vr-derivative}
+
+The extreme case of two systems that are nearly the same is a derivative. Let
+$$
+g(\theta) = \mathbb{E}\big[e^{\theta U}\big] = \frac{e^\theta - 1}{\theta},
+$$
+with $U$ uniform on $[0, 1]$, and suppose we want $g'(1)$, which is exactly 1. Let us pretend that we can only simulate, and estimate the derivative by the central difference $\big(g(1 + h) - g(1 - h)\big)/(2h)$ with each of the two expectations replaced by a sample. So one sample of our estimator is
+$$
+D_h = \frac{e^{(1+h)U} - e^{(1-h)U'}}{2h},
+$$
+where $U'$ is either a second uniform number independent of $U$, or $U$ itself.
+
+::: {#exr-vr-derivative}
+## A derivative by simulation
+Let $U$ be uniform on $[0, 1]$ and $D_h = \big(e^{(1+h)U} - e^{(1-h)U'}\big)/(2h)$, an estimator of $g'(1) = 1$ for $g(\theta) = \mathbb{E}[e^{\theta U}]$. Write $\sigma^2 = \text{Var}(e^U) \approx 0.2420$.
+
+a. Suppose $U'$ is independent of $U$. Show that $\text{Var}(D_h) \approx \sigma^2/(2h^2)$ for small $h$. What happens as $h \to 0$?
+b. Suppose $U' = U$. Show that $D_h \to U e^U$ as $h \to 0$, and compute $\text{Var}(U e^U)$, using $\mathbb{E}[U e^U] = 1$ and $\mathbb{E}[U^2 e^{2U}] = \tfrac14(e^2 - 1)$.
+c. At $h = 0.01$, how many times more samples does the independent version need than the version with common random numbers?
+d. Whichever $U'$ we use, the central difference itself has a bias of about $0.094\,h^2$. So with independent samples the mean squared error of the average of $N$ copies of $D_h$ is about $0.0088\,h^4 + 0.121/(N h^2)$. Minimize it over $h$. At what rate does the best root-mean-square error fall with $N$? What is the rate with common random numbers?
+:::
+
+You should find that with independent samples the variance grows like $1/h^2$. A smaller step reduces the bias and amplifies the noise, and the best compromise, $h$ of order $N^{-1/6}$, gives an error of order $N^{-1/3}$ only. With common random numbers the variance stays near $\text{Var}(U e^U) \approx 0.597$ however small $h$ is. So we can take $h$ as small as we like, the bias disappears, and the error falls like $N^{-1/2}$ again. At $h = 0.01$ the factor is about 2000! @fig-vr-derivative shows both versions for $N = 1000$.
+
+```{ojs}
+//| output: false
+vrDerivativeN = 1000
+// Steps h from 0.001 to 1, four per decade.
+vrDerivativeSteps = {
+  const hs = []
+  for (let k = 0; k <= 12; k++) hs.push(10 ** (-3 + k / 4))
+  return hs
+}
+vrDerivative = derivativeErrors(VM.sampling.seededRandom(61), vrDerivativeSteps, vrDerivativeN, 100)
+```
+
+:::: {#fig-vr-derivative}
+
+```{ojs}
+{
+  // The curves are the closed forms sqrt(bias² + variance / N); the dots are
+  // the simulation.
+  const theory = []
+  for (let k = 0; k <= 120; k++) {
+    const t = derivativeTheory(10 ** (-3 + k / 40))
+    theory.push({h: t.h,
+      independent: Math.sqrt(t.bias ** 2 + t.independentVariance / vrDerivativeN),
+      common: Math.sqrt(t.bias ** 2 + t.commonVariance / vrDerivativeN)})
+  }
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: 320, marginLeft: 50, marginBottom: 40,
+    x: vrLogAxis(1e-3, 1, {label: "Step h", labelAnchor: "center"}),
+    y: vrLogAxis(1e-2, 100, {label: "RMS error"}),
+    marks: [
+      Plot.line(theory, {x: "h", y: "independent", stroke: chartColors.warn, strokeWidth: 2, clip: true}),
+      Plot.dot(vrDerivative, {x: "h", y: "independent", fill: chartColors.warn, r: 3, clip: true}),
+      Plot.line(theory, {x: "h", y: "common", stroke: chartColors.fn, strokeWidth: 2, clip: true}),
+      Plot.dot(vrDerivative, {x: "h", y: "common", fill: chartColors.fn, r: 3, clip: true})
+    ]
+  }))
+  return vrFigure(chart, [
+    {label: "Independent samples", marks: [
+      {mark: "line", stroke: chartColors.warn, strokeWidth: 2},
+      {mark: "dot", fill: chartColors.warn, r: 3}
+    ]},
+    {label: "Common random numbers", marks: [
+      {mark: "line", stroke: chartColors.fn, strokeWidth: 2},
+      {mark: "dot", fill: chartColors.fn, r: 3}
+    ]}
+  ])
+}
+```
+
+The central-difference estimate of $g'(1)$ from $N = 1000$ samples: formula (lines) and simulation (dots).
+
+::::
+
+
+## Importance sampling {#sec-vr-importance}
+
+The three methods so far all keep the samples where they are and play their errors off against each other. None of them helps with the ball in twenty dimensions. There the trouble is not that the samples are noisy. It is that almost every one of them contributes exactly zero. Let us look at the simplest problem of this kind, which lives in one dimension.
+
+### Rare events {#sec-vr-rare}
+
+Let $Z$ be a standard normal random variable, with density $\varphi(x) = e^{-x^2/2}/\sqrt{2\pi}$, and suppose we want the tail probability
+$$
+\ell = P(Z > \gamma)
+$$
+for a large threshold $\gamma$. For $\gamma = 4.5$ the answer is $\ell \approx 3.4 \times 10^{-6}$, about one in 300,000. The obvious estimator draws $N$ standard normal samples and reports the fraction of them that exceed $\gamma$.
+
+::: {#exr-vr-rare}
+## A rare event
+Let $\ell = P(Z > \gamma)$ for a standard normal $Z$, and let $\hat\ell_N$ be the fraction of $N$ independent standard normal samples that exceed $\gamma$.
+
+a. Find the relative standard error $\text{SE}(\hat\ell_N)/\ell$ in terms of $\ell$ and $N$. How does it behave when $\ell$ is small?
+b. For $\gamma = 4.5$, where $\ell \approx 3.4 \times 10^{-6}$, how many samples give a relative standard error of 10%?
+c. With $N = 10{,}000$ samples and $\gamma = 4.5$, how many samples do you expect above the threshold? What is the probability that there are none? What do the estimate and its estimated standard error say then?
+:::
+
+You should find a relative standard error of about $1/\sqrt{N\ell}$: to see the event at all we need about $1/\ell$ samples, and to measure its probability to 10% we need $100/\ell$, about 29 million. With ten thousand samples we will almost certainly see nothing, and report the probability $0$ with standard error $0$. This is the confident wrong answer that we met for the ball.
+
+### Sampling from the wrong distribution {#sec-vr-is}
+
+The remedy is to draw the samples from a different distribution, one that puts them where they matter, and then to correct for having done so. The correction is a one-line trick. Suppose we want $\ell = \mathbb{E}_p[f(X)] = \int f(x)\,p(x)\,dx$, where $X$ has density $p$. For any other density $q$ we can multiply and divide by $q$,
+$$
+\ell = \int f(x)\,p(x)\,dx = \int f(x)\,\frac{p(x)}{q(x)}\,q(x)\,dx = \mathbb{E}_q\!\left[f(Y)\,\frac{p(Y)}{q(Y)}\right],
+$$
+where now $Y$ has density $q$. The left side is an expectation under $p$, and the right side is an expectation under $q$.
+
+::: {#def-vr-importance}
+## The importance sampling estimator
+Let $p$ be the *target* density and $q$ a *proposal* density with $q(x) > 0$ wherever $f(x)\,p(x) \ne 0$. The *weight* of a point $x$ is $w(x) = p(x)/q(x)$. Given independent samples $Y_1, \ldots, Y_N$ from $q$, estimate $\ell = \mathbb{E}_p[f(X)]$ by
+$$\hat\ell_N^{\,\text{IS}} = \frac1N\sum_{i=1}^N f(Y_i)\,w(Y_i).$$
+:::
+
+We have met proposal densities before, in [Rejection sampling](../rejection-sampling/). There a poor proposal was paid for in rejected samples. Here no sample is ever rejected. Each one is kept and *reweighted*: a point that $q$ produces too often, compared with $p$, gets a small weight, and a point that $q$ produces too rarely gets a large one.
+
+::: {#exr-vr-is}
+## Unbiased, with a new variance
+Let $Y$ have density $q$, and let $w = p/q$ be the weight of @def-vr-importance.
+
+a. Show that $\mathbb{E}_q[f(Y)\,w(Y)] = \ell$. Where do you use the condition on $q$? What does the estimator converge to if $q$ vanishes on a set where $f p \ne 0$?
+b. Show that
+$$\text{Var}_q\big(f(Y)\,w(Y)\big) = \int \frac{f(x)^2\,p(x)^2}{q(x)}\,dx - \ell^2.$$
+c. Check that $q = p$ gives back crude Monte Carlo.
+d. Suppose $f \ge 0$ and $\ell > 0$, and take $q^*(x) = f(x)\,p(x)/\ell$. Show that $q^*$ is a density and that the variance in (b) is zero. Why can't we use $q^*$?
+:::
+
+You should find that with the proposal $q^*$ every single sample returns exactly $\ell$! Of course this is useless as it stands, because to write down $q^*$ we need $\ell$, the very number we are after. But it tells us what to aim for.
+
+::: {.callout-important title="Sample where it matters"}
+The ideal proposal is proportional to $f \cdot p$. A good proposal puts its samples where $f \cdot p$ is large, so that the weighted values $f(Y)\,w(Y)$ are nearly constant.
+:::
+
+For the tail probability, $f$ is the indicator of $\{x > \gamma\}$, so the ideal proposal $q^*$ is the normal density cut off below $\gamma$. Let us first try something simpler: slide the whole bell over to the threshold, and take for $q$ the normal density with mean $\mu$ and variance 1. The app below does this. At $\mu = 0$ it is crude Monte Carlo, and the samples are drawn as dots under the two densities.
+
+
+```{ojs}
+//| output: false
+tailMaxN = 10000
+tailDefaultSeed = 1
+tailDefaultN = 1000
+tailDefaultGamma = 4.5
+tailDefaultMu = 0
+```
+
+
+<div class="vm-app" id="tail-app">
+
+<div class="ojs-panel">
+
+```{ojs}
+// Draws a fresh set of points. The first draw (on page load) uses the seed
+// in the URL, so a shared link reproduces the same points.
+viewof tailRedraw = {
+  const button = Inputs.button("Draw new points", {value: 0, reduce: v => v + 1})
+  button.classList.add("ojs-end")
+  return button
+}
+```
+
+</div>
+
+
+```{ojs}
+//| output: false
+tailSeed = {
+  if (tailRedraw === 0) return VM.ui.urlParam("tail_seed", tailDefaultSeed)
+  return Math.floor(Math.random() * 1e9)
+}
+```
+
+```{ojs}
+//| output: false
+// tailZs: tailMaxN standard normals, drawn once per seed. The sample is
+// μ + tailZs[i], so moving μ slides the same points.
+tailZs = tailSample(VM.sampling.seededRandom(tailSeed), tailMaxN)
+```
+
+```{ojs}
+//| output: false
+tailStats = tailEstimate(tailZs, tailN, tailGamma, tailMu)
+```
+
+```{ojs}
+//| output: false
+tailPlot = VM.plotting.persistentPlot({height: "420px"})
+```
+
+```{ojs}
+//| output: false
+tailTraceItems = [
+  {label: "Target p", color: chartColors.ink},
+  {label: "Proposal q", color: chartColors.fn},
+  {label: "Threshold γ", color: chartColors.muted},
+  {label: "Samples above γ", color: chartColors.alt},
+  {label: "Samples below γ", color: chartColors.warn}
+]
+```
+
+```{ojs}
+//| output: false
+tailShow = new Set(tailTraces)
+```
+
+
+<div class="ojs-chart-block">
+
+```{ojs}
+{
+  const xs = [], target = [], proposal = []
+  for (let k = 0; k <= 450; k++) {
+    const x = -4 + 18 * k / 450
+    xs.push(x)
+    target.push(VM.distributions.normalPdf(x, 0, 1))
+    proposal.push(VM.distributions.normalPdf(x, tailMu, 1))
+  }
+
+  // The samples, in a strip under the axis. Each keeps its own height in the
+  // strip (a fixed fraction, from its index), so sliding μ moves it sideways only.
+  const aboveX = [], aboveY = [], belowX = [], belowY = []
+  for (let i = 0; i < tailN; i++) {
+    const x = tailMu + tailZs[i]
+    const y = -0.012 - 0.045 * ((i * 0.6180339887) % 1)
+    if (x > tailGamma) {
+      aboveX.push(x)
+      aboveY.push(y)
+    } else {
+      belowX.push(x)
+      belowY.push(y)
+    }
+  }
+
+  const data = []
+  if (tailShow.has("Threshold γ")) {
+    data.push({x: [tailGamma, tailGamma], y: [-0.065, 0.45], type: "scatter", mode: "lines", name: "Threshold γ", showlegend: false,
+      line: {color: chartColors.muted, width: 2, dash: "dash"}, hoverinfo: "skip"})
+  }
+  if (tailShow.has("Samples below γ")) {
+    data.push({x: belowX, y: belowY, type: "scattergl", mode: "markers", name: "Samples below γ", showlegend: false,
+      marker: {color: chartColors.warn, size: 4}, hoverinfo: "skip"})
+  }
+  if (tailShow.has("Samples above γ")) {
+    data.push({x: aboveX, y: aboveY, type: "scattergl", mode: "markers", name: "Samples above γ", showlegend: false,
+      marker: {color: chartColors.alt, size: 4}, hoverinfo: "skip"})
+  }
+  if (tailShow.has("Target p")) {
+    data.push({x: xs, y: target, type: "scatter", mode: "lines", name: "Target p", showlegend: false,
+      line: {color: chartColors.ink, width: 2.5}, hoverinfo: "skip"})
+  }
+  if (tailShow.has("Proposal q")) {
+    data.push({x: xs, y: proposal, type: "scatter", mode: "lines", name: "Proposal q", showlegend: false,
+      line: {color: chartColors.fn, width: 2.5}, hoverinfo: "skip"})
+  }
+
+  return tailPlot(data, {
+    xaxis: {range: [-4, 14], zeroline: false, title: "x"},
+    yaxis: {range: [-0.065, 0.45], zeroline: false, tickmode: "array", tickvals: [0, 0.1, 0.2, 0.3, 0.4]},
+    hovermode: false,
+    uirevision: "static",
+    autosize: true
+  })
+}
+```
+
+```{ojs}
+viewof tailTraces = {
+  const labels = []
+  for (const item of tailTraceItems) labels.push(item.label)
+  return VM.ui.legendOverlay(tailTraceItems, {value: labels, corner: "top-right"})
+}
+```
+
+<div class="ojs-chart-controls ojs-grid">
+
+```{ojs}
+viewof tailGamma = {
+  let initial = Number(VM.ui.urlParam("tail_gamma", tailDefaultGamma))
+  if (!(initial >= 0 && initial <= 6)) initial = tailDefaultGamma
+  const slider = Inputs.range([0, 6], {step: 0.1, value: initial, label: "Threshold γ"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+```{ojs}
+viewof tailMu = {
+  let initial = Number(VM.ui.urlParam("tail_mu", tailDefaultMu))
+  if (!(initial >= 0 && initial <= 10)) initial = tailDefaultMu
+  const slider = Inputs.range([0, 10], {step: 0.1, value: initial, label: "Proposal mean μ"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+```{ojs}
+viewof tailN = {
+  const initial = Math.min(tailMaxN, Math.max(10, Math.round(VM.ui.urlParam("tail_n", tailDefaultN))))
+  const slider = Inputs.range([10, tailMaxN], {step: 10, value: initial, label: "Samples N"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+</div>
+
+```{ojs}
+VM.ui.statRow([
+  {label: "Samples above γ", value: tailStats.hits.toLocaleString()},
+  {label: "Estimate", value: vrNumber(tailStats.estimate), title: "the mean of the weights of the samples above γ, counting the others as zero"},
+  {label: "Standard error", value: vrNumber(tailStats.stdError), title: "sample standard deviation of the weighted values, over sqrt(N)"},
+  {label: "True value", value: vrNumber(tailStats.trueValue), title: "P(Z > γ)"}
+])
+```
+
+</div>
+
+</div>
+
+
+```{ojs}
+//| output: false
+tailUrlSync = VM.ui.syncUrlParams({
+  tail_gamma: [tailGamma, tailDefaultGamma],
+  tail_mu: [tailMu, tailDefaultMu],
+  tail_n: [tailN, tailDefaultN],
+  tail_seed: [tailSeed, tailDefaultSeed]
+})
+```
+
+
+::: {#exr-vr-tail}
+## Sliding the bell
+Let $\ell = P(Z > \gamma)$ for a standard normal $Z$ with density $\varphi$. We sample $Y$ from the normal density $q(y) = \varphi(y - \mu)$ with mean $\mu$ and variance 1, and one sample of the importance sampling estimator (@def-vr-importance) is $\mathbf{1}_{\{Y > \gamma\}}\,w(Y)$ with $w = \varphi/q$.
+
+a. Show that $w(y) = e^{-\mu y + \mu^2/2}$.
+b. Show that $\mathbb{E}_q\big[\mathbf{1}_{\{Y > \gamma\}}\,w(Y)^2\big] = e^{\mu^2}\,P(Z > \gamma + \mu)$. (Write the expectation as an integral against $\varphi$, and complete the square.)
+c. Take $\mu = \gamma = 4.5$, with $\ell \approx 3.40 \times 10^{-6}$ and $P(Z > 9) \approx 1.13 \times 10^{-19}$. Compute the relative variance $\text{Var}/\ell^2$ of one sample. How many samples give a relative standard error of 10%? Compare with @exr-vr-rare (b).
+d. In [the app](#tail-app), with $\gamma = 4.5$ and $N = 1000$, move *Proposal mean μ* from $0$ up to $4.5$. Does *Standard error* divided by *Estimate* match your prediction from (c)?
+e. Now set $\mu = 9$, so that every sample lands above the threshold. Is the estimate better? Compare it with *True value*, and explain what you see with the formula in (b).
+:::
+
+You should find a relative variance of about $5.1$ at $\mu = \gamma = 4.5$, so about 510 samples do the work of 29 million. But notice what happens when we overshoot. At $\mu = 9$ every sample is in the tail, and the relative variance is about $10^5$: the weights $e^{-9y + 40.5}$ now differ enormously from one sample to the next, and the few samples nearest the threshold carry the whole estimate. So landing in the right region is not enough. The proposal has to follow the *shape* of $f \cdot p$ there.
+
+How close is the shifted bell to the ideal proposal? @fig-vr-proposals shows both for $\gamma = 2$. The ideal proposal $q^*$ is not bell-shaped at all: it jumps up at $\gamma$ and then falls away quickly, while half of the shifted bell lies below the threshold, where its samples are wasted.
+
+:::: {#fig-vr-proposals}
+
+```{ojs}
+{
+  const gamma = 2
+  const tail = normalTail(gamma)
+  const densities = [], above = [{x: gamma, exponential: 0, ideal: 0}]
+  for (let k = 0; k <= 450; k++) {
+    const x = -3 + 9 * k / 450
+    densities.push({x, target: VM.distributions.normalPdf(x, 0, 1), shifted: VM.distributions.normalPdf(x, gamma, 1)})
+    if (x >= gamma) {
+      above.push({x, exponential: gamma * Math.exp(-gamma * (x - gamma)), ideal: VM.distributions.normalPdf(x, 0, 1) / tail})
+    }
+  }
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: 300, marginLeft: 40, marginBottom: 40,
+    x: {domain: [-3, 6], label: "x", labelAnchor: "center"},
+    y: {domain: [0, 2.5], label: null},
+    marks: [
+      Plot.line(densities, {x: "x", y: "target", stroke: chartColors.ink, strokeWidth: 2.5}),
+      Plot.line(densities, {x: "x", y: "shifted", stroke: chartColors.fn, strokeWidth: 2}),
+      Plot.line(above, {x: "x", y: "exponential", stroke: chartColors.ok, strokeWidth: 2}),
+      Plot.line(above, {x: "x", y: "ideal", stroke: chartColors.alt, strokeWidth: 2, strokeDasharray: "6,4"})
+    ]
+  }))
+  return vrFigure(chart, [
+    {label: "Target φ", stroke: chartColors.ink, strokeWidth: 2.5},
+    {label: "Shifted bell", stroke: chartColors.fn, strokeWidth: 2},
+    {label: "Shifted exponential", stroke: chartColors.ok, strokeWidth: 2},
+    {label: "Ideal proposal q*", stroke: chartColors.alt, strokeWidth: 2, strokeDasharray: "6,4"}
+  ])
+}
+```
+
+Proposals for $P(Z > 2)$.
+
+::::
+
+Can we find a proposal that is closer to $q^*$? Just above the threshold the normal density is
+$$
+\varphi(\gamma + t) = \varphi(\gamma)\,e^{-\gamma t - t^2/2},
+$$
+and for large $\gamma$ the factor $e^{-\gamma t}$ falls so fast that $e^{-t^2/2}$ hardly matters. So the tail of a normal density looks like an exponential density of rate $\gamma$ that starts at $\gamma$. This suggests the proposal $Y = \gamma + T$, where $T$ is exponential with rate $\gamma$, which is the third curve in @fig-vr-proposals.
+
+::: {#exr-vr-exponential}
+## An exponential proposal
+Let $\ell = P(Z > \gamma)$ for a standard normal $Z$ with density $\varphi$, and $\gamma > 0$. Let $Y = \gamma + T$, where $T$ is exponential with rate $\gamma$, so that $Y$ has density $q(y) = \gamma\,e^{-\gamma(y - \gamma)}$ for $y > \gamma$.
+
+a. Show that the weight $w = \varphi/q$ is $w(y) = \dfrac{\varphi(\gamma)}{\gamma}\,e^{-(y - \gamma)^2/2}$ for $y > \gamma$.
+b. Every sample is above the threshold, so the estimator is the average of the weights. Deduce that $\ell = \dfrac{\varphi(\gamma)}{\gamma}\,\mathbb{E}\big[e^{-T^2/2}\big]$, and hence that $P(Z > \gamma) \le \varphi(\gamma)/\gamma$, without computing an integral.
+c. For large $\gamma$, $T$ is small: $\mathbb{E}[T^2] = 2/\gamma^2$ and $\mathbb{E}[T^4] = 24/\gamma^4$. Use $e^{-T^2/2} \approx 1 - T^2/2$ to show that the relative variance of one weight is about $5/\gamma^4$. What happens to the relative error as the event gets rarer?
+d. For $\gamma = 4.5$ the exact relative variance is $0.0072$. What is the relative standard error of a *single* sample?
+:::
+
+You should find that the relative variance *decreases* as $\gamma$ grows: the rarer the event, the easier it is to estimate! At $\gamma = 4.5$ one single sample already has a relative standard error of 8.5%. So for the same accuracy we needed 29 million samples from the target, 510 from the shifted bell, and one from the exponential. @fig-vr-tail shows the three counts for every threshold. For the shifted bell the relative variance still grows with $\gamma$, but only linearly, like $1.25\,\gamma$.
+
+```{ojs}
+//| output: false
+// The sample relative variance of both proposals' weights at γ = 1, ..., 6,
+// from 20,000 draws each, to set beside the closed forms.
+vrTailStudy = {
   const rows = []
-  for (const c of d.highlighted) {
-    rows.push([c, d.wait1[c - 1].toFixed(3), d.wait2[c - 1].toFixed(3), (d.wait1[c - 1] - d.wait2[c - 1]).toFixed(3)])
-  }
-  return VM.ui.renderTable({html, rows, headers: ["Customer", "System 1", "System 2", "Difference"], filename: "paired-waits.csv"})
+  for (let gamma = 1; gamma <= 6; gamma++) rows.push(tailWeightStudy(VM.sampling.seededRandom(71), gamma, 20000))
+  return rows
 }
 ```
 
-### When to Use Common Random Numbers
+:::: {#fig-vr-tail}
 
-CRN is most effective when:
+```{ojs}
+{
+  // Samples for a relative standard error of 10%: 100 times the relative
+  // variance of one sample.
+  const curves = []
+  for (let k = 0; k <= 110; k++) {
+    const gamma = 0.5 + 5.5 * k / 110
+    const tail = normalTail(gamma)
+    curves.push({gamma, crude: 100 * (1 - tail) / tail, shifted: 100 * tailRelativeVariance(gamma, gamma), exponential: 100 * exponentialTailRelativeVariance(gamma)})
+  }
+  const simulated = []
+  for (const row of vrTailStudy) simulated.push({gamma: row.gamma, shifted: 100 * row.normal, exponential: 100 * row.exponential})
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: 340, marginLeft: 50, marginBottom: 40,
+    x: {domain: [0.5, 6], label: "Threshold γ", labelAnchor: "center"},
+    y: vrLogAxis(0.1, 1e12, {label: "samples for 10% relative error"}, 2),
+    marks: [
+      Plot.line(curves, {x: "gamma", y: "crude", stroke: chartColors.warn, strokeWidth: 2, clip: true}),
+      Plot.line(curves, {x: "gamma", y: "shifted", stroke: chartColors.fn, strokeWidth: 2, clip: true}),
+      Plot.dot(simulated, {x: "gamma", y: "shifted", fill: chartColors.fn, r: 3, clip: true}),
+      Plot.line(curves, {x: "gamma", y: "exponential", stroke: chartColors.ok, strokeWidth: 2, clip: true}),
+      Plot.dot(simulated, {x: "gamma", y: "exponential", fill: chartColors.ok, r: 3, clip: true})
+    ]
+  }))
+  return vrFigure(chart, [
+    {label: "Crude Monte Carlo", stroke: chartColors.warn, strokeWidth: 2},
+    {label: "Shifted bell, μ = γ", marks: [
+      {mark: "line", stroke: chartColors.fn, strokeWidth: 2},
+      {mark: "dot", fill: chartColors.fn, r: 3}
+    ]},
+    {label: "Shifted exponential", marks: [
+      {mark: "line", stroke: chartColors.ok, strokeWidth: 2},
+      {mark: "dot", fill: chartColors.ok, r: 3}
+    ]}
+  ])
+}
+```
 
-1. **Comparing Similar Systems**: The systems should respond similarly to the same random inputs, creating positive correlation.
+Samples needed for $P(Z > \gamma)$: formulas (lines) and simulated weights (dots).
 
-2. **Paired Comparisons**: When comparing multiple alternatives, use the same random numbers across all alternatives.
+::::
 
-3. **Sensitivity Analysis**: When studying how parameters affect system performance, CRN isolates the effect of parameter changes from random noise.
+### The ball, again {#sec-vr-ball}
 
-**Implementation Tips**:
+We can now return to the question we started with: the volume $V_d$ of the unit ball in $d$ dimensions. This is an integral with no density in it,
+$$
+V_d = \int_{\mathbb{R}^d} \mathbf{1}_{\{\|x\| \le 1\}}\,dx,
+$$
+but the trick of multiplying and dividing by $q$ works just as well: $V_d = \mathbb{E}_q\big[\mathbf{1}_{\{\|Y\| \le 1\}}/q(Y)\big]$ for any density $q$ that is positive on the ball. Hit-or-miss is the special case where $q$ is uniform on the cube $[-1, 1]^d$, and it fails because nearly all of the cube is far from the ball. We want a proposal that concentrates near the ball instead. Let us take the coordinates of $Y$ to be independent normal with mean 0 and variance $s^2$, so that
+$$
+q(y) = (2\pi s^2)^{-d/2}\,e^{-\|y\|^2/(2s^2)}.
+$$
+Then $\mathbb{E}\|Y\|^2 = d\,s^2$, and the choice $s^2 = 1/d$ puts a typical sample at distance about 1 from the origin, which is right at the surface of the ball.
 
-1. **Synchronization**: Ensure random numbers are used for the same purposes in both systems (e.g., the i-th arrival in both systems uses the same random number).
+::: {#exr-vr-ball}
+## The ball by importance sampling
+Let $Y$ have independent normal coordinates with mean 0 and variance $1/d$, with density $q(y) = (2\pi/d)^{-d/2}\,e^{-d\|y\|^2/2}$ on $\mathbb{R}^d$, and let
+$$W = \frac{\mathbf{1}_{\{\|Y\| \le 1\}}}{q(Y)}.$$
 
-2. **Random Streams**: Use separate random number streams for different sources of randomness (e.g., arrivals vs. service times).
+a. Show that $\mathbb{E}[W] = V_d$, the volume of the unit ball.
+b. Where on the ball is $1/q$ largest? Show that $W \le M_d$, where $M_d = (2\pi e/d)^{d/2}$.
+c. Since $0 \le W \le M_d$, we have $W^2 \le M_d\,W$. Deduce that $\mathbb{E}[W^2]/V_d^2 \le M_d/V_d$, so that the relative variance of $W$ is at most $M_d/V_d - 1$.
+d. For $d = 20$, $V_{20} = \pi^{10}/10! \approx 0.02581$. Evaluate the bound in (c). How many samples guarantee a relative standard error of 10%? Compare with the $4 \times 10^9$ points of [hit-or-miss](../estimating-integrals/#exr-int-ball).
+e. Use $V_d = \pi^{d/2}/\Gamma(\tfrac d2 + 1)$ and Stirling's formula $\Gamma(n + 1) \approx \sqrt{2\pi n}\,(n/e)^n$ to show that $M_d/V_d \approx \sqrt{\pi d}$. How does the number of samples grow with the dimension?
+:::
 
-3. **Variance Reduction Magnitude**: The reduction depends on the correlation between $f(X)$ and $g(X)$. Higher correlation yields greater reduction.
+You should find $M_{20}/V_{20} \approx 8.0$, so that 700 samples are certainly enough. The bound is not sharp: the exact value of $\mathbb{E}[W^2]/V_{20}^2$ is about $4.1$, and about 310 samples do. More striking still is part (e). The number of samples needed for a fixed relative accuracy grows like $\sqrt d$, where for hit-or-miss it grew faster than exponentially! The argument in (c) is worth remembering too: if the weights are bounded, then so is the relative variance. @fig-vr-ball compares the two methods in every even dimension up to 40.
 
-**Limitations**:
+```{ojs}
+//| output: false
+// The sample value of E[W²]/V² in d = 2, 4, ..., 40, from 4000 draws each.
+vrBallStudy = {
+  const rng = VM.sampling.seededRandom(83)
+  const rows = []
+  for (let d = 2; d <= 40; d += 2) rows.push({d, secondMoment: ballWeightStudy(rng, d, 4000)})
+  return rows
+}
+```
 
-- CRN may not help (or could hurt) if the systems respond very differently to the same inputs
-- Requires careful implementation to maintain proper synchronization
-- May be complex to implement in large-scale simulations
+:::: {#fig-vr-ball}
 
-### Summary of Variance Reduction Methods
+```{ojs}
+{
+  // Samples for a relative standard error of 10%: 100 times the relative variance.
+  const curves = []
+  for (let d = 2; d <= 40; d += 2) {
+    const fraction = ballVolume(d) / 2 ** d
+    curves.push({d, hitMiss: 100 * (1 - fraction) / fraction, importance: 100 * (ballSecondMoment(d, 1 / d) - 1), bound: 100 * (ballWeightBound(d) - 1)})
+  }
+  const simulated = []
+  for (const row of vrBallStudy) simulated.push({d: row.d, importance: 100 * (row.secondMoment - 1)})
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: 340, marginLeft: 50, marginBottom: 40,
+    x: {domain: [2, 40], label: "Dimension d", labelAnchor: "center"},
+    y: vrLogAxis(10, 1e24, {label: "samples for 10% relative error"}, 4),
+    marks: [
+      Plot.line(curves, {x: "d", y: "hitMiss", stroke: chartColors.warn, strokeWidth: 2, clip: true}),
+      Plot.line(curves, {x: "d", y: "bound", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4", clip: true}),
+      Plot.line(curves, {x: "d", y: "importance", stroke: chartColors.fn, strokeWidth: 2, clip: true}),
+      Plot.dot(simulated, {x: "d", y: "importance", fill: chartColors.fn, r: 2.5, clip: true})
+    ]
+  }))
+  return vrFigure(chart, [
+    {label: "Hit or miss in the cube", stroke: chartColors.warn, strokeWidth: 2},
+    {label: "Importance sampling", marks: [
+      {mark: "line", stroke: chartColors.fn, strokeWidth: 2},
+      {mark: "dot", fill: chartColors.fn, r: 2.5}
+    ]},
+    {label: "Bound from the largest weight", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4"}
+  ])
+}
+```
 
-1. **Importance Sampling**: 
-   - Best for rare events or when integrand is concentrated in specific regions
-   - Requires careful choice of proposal distribution
-   - Can achieve dramatic variance reduction but may fail catastrophically with poor proposals
+Samples needed for the volume of the unit ball: formulas (lines) and simulated weights (dots).
 
-2. **Antithetic Variates**:
-   - Simple to implement for monotonic functions
-   - Guaranteed variance reduction (never worse than standard MC)
-   - Limited to specific function types and typically modest improvements
+::::
 
-3. **Control Variates**:
-   - Requires finding correlated functions with known expectations
-   - Can be very effective when good control variates are available
-   - Performance depends on correlation strength and optimal β selection
+### When importance sampling fails {#sec-vr-is-fails}
 
-4. **Common Random Numbers**:
-   - Ideal for comparing similar systems or policies
-   - Easy to implement in many simulation contexts
-   - Effectiveness depends on positive correlation between systems
+Importance sampling can reduce the variance by an enormous factor. Unfortunately it can also *increase* it by an enormous factor, and this failure is hard to see from the samples. Look again at the variance in @exr-vr-is (b): the proposal $q$ sits in a denominator. Wherever $q$ is much smaller than $f \cdot p$, the integrand $f^2 p^2/q$ is huge. Let us work out a case where we can compute everything. We want
+$$
+\ell = \mathbb{E}[X^2] = 1
+$$
+for a standard normal $X$, and as a proposal we take the normal density with mean 0 and standard deviation $s$. So $s = 1$ is crude Monte Carlo, $s > 1$ spreads the samples out, and $s < 1$ pulls them in towards the origin.
 
-Each method has its strengths and ideal use cases. In practice, these methods can often be combined for even greater variance reduction.
+::: {#exr-vr-scale}
+## A proposal that is too narrow
+Let $p = \varphi$ be the standard normal density and $q$ the normal density with mean 0 and variance $s^2$, so that the weight is $w(y) = p(y)/q(y) = s\,e^{-y^2/2 + y^2/(2s^2)}$. One sample of the importance sampling estimator of $\ell = \mathbb{E}[X^2] = 1$ is $Y^2\,w(Y)$, with $Y$ drawn from $q$.
+
+a. Show that
+$$\mathbb{E}_q\big[(Y^2\,w(Y))^2\big] = \frac{s}{\sqrt{2\pi}}\int_{-\infty}^{\infty} y^4\,e^{-a y^2/2}\,dy, \qquad a = 2 - \frac1{s^2},$$
+and that this equals $\dfrac{3\,s^6}{(2s^2 - 1)^{5/2}}$ when $a > 0$. (You may use $\int y^4 e^{-a y^2/2}\,dy = 3\sqrt{2\pi}\,a^{-5/2}$.)
+b. Check that $s = 1$ gives the variance $\text{Var}(X^2) = 2$ of crude Monte Carlo. Which $s$ minimizes the variance, and what is the variance reduction factor there?
+c. What happens when $s^2 \le \tfrac12$? Is the estimator still unbiased? Does the law of large numbers still hold? Does the central limit theorem?
+d. For a small $s$, where is $x^2\,\varphi(x)$ large compared with $q(x)$?
+:::
+
+You should find that a *wider* proposal helps: at $s = \sqrt3 \approx 1.73$ the variance is about $0.45$, a factor of $4.5$ below crude Monte Carlo. But a narrower one is a disaster. For $s^2 \le \tfrac12$ the variance is infinite! The estimator is still unbiased, and its averages still converge to 1 by the law of large numbers. But the central limit theorem no longer applies, and so the standard error that we compute from the samples means nothing.
+
+What does this look like in a simulation? The contributions that matter come from points far from the origin, where the proposal almost never puts a sample. So for a long time the estimate sits below the truth, looking perfectly stable. Once in a while a sample does land far out, with a gigantic weight, and the estimate jumps. Is there a warning sign that does not require knowing the answer? One is the spread of the weights themselves.
+
+::: {#def-vr-ess}
+## Effective sample size
+The *effective sample size* of weights $w_1, \ldots, w_N$ is
+$$N_{\text{eff}} = \frac{\big(\sum_{i} w_i\big)^2}{\sum_{i} w_i^2}.$$
+:::
+
+::: {#exr-vr-ess}
+## Effective sample size
+Let $w_1, \ldots, w_N$ be positive weights, with effective sample size $N_{\text{eff}}$ (@def-vr-ess).
+
+a. Show that $1 \le N_{\text{eff}} \le N$. When is $N_{\text{eff}} = N$? What is $N_{\text{eff}}$ when one weight is far larger than all the others together?
+b. Set the slider of @fig-vr-scale to $s = 0.5$. What fraction of the 10,000 samples is doing the work?
+:::
+
+@fig-vr-scale shows eight runs for a proposal of your choice, with readouts over 200 runs. Move the slider to change $s$.
+
+<div class="ojs-panel ojs-grid">
+
+```{ojs}
+viewof vrScaleS = {
+  const slider = Inputs.range([0.3, 3], {step: 0.05, value: 0.5, label: "Proposal standard deviation s"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+</div>
+
+```{ojs}
+//| output: false
+vrScalePaused = vrPaused(viewof vrScaleS)
+```
+
+```{ojs}
+//| output: false
+// Log-spaced sample sizes up to 10,000, so the runs read evenly on a log axis.
+vrRunCounts = checkpoints(10000, 24)
+// 200 runs of 10,000 samples, the first 8 kept as paths. A fixed seed, so the
+// same s always draws the same picture.
+vrScale = scaleRuns(VM.sampling.seededRandom(91), vrScalePaused, vrRunCounts, 200, 8)
+```
+
+:::: {#fig-vr-scale}
+
+<div class="ojs-chart-block ojs-svg-block">
+
+```{ojs}
+{
+  const rows = []
+  for (let r = 0; r < vrScale.running.length; r++) {
+    for (let k = 0; k < vrRunCounts.length; k++) rows.push({run: r, n: vrRunCounts[k], estimate: vrScale.running[r][k]})
+  }
+  const runColor = VM.plotting.alpha(chartColors.fn, 0.6)
+  // Fixed axes, so only the runs move with the slider; a run that leaves the
+  // frame is clipped.
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: 300, marginLeft: 46, marginBottom: 40,
+    x: vrLogAxis(10, 10000, {label: "Samples (N)", labelAnchor: "center"}),
+    y: {domain: [0, 2], label: "estimate of E[X²]"},
+    marks: [
+      Plot.line(rows, {x: "n", y: "estimate", z: "run", stroke: runColor, strokeWidth: 1.5, clip: true}),
+      Plot.ruleY([1], {stroke: chartColors.alt, strokeWidth: 2, strokeDasharray: "6,4"})
+    ]
+  }))
+  return vrFigure(chart, [
+    {label: "Independent runs", stroke: runColor, strokeWidth: 1.5},
+    {label: "True value 1", stroke: chartColors.alt, strokeWidth: 2, strokeDasharray: "6,4"}
+  ], `Running estimates, s = ${vrScalePaused}`)
+}
+```
+
+```{ojs}
+{
+  const estimates = [], errors = [], sizes = []
+  let covered = 0
+  for (const run of vrScale.final) {
+    estimates.push(run.estimate)
+    errors.push(run.stdError)
+    sizes.push(run.ess)
+    if (Math.abs(run.estimate - 1) < 1.96 * run.stdError) covered++
+  }
+  return VM.ui.statRow([
+    {label: "Median estimate", value: median(estimates).toFixed(3), title: "median over 200 runs of the estimate at N = 10,000"},
+    {label: "Median reported SE", value: median(errors).toFixed(3), title: "median over 200 runs of the standard error computed from the run's own samples"},
+    {label: "Covering 1", value: `${covered} of ${vrScale.final.length}`, title: "runs whose 95% confidence interval, estimate ± 1.96 SE, contains the true value 1"},
+    {label: "Median ESS", value: Math.round(median(sizes)).toLocaleString(), title: "median over 200 runs of the effective sample size of the 10,000 weights"}
+  ])
+}
+```
+
+</div>
+
+Importance sampling for $\mathbb{E}[X^2] = 1$ with the proposal $N(0, s^2)$.
+
+::::
+
+At $s = 0.5$ the typical run reports $0.81 \pm 0.11$, and only 114 of the 200 confidence intervals contain the true value, where we would expect about 190. The estimates are wrong, and their standard errors do not know it. The effective sample size does give the game away: fewer than a thousand of the ten thousand samples carry any weight. Compare with $s = 1.7$, where nearly all the intervals contain the true value.
+
+::: {.callout-important title="The weights decide"}
+Importance sampling is only as good as its weights. If the proposal has lighter tails than $f \cdot p$, then a few samples get enormous weights, the variance can be infinite, and the standard error cannot be trusted. If the weights are bounded, then so is the relative variance.
+:::
+
+::: {#rem-vr-self-normalized .remark}
+## Unnormalized targets
+In [Rejection sampling](../rejection-sampling/) and [Metropolis-Hastings](../metropolis-hastings/) the target density is often known only up to a constant, $p = \tilde p/c$ with $c$ unknown. Then the weights $\tilde w = \tilde p/q$ are known only up to the same constant, and one uses the ratio $\sum_i f(Y_i)\,\tilde w(Y_i)\,\big/\sum_i \tilde w(Y_i)$, in which $c$ cancels. This is *self-normalized* importance sampling. It is a ratio of two averages, so it is biased, with a bias of order $1/N$, for the same reason as [Buffon's estimator](../estimating-pi/#sec-buffon-estimator).
+:::
+
+
+## Summary
+
+- In [What a smaller variance buys](#sec-vr-efficiency) we saw that a variance reduction factor of $k$ is worth $k$ times as many samples, as long as the new samples cost no more than the old ones.
+- In [Antithetic variates](#sec-vr-antithetic) we paired each point $U$ with its mirror image $1 - U$. The pair average is the even part of the integrand, so the mirror removes the odd part exactly: a factor of 31 for $e^x$, and a loss of a factor of 2 for a symmetric integrand.
+- In [Control variates](#sec-vr-control) we corrected an average with the visible error of a second average whose mean we know. The best coefficient is a [regression slope](#sec-vr-regression), the variance falls by $1/(1 - \rho^2)$, and estimating the coefficient costs a bias of order $1/N$.
+- In [Common random numbers](#sec-vr-crn) we estimated a difference by feeding both simulations the same random numbers. The gain grows as the two systems get closer, and for a [derivative](#sec-vr-derivative) it restores the $N^{-1/2}$ rate that independent samples lose.
+- In [Importance sampling](#sec-vr-importance) we drew the samples from a proposal $q$ and weighted them by $p/q$. A proposal shaped like $f \cdot p$ turned 29 million samples into 510, and then into one, and it measured [the ball](#sec-vr-ball) in twenty dimensions with about 300. A proposal with [tails that are too light](#sec-vr-is-fails) has infinite variance and a standard error that cannot be trusted.
+
+The next chapter, [Stochastic Differential Equations](../stochastic-equations/), begins the applications, with random processes that evolve in time.
+
+
+## References
+
+::: {#refs}
+:::
