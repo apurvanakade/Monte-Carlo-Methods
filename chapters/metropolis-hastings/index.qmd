@@ -5,167 +5,152 @@ execute:
   echo: false
 ---
 
+How would you draw a point uniformly at random from the unit ball in twenty dimensions? [Rejection sampling](../rejection-sampling/) has a ready answer: draw a uniform point from the cube $[-1, 1]^{20}$ around the ball, and keep it if it lands inside. But we saw in [the ball in the cube](../estimating-integrals/#exr-int-ball) that the ball fills only $2.5 \times 10^{-8}$ of that cube, so this takes about 40 million proposals for every point we keep! In this chapter we give up on fresh darts. Instead we take a point that is already in the ball and nudge it a little, over and over, refusing any nudge that would leave the ball. The points this walk visits are no longer independent, but about sixty of its steps are worth one independent sample, and that is several hundred thousand times cheaper.
+
+The walk is the simplest case of an idea due to Metropolis and his coauthors [@metropolis1953], later generalized by Hastings [@hastings1970]:
+
+::: {.callout-important title="The Metropolis--Hastings principle"}
+To sample from a distribution $p$, run a Markov chain whose stationary distribution is $p$. Propose each move in any convenient way, and accept it with exactly the probability that balances the flow between every pair of states.
+:::
+
+We start with the walk in a region, where "accept" simply means "still inside", and ask what its correlated samples are worth. Then we let the target be any density, solve for the acceptance probability, and learn how to choose the size of the steps. We lean throughout on a few facts about [Markov chains](../markov-chains/), which we recall as we need them.
+
 
 ```{ojs}
 //| output: false
 // VM is the mathviz library, loaded on every page by the mathviz extension.
-// This page uses VM.mcmc.randomWalkMetropolis, VM.mcmc.autocorrelation,
-// VM.mcmc.effectiveSampleSize, VM.mcmc.runningMean,
-// VM.distributions.histogramBins, VM.distributions.normalPdf,
-// VM.sampling.seededRandom, VM.plotting.persistentPlot, VM.ui.statRow,
-// VM.ui.urlParam and VM.ui.syncUrlParams.
+// This page uses VM.mcmc.effectiveSampleSize, VM.distributions.histogramBins,
+// VM.distributions.sampleCurve, VM.distributions.normalPdf,
+// VM.sampling.seededRandom, VM.plotting.onThemeChange, VM.plotting.colors,
+// VM.plotting.alpha, VM.plotting.layout, VM.plotting.persistentPlot,
+// VM.plotting.plotOptions, VM.ui.statRow, VM.ui.staticKey,
+// VM.ui.legendOverlay, VM.ui.urlParam, VM.ui.syncUrlParams and
+// VM.expressions.makeNumber.
 VM = window.VM
-
-// The simulations live in method.js (tested by method.test.js).
-import {makeRegions, regionWalk, lShapeRuns, regionView, rejectedPoints, normalWalk, normalView, rejectedSteps} from "./method.js"
 
 // vmTheme re-runs every cell that bakes a palette color into a trace when
 // the reader toggles dark mode; chartColors is that palette.
 vmTheme = Generators.observe(notify => VM.plotting.onThemeChange(notify))
 chartColors = VM.plotting.colors(vmTheme)
+
+// The simulations themselves live in method.js, where method.test.js checks
+// them against theory.
+import {makeRegions, regionWalk, regionView, rejectedPoints, ballEfficiency, dimensionOrder,
+  normalWalk, normalView, rejectedSteps, tuningScales, tuningCurve, bestTuning, limitCurve,
+  multiplicativeWalk} from "./method.js"
 ```
 
-<!-- - random walks and uniform sampling
-- general algorithm
-- proof of detailed balance equations?
-- acceptance ratio vs convergence
-
-
-- programming assignment:
-  - generate from non-convex region
-  - plot acceptance ratio vs ESS? What is this u-shaped graph?
-  - generate from bivariate exponential -->
-
-Metropolis--Hastings algorithm is a Markov Chain Monte Carlo (MCMC) method used to sample from a probability distribution. It is a type of a rejection sampling algorithm where we generate a sequence of samples from a target distribution by proposing a new sample and accepting or rejecting it based on a certain criterion. The algorithm is widely used in Bayesian statistics, statistical physics, and machine learning.
-
-We'll start a few examples to understand the algorithm and then discuss the general algorithm.
-
-## Random Walks Metropolis--Hastings Algorithm {#sec-random-walks}
-
-Consider a region $\Omega$ in $\mathbb{R}^n$. Suppose we want to sample uniformly from this region. One way to do this is through rejection sampling. We envelope the region in simple shape like a cube and sample uniformly from the cube. If the sample lies in the region $\Omega$, we accept it, otherwise we reject it. The efficiency of this method depends on the ratio of the volume of the cube to the volume of the region $\Omega$. If the region is highly non-convex, this ratio can be very small and the rejection sampling can be very inefficient.
-
-An alternative method is to use random walks. We start at a point $x_0$ in the region $\Omega$ and take a random step in a random direction. If the new point $x_1$ is in the region $\Omega$, we accept it, otherwise we stay at the point $x_0$. We repeat this process to generate a sequence of points. This method is more efficient than rejection sampling for highly non-convex regions.
-
-The rationale behind this is that if a point is in the region $\Omega$, then a point near it is also likely to be in the region. We can use this idea to sample from a probability distribution. The random walk Metropolis--Hastings algorithm for generating $N$ samples from a region $\Omega$ is as follows:
-
-1. Start at a point $x_0$ in the region $\Omega$.
-2. For $i = 0, 1, \ldots, N-1$:
-    1. Generate a random step $\sigma x$.
-    2. Compute the new point $y$ **near** $x_i$.
-    3. If $y$ is in the region $\Omega$, 
-       1. Set $x_{i+1} = y$.
-    4. Else,
-       1. Set $x_{i+1} = x_i$.
-3. Return the sequence of points $x_0, x_1, \ldots, x_{N-1}$.
-
-
-This is an example of a Metropolis--Hastings algorithm. The acceptance criterion is that the *new point $y$ should be in the region $\Omega$*. 
-
-### Proposal Distribution
-
-The missing piece in the above algorithm is the method to generate a new point $y$ near the current point $x_i$. This is done using a **proposal distribution**. The proposal distribution can be almost of any form, but it should be easy to sample from. The choice of the proposal distribution is crucial for the efficiency of the algorithm. A good proposal distribution should be able to explore the region $\Omega$ efficiently.
-
-In the case of random walks, there are two common choices for the proposal distribution:
-
-1. **Gaussian proposal**: We sample a new point from a Gaussian distribution centered at the current point $x_i$ with a certain variance.
-2. **Uniform proposal**: We sample a new point from a uniform distribution in a neighborhood of the current point $x_i$.
-
-::: {#exm-L-shape}
-
-Consider the L-shaped region in $\mathbb{R}^2$ as shown below. This is a non-convex region and rejection sampling would only provide an efficiency of $0.1 + 0.1 - 0.01 = 0.18$. We'll use the Metropolis--Hastings algorithm to sample from this region with higher efficiency.
-
+```{=html}
+<style>
+/* The analysis figures (mhFigure): an Observable Plot chart with its title
+   above and its key under, centered in the column. */
+.mh-figure { width: fit-content; max-width: 100%; margin-inline: auto; }
+.mh-figure-title { font-weight: 600; text-align: center; color: var(--vm-text); }
+</style>
+```
 
 ```{ojs}
 //| output: false
-mhLRegion = rwRegions.get("L-shape")
-// Square: the axes span [-0.1, 1.1]^2 at equal scales.
-mhLShapePlot = VM.plotting.persistentPlot({aspectRatio: 1})
-mhLSamplePlots = {
-  const plots = []
-  for (let i = 0; i < 4; i++) plots.push(VM.plotting.persistentPlot({aspectRatio: 1}))
-  return plots
-}
-```
+// The analysis figures are static Observable Plot charts with a key under
+// them. These functions read chartColors, so every figure built with them
+// redraws on a dark-mode toggle.
 
-```{ojs}
-mhLShapePlot([
-  {x: mhLRegion.outlineX, y: mhLRegion.outlineY, type: "scatter", mode: "lines", line: {color: chartColors.fn, width: 2}, hoverinfo: "skip"},
-  {x: [0.1], y: [0.1], type: "scatter", mode: "markers+text", marker: {color: chartColors.fn, size: 8},
-    text: ["(0.1, 0.1)"], textposition: "top right"}
-], {
-  showlegend: false,
-  xaxis: {range: [-0.1, 1.1], zeroline: true, zerolinecolor: chartColors.ink},
-  yaxis: {range: [-0.1, 1.1], zeroline: true, zerolinecolor: chartColors.ink, scaleanchor: "x"}
-})
-```
-
-
-The images below show scatter plots for the samples generated using the Metropolis--Hastings algorithm with four different choices of the Gaussian proposal distribution with standard deviations $1$, $0.5$, $0.2$, and $0.01$. 
-
-:::
-
-
-```{ojs}
-//| output: false
-// 10,000 Gaussian random-walk steps from (0.05, 0.05) for each step size.
-mhLRuns = lShapeRuns(mhLRegion)
-
-function mhLSampleFigure(plot, run) {
-  const xs = [], ys = []
-  for (const p of run.chain.samples) {
-    xs.push(p[0])
-    ys.push(p[1])
+// A chart with a key under it (VM.ui.staticKey) and an optional title above.
+// The title is a plain div rather than Plot's own `title` option, which
+// renders an <h2> and so takes the page's section-heading style.
+function mhFigure(chart, key, title) {
+  const figure = document.createElement("div")
+  figure.className = "mh-figure"
+  if (title) {
+    const heading = document.createElement("div")
+    heading.className = "mh-figure-title"
+    heading.textContent = title
+    figure.append(heading)
   }
-  const last = run.chain.samples[run.chain.samples.length - 1]
-  const rate = run.chain.acceptedCount / (run.chain.samples.length - 1)
-  return VM.plotting.plotWithLegend(plot, [
-    {x: mhLRegion.outlineX, y: mhLRegion.outlineY, type: "scatter", mode: "lines", line: {color: chartColors.ink, width: 1.5}, hoverinfo: "skip", showlegend: false},
-    {x: xs, y: ys, type: "scattergl", mode: "markers", marker: {color: VM.plotting.alpha(chartColors.alt, 0.5), size: 2}, hoverinfo: "skip", showlegend: false},
-    {x: [xs[0]], y: [ys[0]], type: "scatter", mode: "markers", marker: {color: chartColors.ink, size: 8}, name: "start"},
-    {x: [last[0]], y: [last[1]], type: "scatter", mode: "markers", marker: {color: chartColors.ok, size: 11, symbol: "x"}, name: "end"}
-  ], {
-    xaxis: {range: [-0.15, 1.15]},
-    yaxis: {range: [-0.15, 1.15], scaleanchor: "x"},
-    legend: {x: 0.98, xanchor: "right", y: 0.75},
-    // The proposal: a disc of radius sigma around the last point.
-    shapes: [{type: "circle", x0: last[0] - run.sigma, x1: last[0] + run.sigma, y0: last[1] - run.sigma, y1: last[1] + run.sigma,
-      fillcolor: VM.plotting.alpha(chartColors.warn, 0.25), line: {width: 0}}],
-    annotations: [{xref: "paper", yref: "paper", x: 0.98, y: 0.98, xanchor: "right", yanchor: "top", align: "right", showarrow: false,
-      text: `σ = ${run.sigma}<br>acceptance rate = ${rate.toFixed(4)}`, bordercolor: chartColors.muted, borderpad: 4}]
+  figure.append(chart, VM.ui.staticKey(key))
+  return figure
+}
+
+// "10⁻³" for 0.001: tick labels for a log axis whose ticks are powers of ten.
+function mhPowerOfTen(value) {
+  const superscripts = {"-": "⁻", "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹"}
+  let exponent = ""
+  for (const ch of String(Math.round(Math.log10(value)))) exponent += superscripts[ch]
+  return `10${exponent}`
+}
+
+// A log axis over [lo, hi] with a tick at every `step`-th power of ten.
+function mhLogAxis(lo, hi, step, options) {
+  const ticks = []
+  for (let k = Math.ceil(Math.log10(lo) - 1e-9); k <= Math.floor(Math.log10(hi) + 1e-9); k += step) ticks.push(10 ** k)
+  return {type: "log", domain: [lo, hi], ticks, tickFormat: mhPowerOfTen, ...options}
+}
+
+// A slider's value once it has paused for 300 ms: for a figure that
+// re-simulates on every change, too much for every tick of a drag.
+function mhPaused(input) {
+  return Generators.observe(notify => {
+    let timer = null
+    const onInput = () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => notify(input.value), 300)
+    }
+    notify(input.value)
+    input.addEventListener("input", onInput)
+    return () => {
+      clearTimeout(timer)
+      input.removeEventListener("input", onInput)
+    }
   })
 }
 ```
 
-::: {layout-ncol=2}
 
-```{ojs}
-mhLSampleFigure(mhLSamplePlots[0], mhLRuns[0])
-```
+## Rejection sampling runs out of room {#sec-mh-rejection}
 
-```{ojs}
-mhLSampleFigure(mhLSamplePlots[1], mhLRuns[1])
-```
+Let $\Omega$ be a region in $\mathbb{R}^d$, and suppose we want a point distributed uniformly on it. Rejection sampling encloses $\Omega$ in a box $B$ that is easy to sample from, draws uniform points of $B$, and keeps the ones that land in $\Omega$. The points it keeps are independent and exactly uniform on $\Omega$, which is as good as samples get. What we pay is the proposals we throw away: a proposal is kept with probability $|\Omega|/|B|$, the fraction of the box that the region fills.
 
-```{ojs}
-mhLSampleFigure(mhLSamplePlots[2], mhLRuns[2])
-```
+::: {#exr-mh-rejection}
+## The cost of a box
+A proposal drawn uniformly from a box $B$ is kept when it lands in the region $\Omega \subset B$.
 
-```{ojs}
-mhLSampleFigure(mhLSamplePlots[3], mhLRuns[3])
-```
-
+a. How many proposals do we need, on average, for each point we keep? Which distribution does this number have?
+b. Let $\Omega$ be the L-shaped region made of the two strips $[0, 1] \times [0, 0.1]$ and $[0, 0.1] \times [0, 1]$, inside the unit square $B = [0, 1]^2$. Find the fraction of proposals that are kept, and the average number of proposals per kept point.
+c. Replace the width $0.1$ of the strips by $w$. How does the cost in (b) behave as $w \to 0$?
+d. The unit ball in $d = 20$ dimensions has volume $\pi^{10}/10!$. Find the average number of proposals from the cube $[-1, 1]^{20}$ per kept point. At $10^7$ proposals a second, how long do $1000$ points take?
+e. In $d = 30$ dimensions the ball has volume $\pi^{15}/15!$. By what factor does the cost grow from $d = 20$ to $d = 30$? How long do $1000$ points take now?
 :::
 
-Try it yourself below. Pick a region and a proposal, then try a few step sizes: small steps are almost always accepted but crawl, large steps explore quickly but are mostly rejected (the red crosses). The shaded patch around the current point is the proposal -- a disc of radius $\sigma$ for the Gaussian, the square $[-\sigma, \sigma]^2$ around the point for the uniform.
+You should find that the L-shape keeps 19% of its proposals, which is perfectly usable, and that a thinner L keeps about $2w$ of them. The ball is a different matter: 40 million proposals per point in twenty dimensions, which is about an hour for a thousand points, and over a million times more in thirty dimensions, where the same thousand points take 155 years. This is the [curse of dimensionality](../estimating-integrals/#sec-int-curse) again. A box is a poor fit for almost any region in high dimensions, because nearly all of the volume of the box sits in its corners.
+
+::: {#rem-mh-ball .remark}
+## The ball is only a test case
+We chose the ball because we know everything about it, and so we can check our answers. It can in fact be sampled directly: a vector of $d$ independent standard normals, divided by its length, is uniform on the sphere, and multiplying it by $U^{1/d}$ with $U$ uniform on $[0, 1]$ makes it uniform in the ball. For the regions and densities that come up in practice there is no such trick, and nothing in what follows uses it.
+:::
+
+
+## A random walk that stays inside {#sec-mh-walk}
+
+Rejection sampling forgets everything between one proposal and the next. But if we have already found a point of $\Omega$, we know something valuable: points *near* it are likely to be in $\Omega$ as well. So let us look for the next point nearby.
+
+::: {#def-mh-walk}
+## The random walk in a region
+Choose a step size $\sigma > 0$ and a starting point $X_0 \in \Omega$. Given the current point $X_t$, draw a proposal
+$$Y = X_t + \sigma Z,$$
+where $Z$ is a vector of $d$ independent standard normals. If $Y \in \Omega$, move there: $X_{t+1} = Y$. Otherwise stay where you are: $X_{t+1} = X_t$.
+:::
+
+Notice the second case. When a proposal is rejected, the walk does not skip a turn: the current point is recorded *again*, and the sequence $X_0, X_1, X_2, \ldots$ has repeats in it. We will see shortly that this is essential.
+
+The app below runs the walk in the L-shape of @exr-mh-rejection, or in a pair of touching discs. The shaded disc around the current point has radius $\sigma$, and the crosses mark the rejected proposals.
 
 ```{ojs}
 //| output: false
 rwMaxN = 5000
-rwDefaults = ({seed: 1, n: 300, sigma: 0.2, region: "L-shape", proposal: "Gaussian"})
+rwDefaults = ({seed: 1, n: 1000, sigma: 0.2, region: "L-shape"})
 
 // Each region: membership test, outline (null-separated polyline), a
-// starting point inside it, fixed axis ranges, and the uniform
-// distribution's mean -- the value the running averages below converge to.
+// starting point inside it and fixed axis ranges.
 rwRegions = makeRegions()
 
 rwTraceOptions = ["Region", "Path", "Samples", "Rejected proposals", "Proposal", "Current point"]
@@ -181,21 +166,22 @@ rwTraceColors = new Map([
 
 <div class="vm-app" id="rw-metropolis-app">
 
-<div class="ojs-panel ojs-grid">
+<div class="ojs-panel ojs-row">
 
 ```{ojs}
-viewof rwRegionName = Inputs.select([...rwRegions.keys()], {label: "Region Ω", value: VM.ui.urlParam("rw_region", rwDefaults.region)})
-```
-
-```{ojs}
-viewof rwProposal = Inputs.select(["Gaussian", "Uniform square"], {label: "Proposal", value: VM.ui.urlParam("rw_proposal", rwDefaults.proposal)})
+// rwRegionName: a key of rwRegions. An unknown value in the URL falls back.
+viewof rwRegionName = {
+  let initial = rwDefaults.region
+  const param = String(VM.ui.urlParam("rw_region", rwDefaults.region))
+  if (rwRegions.has(param)) initial = param
+  return Inputs.select([...rwRegions.keys()], {label: "Region Ω", value: initial})
+}
 ```
 
 ```{ojs}
 // A typed value rather than a slider: the step size is a setting to
-// compare a few chosen values of (the chapter's 1, 0.5, 0.2, 0.01), not
-// something to scrub through. The field turns red while its text isn't a
-// usable step size.
+// compare a few chosen values of, not something to scrub through. The field
+// turns red while its text isn't a usable step size.
 viewof rwSigmaInput = {
   const view = Inputs.text({label: "Step size σ", value: String(VM.ui.urlParam("rw_sigma", rwDefaults.sigma)), placeholder: "Example: 0.2, 1, 0.01"})
   const input = view.querySelector("input")
@@ -252,16 +238,11 @@ rwRegion = rwRegions.get(rwRegionName)
 
 ```{ojs}
 //| output: false
-// rwChain: rwMaxN steps of the random walk, rerun whenever the region,
-// proposal, step size or seed changes. The same seed gives the same
-// underlying random numbers, so changing the step size shows the "same"
-// walk taking bigger or smaller steps. The N slider only picks how much of
-// it to show.
-rwChain = {
-  let proposal = "uniform"
-  if (rwProposal === "Gaussian") proposal = "gaussian"
-  return regionWalk(rwRegion, rwMaxN, rwSigma, proposal, VM.sampling.seededRandom(rwSeed))
-}
+// rwChain: rwMaxN steps of the walk, rerun whenever the region, step size
+// or seed changes. The same seed gives the same underlying random numbers,
+// so changing the step size shows the "same" walk taking bigger or smaller
+// steps. The N slider only picks how much of it to show.
+rwChain = regionWalk(rwRegion, rwMaxN, rwSigma, "gaussian", VM.sampling.seededRandom(rwSeed))
 ```
 
 ```{ojs}
@@ -288,26 +269,18 @@ rwShow = new Set(rwTraces)
   const n = rwView.n
   const current = rwChain.samples[n - 1]
   const rejected = rejectedPoints(rwChain, n)
-  const rejectedX = rejected.xs, rejectedY = rejected.ys
 
-  // The proposal around the current point: a 1-sigma disc for the
-  // Gaussian, the whole support square for the uniform.
+  // The proposal around the current point: a disc of radius sigma.
   const patchX = [], patchY = []
-  if (rwProposal === "Gaussian") {
-    for (let k = 0; k <= 80; k++) {
-      patchX.push(current[0] + rwSigma * Math.cos(2 * Math.PI * k / 80))
-      patchY.push(current[1] + rwSigma * Math.sin(2 * Math.PI * k / 80))
-    }
-  } else {
-    const s = rwSigma
-    patchX.push(current[0] - s, current[0] + s, current[0] + s, current[0] - s, current[0] - s)
-    patchY.push(current[1] - s, current[1] - s, current[1] + s, current[1] + s, current[1] - s)
+  for (let k = 0; k <= 80; k++) {
+    patchX.push(current[0] + rwSigma * Math.cos(2 * Math.PI * k / 80))
+    patchY.push(current[1] + rwSigma * Math.sin(2 * Math.PI * k / 80))
   }
 
   const data = []
   if (rwShow.has("Proposal")) {
     data.push({x: patchX, y: patchY, type: "scatter", mode: "lines", fill: "toself", name: "Proposal", showlegend: false,
-      fillcolor: VM.plotting.alpha("warn", 0.2), line: {color: chartColors.warn, width: 1.5}, hoverinfo: "skip"})
+      fillcolor: VM.plotting.alpha(chartColors.warn, 0.2), line: {color: chartColors.warn, width: 1.5}, hoverinfo: "skip"})
   }
   if (rwShow.has("Region")) {
     data.push({x: rwRegion.outlineX, y: rwRegion.outlineY, type: "scatter", mode: "lines", name: "Region", showlegend: false,
@@ -316,14 +289,14 @@ rwShow = new Set(rwTraces)
   // WebGL for the traces that grow to thousands of points as N plays.
   if (rwShow.has("Path")) {
     data.push({x: rwView.xs, y: rwView.ys, type: "scattergl", mode: "lines", name: "Path", showlegend: false,
-      line: {color: VM.plotting.alpha("muted", 0.6), width: 1}, hoverinfo: "skip"})
+      line: {color: VM.plotting.alpha(chartColors.muted, 0.6), width: 1}, hoverinfo: "skip"})
   }
   if (rwShow.has("Samples")) {
     data.push({x: rwView.xs, y: rwView.ys, type: "scattergl", mode: "markers", name: "Samples", showlegend: false,
       marker: {color: chartColors.fn, size: 4}, hoverinfo: "skip"})
   }
   if (rwShow.has("Rejected proposals")) {
-    data.push({x: rejectedX, y: rejectedY, type: "scattergl", mode: "markers", name: "Rejected proposals", showlegend: false,
+    data.push({x: rejected.xs, y: rejected.ys, type: "scattergl", mode: "markers", name: "Rejected proposals", showlegend: false,
       marker: {color: chartColors.alt, size: 6, symbol: "x-thin", line: {color: chartColors.alt, width: 1.5}}, hoverinfo: "skip"})
   }
   if (rwShow.has("Current point")) {
@@ -370,11 +343,15 @@ viewof rwN = {
   const steps = rwView.n - 1
   let rate = 0
   if (steps > 0) rate = rwView.acceptedSteps / steps
+  // A walk that never moved has no autocorrelation to measure.
+  const ess = VM.mcmc.effectiveSampleSize(rwView.xs)
+  let essText = "—"
+  if (Number.isFinite(ess)) essText = ess.toFixed(1)
   return VM.ui.statRow([
-    {label: "Samples N", value: rwView.n.toLocaleString()},
     {label: "Acceptance rate", value: `${(100 * rate).toFixed(1)}%`, title: `${rwView.acceptedSteps} of ${steps} proposals accepted`},
-    {label: "ESS of x", value: VM.mcmc.effectiveSampleSize(rwView.xs).toFixed(1), title: "Effective sample size: how many independent draws the correlated chain is worth"},
-    {label: "ESS of y", value: VM.mcmc.effectiveSampleSize(rwView.ys).toFixed(1)}
+    {label: "Mean of x", value: rwView.meanX.toFixed(3), title: "the average of the x coordinates of the N samples"},
+    {label: "Mean of y", value: rwView.meanY.toFixed(3), title: "the average of the y coordinates of the N samples"},
+    {label: "ESS of x", value: essText, title: "Effective sample size of the x coordinates: how many independent draws the N correlated samples are worth"}
   ])
 }
 ```
@@ -387,203 +364,245 @@ viewof rwN = {
 //| output: false
 rwUrlSync = VM.ui.syncUrlParams({
   rw_region: [rwRegionName, rwDefaults.region],
-  rw_proposal: [rwProposal, rwDefaults.proposal],
   rw_seed: [rwSeed, rwDefaults.seed],
   rw_sigma: [rwSigmaInput, String(rwDefaults.sigma)],
   rw_n: [rwN, rwDefaults.n]
 })
 ```
 
-:::: {.callout-note collapse="false" title="Diagnostics for the chain above"}
+::: {#exr-mh-walk-app}
+## Watching the walk
+a. In [the app](#rw-metropolis-app), keep the L-shape, set *Samples N* to $5000$, and try the step sizes $\sigma = 0.01$, $0.2$ and $1$. Record the *Acceptance rate* for each. Which walk covers the region best? Is it the one that accepts the most?
+b. The L-shape is made of the two strips $[0, 1] \times [0, 0.1]$ and $[0, 0.1] \times [0, 1]$. Compute the mean of the $x$ coordinate of a uniform point of it, by cutting the L into two rectangles.
+c. Compare your answer to (b) with *Mean of x* at $\sigma = 0.2$ and at $\sigma = 0.01$. The walk with $\sigma = 0.01$ accepts nearly all of its proposals. Why is its mean so far off?
+:::
 
-The running averages of $x$ and $y$ should settle on the region's mean (dashed); the autocorrelation function shows how many steps the chain needs to forget where it was. A slowly decaying ACF means a small effective sample size.
+You should find that the mean is $0.287$, that the walk with $\sigma = 0.2$ comes close to it, and that the walk with $\sigma = 0.01$ reports a mean below $0.1$ even though it accepts 93% of its proposals! Its steps are so small that after 5000 of them it has not left the corner in which it started. At the other extreme, $\sigma = 1$ throws nearly every proposal far outside the L and accepts only one in forty. So a high acceptance rate is not what we are after. We come back to the choice of $\sigma$ in [Tuning the step](#sec-mh-tuning).
+
+### Is the walk uniform? {#sec-mh-uniform}
+
+The walk spends its time in $\Omega$, but does it spend it *evenly*? A point near the boundary of $\Omega$ rejects more of its proposals than a point in the middle, and one might worry that this skews the samples toward the boundary, or away from it. The question is easiest to settle on a region with only three points.
+
+::: {#exr-mh-three-points}
+## Stay put, or try again?
+Let $\Omega = \{1, 2, 3\}$, three points in a row. From the current point the walk proposes a step to the left or to the right, with probability $\tfrac12$ each. A proposal that leaves $\Omega$ (to $0$ or to $4$) is rejected. Write $P(x, y)$ for the probability that the walk moves from $x$ to $y$ in one step.
+
+a. Suppose the walk stays put when a proposal is rejected. Write down the $3 \times 3$ matrix $P$, and check that the uniform distribution $(\tfrac13, \tfrac13, \tfrac13)$ is stationary: $\sum_x \tfrac13 P(x, y) = \tfrac13$ for each $y$.
+b. Your matrix in (a) is symmetric. Show that *every* symmetric transition matrix has the uniform distribution as a stationary distribution. Which entries of $P$ make it symmetric here, and which absorb the rejections?
+c. Now suppose that the walk, instead of staying put, proposes again until a proposal lands in $\Omega$. Write down the new matrix and find its stationary distribution. Which points are sampled too rarely?
+d. A third variant runs the walk of (a) but deletes the repeated points from its output. Explain why its output is the walk of (c).
+e. Which points of the L-shape would the walks of (c) and (d) sample too rarely?
+:::
+
+You should find that the walk that stays put is uniform, and that both "fixes" spoil it: they visit the end points only half as often as the middle one. The reason is that $P(x, y) = P(y, x)$ for $x \ne y$, so that the walk is as likely to go from $x$ to $y$ as from $y$ to $x$, and the rejections do not disturb this symmetry because they only add to the diagonal of $P$. A point with few neighbours inside $\Omega$ is entered less often, and it makes up for this exactly by being repeated more often.
+
+::: {.callout-important title="A rejected step is still a sample"}
+When a proposal is rejected, the current point is counted again. The repeats are what make the distribution come out right. Deleting them, or proposing again until something is accepted, samples a different distribution.
+:::
+
+For a region in $\mathbb{R}^d$ the sums become integrals and nothing else changes. The walk of @def-mh-walk moves from $x$ to $y$ with a density that depends only on $y - x$, and the normal density is symmetric, so moving from $x$ to $y$ is exactly as likely as moving from $y$ to $x$ whenever both points are in $\Omega$. The uniform distribution on $\Omega$ is therefore stationary for the walk.
+
+### What is a correlated sample worth? {#sec-mh-ess}
+
+The walk's samples are uniform on $\Omega$ in the long run, but they are far from independent: each one is a small step away from the one before. How much does this cost us? Suppose we use the samples to estimate a mean $\mathbb{E}[g(X)]$ by the average $\bar g_N = \frac1N \sum_{t=1}^N g(X_t)$. For independent samples, $\text{Var}(\bar g_N) = s^2/N$ with $s^2 = \text{Var}(g(X))$. For a stationary Markov chain the samples are positively correlated, and the variance of their average is larger by a fixed factor.
+
+::: {#def-mh-ess}
+## Effective sample size
+Let $X_0, X_1, \ldots$ be a stationary Markov chain and let $\rho_k = \text{Corr}\big(g(X_t), g(X_{t+k})\big)$ be the autocorrelation of $g$ at lag $k$. For large $N$,
+$$
+\text{Var}(\bar g_N) \approx \frac{s^2}{N}\,\tau, \qquad \tau = 1 + 2\sum_{k=1}^{\infty} \rho_k .
+$$
+The number $\tau$ is the *integrated autocorrelation time*, and $N/\tau$ is the *effective sample size* (ESS): the number of independent samples that would give the same variance.
+:::
+
+The [Markov chains](../markov-chains/) appendix derives this formula. In other words, a chain of $N$ steps is worth $N/\tau$ independent samples, and $\tau$ is the number of steps we pay for each of them.
+
+::: {#exr-mh-ar1}
+## Geometric correlations
+Suppose the autocorrelations of a stationary chain decay geometrically, $\rho_k = \rho^k$ for some $0 \le \rho < 1$. Here $\tau = 1 + 2\sum_{k \ge 1}\rho_k$ is the integrated autocorrelation time of @def-mh-ess.
+
+a. Compute $\tau$ in terms of $\rho$.
+b. How many steps is one independent sample worth when $\rho = 0.5$? When $\rho = 0.99$?
+c. For $\rho$ close to $1$, write $\tau$ in terms of $1 - \rho$. If a change to the chain halves $1 - \rho$, what happens to the effective sample size?
+:::
+
+You should find $\tau = (1 + \rho)/(1 - \rho)$, which is about $2/(1 - \rho)$ when $\rho$ is close to 1. This gives us a fair way to compare the walk with rejection sampling: count *independent samples per proposal*. For rejection sampling this is the fraction $|\Omega|/|B|$ of proposals that are kept. For the walk it is $\text{ESS}/N = 1/\tau$.
+
+::: {#exr-mh-vs-rejection}
+## The walk against rejection sampling
+In [the app](#rw-metropolis-app), run the walk in the L-shape with $\sigma = 0.2$ and *Samples N* at $5000$, and read *ESS of x*.
+
+a. How many independent samples per proposal is the walk giving?
+b. How many independent samples would rejection sampling from the unit square make out of $5000$ proposals? Use @exr-mh-rejection (b).
+c. Which method wins, and by what factor? Does another step size change the verdict?
+:::
+
+You should find that rejection sampling wins easily. It makes about 950 independent samples from 5000 proposals, while the walk's 5000 correlated samples are worth a few dozen. So was the walk a bad idea? In two dimensions, yes. But let us go back to the ball, and watch what happens to each method as the dimension grows. @fig-mh-ball runs the walk in the unit ball of $\mathbb{R}^d$ with step size $\sigma = 2/d$, measures the effective sample size of its first coordinate, and compares it with the fraction $p_d$ of the cube that the ball fills.
 
 ```{ojs}
 //| output: false
-rwRunningPlot = VM.plotting.persistentPlot({height: "320px"})
-rwAcfPlot = VM.plotting.persistentPlot({height: "320px"})
+// One walk of 20,000 steps in each even dimension, with a fixed seed.
+mhBallDims = [2, 4, 6, 8, 10, 12, 14, 16, 18, 20]
+mhBallRows = ballEfficiency(VM.sampling.seededRandom(12), mhBallDims, 20000)
 ```
 
-::: {layout-ncol=2}
+:::: {#fig-mh-ball}
+
+<div class="ojs-chart-block ojs-svg-block">
 
 ```{ojs}
 {
-  const steps = []
-  for (let t = 1; t <= rwView.n; t++) steps.push(t)
-  const meanX = VM.mcmc.runningMean(rwView.xs)
-  const meanY = VM.mcmc.runningMean(rwView.ys)
-  const ends = [1, rwView.n]
-  return rwRunningPlot([
-    {x: steps, y: meanX, type: "scatter", mode: "lines", name: "x", line: {color: chartColors.accent2, width: 2}},
-    {x: steps, y: meanY, type: "scatter", mode: "lines", name: "y", line: {color: chartColors.accent3, width: 2}},
-    {x: ends, y: [rwRegion.mean[0], rwRegion.mean[0]], type: "scatter", mode: "lines", name: "mean of x", line: {color: chartColors.accent2, width: 1, dash: "dash"}},
-    {x: ends, y: [rwRegion.mean[1], rwRegion.mean[1]], type: "scatter", mode: "lines", name: "mean of y", line: {color: chartColors.accent3, width: 1, dash: "dot"}}
-  ], {
-    title: {text: "Running averages", font: {size: 14}},
-    margin: {t: 40},
-    xaxis: {title: "step"},
-    yaxis: {title: "average"},
-    showlegend: true,
-    legend: {orientation: "h", y: -0.25},
-    uirevision: "static"
-  })
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: 320, marginLeft: 50, marginBottom: 40,
+    x: {domain: [1, 21], ticks: mhBallDims, label: "dimension d", labelAnchor: "center"},
+    y: mhLogAxis(1e-8, 1, 2, {label: "independent samples per proposal"}),
+    marks: [
+      Plot.line(mhBallRows, {x: "d", y: "fraction", stroke: chartColors.warn, strokeWidth: 2}),
+      Plot.dot(mhBallRows, {x: "d", y: "fraction", fill: chartColors.warn, r: 2.5}),
+      Plot.line(mhBallRows, {x: "d", y: "efficiency", stroke: chartColors.fn, strokeWidth: 2}),
+      Plot.dot(mhBallRows, {x: "d", y: "efficiency", fill: chartColors.fn, r: 2.5})
+    ]
+  }))
+  return mhFigure(chart, [
+    {label: "Rejection sampling from the cube", marks: [
+      {mark: "line", stroke: chartColors.warn, strokeWidth: 2},
+      {mark: "dot", fill: chartColors.warn, r: 2.5}
+    ]},
+    {label: "Random walk, ESS / N", marks: [
+      {mark: "line", stroke: chartColors.fn, strokeWidth: 2},
+      {mark: "dot", fill: chartColors.fn, r: 2.5}
+    ]}
+  ])
 }
 ```
 
 ```{ojs}
 {
-  const maxLag = Math.min(100, rwView.n - 1)
-  const acfX = VM.mcmc.autocorrelation(rwView.xs, maxLag)
-  const acfY = VM.mcmc.autocorrelation(rwView.ys, maxLag)
-  const lags = []
-  for (let k = 0; k < acfX.length; k++) lags.push(k)
-  return rwAcfPlot([
-    {x: lags, y: acfX, type: "scatter", mode: "lines", name: "x", line: {color: chartColors.accent2, width: 2}},
-    {x: lags, y: acfY, type: "scatter", mode: "lines", name: "y", line: {color: chartColors.accent3, width: 2}}
-  ], {
-    title: {text: "Autocorrelation", font: {size: 14}},
-    margin: {t: 40},
-    xaxis: {title: "lag", range: [0, 100]},
-    yaxis: {title: "ACF", range: [-0.3, 1.05]},
-    showlegend: true,
-    legend: {orientation: "h", y: -0.25},
-    uirevision: "static"
-  })
+  const last = mhBallRows[mhBallRows.length - 1]
+  return VM.ui.statRow([
+    {label: "Rejection, d = 20", value: last.fraction.toExponential(1), title: "the fraction of the cube [−1, 1]²⁰ that the ball fills"},
+    {label: "Walk, d = 20", value: last.efficiency.toFixed(4), title: "ESS / N of the first coordinate, over 20,000 steps with σ = 2/d"},
+    {label: "Walk: power of d", value: dimensionOrder(mhBallRows).toFixed(2), title: "the slope of the least-squares line through the walk's points (log d, log ESS/N)"}
+  ])
 }
 ```
 
-:::
+</div>
+
+Independent samples per proposal for a uniform point of the unit ball in $\mathbb{R}^d$.
 
 ::::
 
-### Choosing the Proposal Distribution
+::: {#exr-mh-ball}
+## The ball again
+Let $X = (X_1, \ldots, X_d)$ be uniform in the unit ball of $\mathbb{R}^d$.
 
-Notice that there is a tradeoff between the acceptance rate and the rate of convergence. In the above example, 
-
-- The proposal distribution with $\sigma = 1$ has the lowest acceptance rate but the samples are well spread out and the underlying markov chain converges quickly.
-- The proposal distribution with $\sigma = 0.01$ has the highest acceptance rate but the samples are clustered and the underlying markov chain converges slowly. In the above simulation, even after $10^4$ samples (most of which are accepted), the samples are still clustered.
-
-Both of these are undesirable. We need to choose a proposal distribution that has a good balance between the acceptance rate and the rate of convergence. 
-
-We see that for $\sigma = 0.5$, the samples are well spread out and the underlying markov chain converges quickly to the target distribution. However, the acceptance rate is only about $0.07$, well below the roughly $0.19$ of naive rejection sampling (the L-shape fills about $19\%$ of the unit square), AND the generated samples are correlated. For this region it is better to use rejection sampling than this proposal distribution.
-
-For $\sigma = 0.2$, the acceptance rate is about $0.19$, roughly the same as naive rejection sampling, but the samples are correlated, so rejection sampling still wins for this simple region. The samples are well spread out and the underlying markov chain converges quickly, although not as quickly as for $\sigma = 0.5.$ Random walks pay off only when the region is far too awkward to enclose tightly in a box. We can fine tune $\sigma$ to trade acceptance rate against correlation, if needed.
-
-## Metropolis--Hastings Algorithm
-
-The general algorithm for the Metropolis--Hastings algorithm is an algorithm for generating a sequence of samples from a probability distribution $p(x)$. 
-
-### Structure of Metropolis--Hastings Algorithm
-
-The above example illustrates the general structure of the Metropolis--Hastings algorithm for sampling from a probability distribution $p(x)$. The algorithm is as follows: 
-
-1. **Initialization**: Start at a point $x_0$.
-2. For $i = 0, 1, \ldots, N-1$:
-    1. Generate a proposal $y$ close to $x_i$.
-    2. Evaluate the acceptance ratio $\alpha (y | x_i)$.
-    3. Accept $y$ with probability $\alpha (y | x_i)$.
-       1. If accepted, set $x_{i+1} = y$.
-       2. Else, set $x_{i+1} = x_i$.
- 3. Return the sequence of points $x_0, x_1, \ldots, x_{N-1}$.
-
-### Proposal Distribution
-
-For the MH algorithm, we need to specify a **proposal distribution** for generating "nearby points". This is a joint distribution $q(x, y)$ for two random variables $X$ and $Y$. However, for running the algorithm we only need the conditional distribution $q(y | x)$. As such, it's more common to say that the proposal distribution is the conditional distribution $q(y | x)$. We think of $x$ as the current point and $y$ as the proposed point so that the proposal distribution $q(y | x)$ is *the distribution of the proposed point $y$ given the current point $x$*.
-
-In the @exm-L-shape, the proposal distribution $q(y|x)$ was a Gaussian distribution centered at $x$ with a chosen variance, 
-
-\begin{align*}
-q(y | x) = \mathcal{N}(y ; x, \sigma^2 I).
-\end{align*}
-
-The proposal distribution can be any distribution that is easy to sample from. The choice of the proposal distribution is crucial for the efficiency of the algorithm.
-
-### Acceptance Criterion
-
-Once we generate a proposal $y$, we need to evaluate an acceptance criterion for $w$. The acceptance criterion is based on the ratio of the target distribution $p(x)$ and the proposal distribution $q(y | x)$. We calculate the acceptance ratio as
-
-$$
-\alpha (y | x) = \min \left\{ \frac{p(y)}{p(x)} \cdot \frac{q(x | y)}{q(y | x)}, 1 \right\}.
-$$
-
-The complete Metropolis--Hastings algorithm is as follows:
-
-1. **Initialization**: Start at a point $x_0$.
-2. For $i = 0, 1, \ldots, N-1$:
-    1. Generate a proposal $y$ from the proposal distribution $q(y | x_i)$.
-    2. Compute the acceptance ratio 
-        $$
-        \alpha(y | x) = \min\left\{ \frac{p(y)}{p(x)} \cdot \frac{q(x | y)}{q(y | x)}, 1 \right\}.
-        $$
-   
-    3. Accept $y$ with probability $\alpha(y | x)$:
-        - If $y$ is accepted, set $x_{i+1} = y$.
-        - Otherwise, set $x_{i+1} = x_i$.
-3. Return the sequence of points $x_0, x_1, \ldots, x_{N-1}$.
-
-
-We can expand the algorithm further as follows:
-
-:::{.callout-note}
-
-## Metropolis--Hastings Algorithm
-
-1. Start at a point $x_0$.
-2. For $i = 0, 1, \ldots, N-1$:
-    1. Generate a proposal $y \sim q(y | x_i)$.
-    2. Compute 
-    $$ \alpha_1 = p(y) \cdot q(x_i | y), \quad \alpha_2 = p(x_i) \cdot q(y | x_i). $$
-    3. If $\alpha_1 \geq \alpha_2$, 
-        1. Set $x_{i+1} = y$.
-     4. Else, 
-        1. Generate a random number $u \sim \text{Uniform}(0, 1)$.
-        2. If $u < \alpha_1 / \alpha_2$, 
-           1. Set $x_{i+1} = y$.
-        3. Else,
-           1. Set $x_{i+1} = x_i$.
-3. Return the sequence of points $x_0, x_1, \ldots, x_{N-1}$.
-
+a. The distance $R = \|X\|$ from the center has density $d\,r^{d-1}$ on $[0, 1]$. Why? Use it to compute $\mathbb{E}[R^2]$, and then $\text{Var}(X_1)$ by symmetry.
+b. The walk of @fig-mh-ball takes steps of size $\sigma = 2/d$ in each coordinate, and about a third of them are accepted. After $k$ accepted steps a coordinate has moved by about $\sigma\sqrt{k}$. Roughly how many proposals does it take to move a coordinate by one standard deviation of $X_1$? How does this number grow with $d$?
+c. Compare your answer to (b) with *Walk: power of d* under the figure.
+d. From the figure, in which dimension does the walk overtake rejection sampling? By what factor does it win at $d = 20$? Compare with the opening paragraph of this chapter.
 :::
 
-## Symmetric Proposal Distribution
+You should find $\text{Var}(X_1) = 1/(d+2)$, and that the walk needs a number of proposals proportional to $d$ to forget where it was. The figure agrees: the walk's efficiency falls like $1/d$, while that of rejection sampling falls faster than exponentially. The two curves cross between $d = 6$ and $d = 8$, and by $d = 20$ the walk is ahead by a factor of several hundred thousand.
 
-Often we use a symmetric proposal distribution $q(y | x) = q(x | y)$. In this case, the acceptance ratio simplifies to
-
-$$
-\alpha(y | x) = \min \left\{ \frac{p(y)}{p(x)}, 1 \right\}.
-$$
-
-The Metropolis algorithm is a special case of the Metropolis--Hastings algorithm where the proposal distribution is symmetric. The Metropolis algorithm is widely used in practice. The algorithm is as follows:
-
-1. **Initialization**: Start at a point $x_0$.
-2. For $i = 0, 1, \ldots, N-1$:
-    1. Generate a proposal $y \sim q(y | x_i)$.
-    2. If $p(y) \geq p(x_i)$, 
-        1. Set $x_{i+1} = y$.
-    3. Else,
-       1. Generate a random number $u \sim \text{Uniform}(0, 1)$.
-       2. If $u < p(y) / p(x_i)$, 
-           1. Set $x_{i+1} = y$.
-       3. Else,
-           1. Set $x_{i+1} = x_i$.
-3. Return the sequence of points $x_0, x_1, \ldots, x_{N-1}$.
-   
-
-::: {#exm-metropolis-normal}
-
-Take the standard normal target $p(x) \propto e^{-x^2/2}$ and the uniform proposal $y \sim \text{Uniform}(x_i - d, x_i + d)$, which is symmetric. A proposal toward the mode ($p(y) \ge p(x_i)$) is always accepted; one away from it is accepted with probability $p(y)/p(x_i) = e^{(x_i^2 - y^2)/2}$. Below, the left panel is the trace $x_0, x_1, \ldots$ with the rejected proposals marked, and the right panel the histogram of the samples against the target density.
-
+::: {.callout-important title="Local moves scale with the dimension"}
+In a well-connected region such as the ball, a random walk pays for each independent sample with a number of steps that grows like the dimension $d$. Rejection sampling from a box pays with a number of proposals that grows faster than exponentially in $d$.
 :::
+
+
+## The Metropolis algorithm {#sec-mh-metropolis}
+
+So far the target was uniform. What if we want samples from a density $p$ that is larger in some places than in others? Rejecting only the proposals that leave the support of $p$ would again give uniform samples. We need to reject some of the proposals that go *downhill*, toward smaller values of $p$, so that the walk spends more of its time where $p$ is large. But how many of them?
+
+Let us work this out on a finite set of states $S$, where we can use matrices. Let $p(x) > 0$ be the probability we want for each state $x \in S$. Let $Q(x, y)$ be the probability of proposing $y$ when the walk is at $x$, and suppose that it is symmetric, $Q(x, y) = Q(y, x)$, as it was for the walk in a region. A proposal from $x$ to $y$ is then accepted with some probability $a(x, y)$, which is ours to choose, and otherwise the walk stays at $x$.
+
+Recall from the [Markov chains](../markov-chains/) appendix that $p$ is *stationary* for a chain with transition probabilities $P(x, y)$ if $\sum_x p(x)\,P(x, y) = p(y)$ for every $y$, and that this is guaranteed by the *detailed balance* equations
+$$
+p(x)\,P(x, y) = p(y)\,P(y, x) \qquad \text{for all } x \ne y.
+$$
+The quantity $p(x)\,P(x, y)$ is the long-run fraction of steps that go from $x$ to $y$, so detailed balance says that the flow from $x$ to $y$ equals the flow from $y$ to $x$. This is the balance in the principle we started from, and it is enough to determine the acceptance probability.
+
+::: {#exr-mh-derive}
+## Solving for the acceptance probability
+Let $p(x) > 0$ be a probability distribution on a finite set $S$, and $Q(x, y) = Q(y, x)$ a symmetric proposal matrix. From $x$, the chain proposes $y$ with probability $Q(x, y)$, accepts it with probability $a(x, y)$, and otherwise stays at $x$.
+
+a. Write the transition probability $P(x, y)$ for $x \ne y$.
+b. Show that detailed balance, $p(x)\,P(x, y) = p(y)\,P(y, x)$, holds for a pair with $Q(x, y) > 0$ exactly when
+$$\frac{a(x, y)}{a(y, x)} = \frac{p(y)}{p(x)}.$$
+c. This fixes only the *ratio* of the two acceptance probabilities. Take a pair with $p(y) \ge p(x)$. What is the largest value that each of $a(x, y)$ and $a(y, x)$ can have? Write your answer as a single formula for $a(x, y)$ that holds for every pair.
+d. Check that $a(x, y) = \dfrac{p(y)}{p(x) + p(y)}$ also satisfies (b). Which of the two rules accepts more often?
+e. Suppose we only know $p$ up to a constant: $p(x) = f(x)/C$, where we can evaluate $f$ but not $C = \sum_x f(x)$. Can we still run the chain?
+:::
+
+You should find
+$$
+a(x, y) = \min\left\{1, \frac{p(y)}{p(x)}\right\}.
+$$
+A proposal that goes uphill is always accepted, and one that goes downhill is accepted with probability equal to the ratio of the two heights.
+
+::: {#def-mh-metropolis}
+## The Metropolis algorithm
+Let $p$ be the target and let the proposal be symmetric: proposing $y$ from $x$ is as likely as proposing $x$ from $y$. Start at any $X_0$ with $p(X_0) > 0$. Given $X_t = x$, draw a proposal $y$ and a uniform number $U$ on $[0, 1]$. If
+$$U < \frac{p(y)}{p(x)},$$
+accept: $X_{t+1} = y$. Otherwise reject: $X_{t+1} = x$.
+:::
+
+Notice that the walk in a region is the special case where $p$ is uniform on $\Omega$: the ratio is 1 when $y \in \Omega$ and 0 when it is not. Part (e) is the reason the algorithm is used so widely.
+
+::: {.callout-important title="Only ratios matter"}
+The Metropolis algorithm uses the target only through the ratios $p(y)/p(x)$. A density known up to a constant factor is enough.
+:::
+
+This matters a great deal in practice, because the constant is often the hard part. In the [Ising model](../ising-model/) a state is an arrangement of $n$ spins, the probability of a state is known up to a constant, and the constant is a sum over all $2^n$ arrangements. For a $10 \times 10$ grid that is about $10^{30}$ terms, and yet the ratio $p(y)/p(x)$ for two arrangements that differ in one spin takes a handful of operations.
+
+Why choose the *largest* acceptance probabilities in part (c), when part (d) offers another rule (it is called Barker's rule)? Intuitively, a chain that moves more often forgets its past faster. For once the intuition is a theorem.
+
+::: {#thm-mh-peskun}
+## Peskun's theorem
+Let $P_1$ and $P_2$ be two transition matrices on a finite set that both satisfy detailed balance with the same distribution $p$. If $P_1(x, y) \ge P_2(x, y)$ for all $x \ne y$, then for every function $g$ the average $\bar g_N$ along the chain $P_1$ has an asymptotic variance no larger than along the chain $P_2$ [@peskun1973].
+:::
+
+So among all the acceptance rules that satisfy @exr-mh-derive (b) for a given proposal, the Metropolis rule has the smallest integrated autocorrelation time for *every* function $g$.
+
+Let us check that the algorithm does what we designed it to do, first in general and then on the smallest example with unequal probabilities.
+
+::: {#exr-mh-balance}
+## The target is stationary
+Let $P$ be the transition matrix of the Metropolis chain on a finite set $S$, with target $p$ and symmetric proposal matrix $Q$, so that $P(x, y) = Q(x, y)\,\min\{1, p(y)/p(x)\}$ for $x \ne y$.
+
+a. Show that $p(x)\,P(x, y) = Q(x, y)\,\min\{p(x), p(y)\}$ for $x \ne y$, and conclude that detailed balance holds.
+b. Sum the detailed balance equations over $x$ to show that $p$ is stationary. Where do you use that the rows of $P$ sum to 1?
+c. In (b) you never needed a formula for the diagonal entry $P(x, x)$. What is it, in words?
+:::
+
+::: {#exr-mh-three-state}
+## Three states
+Let $S = \{1, 2, 3\}$ with target $p = \left(\tfrac16, \tfrac26, \tfrac36\right)$. From each state, the Metropolis chain proposes one of the other two states with probability $\tfrac12$ each.
+
+a. Write down the transition matrix $P$. From which state are proposals rejected most often?
+b. Check directly that $pP = p$.
+c. Now delete the repeats from the output, so that only the moves remain. The long-run fraction of the moves that arrive at $x$ is proportional to $p(x)\,(1 - P(x, x))$. Why? Compute this distribution. Is it $p$?
+d. Once the chain arrives at $x$, how many steps does it spend there on average? Compute this for each state, and explain how the repeats turn the distribution in (c) back into $p$.
+:::
+
+You should find that deleting the repeats gives $\left(\tfrac14, \tfrac38, \tfrac38\right)$ instead of $\left(\tfrac16, \tfrac13, \tfrac12\right)$: the most likely state is visited no more often than the middle one, and it earns its probability by keeping the chain for 2 steps per visit instead of $\tfrac43$. Once more, [a rejected step is still a sample](#sec-mh-uniform). The number of times a state is repeated is a weight, and the chain computes the weights for us.
+
+### A continuous target {#sec-mh-normal}
+
+For a density on $\mathbb{R}^d$ the algorithm of @def-mh-metropolis is unchanged, and so is the argument of @exr-mh-balance, with the proposal matrix replaced by a symmetric proposal density $q(y \mid x) = q(x \mid y)$. The most common choice is the one we used in the region, $Y = x + \sigma Z$ with $Z$ standard normal, and the algorithm is then called *random-walk Metropolis*.
+
+The app below runs it for the standard normal target $p(x) \propto e^{-x^2/2}$ in one dimension. The left panel is the chain $X_0, X_1, \ldots$ with the rejected proposals marked, and the right panel is the histogram of the samples against the target density.
 
 ```{ojs}
 //| output: false
-mhDefaults = ({seed: 1, n: 100, d: 2, max: "500"})
+mhMaxN = 5000
+mhDefaults = ({seed: 1, n: 200, sigma: 1})
 
 mhTraceOptions = ["Chain", "Rejected proposals", "Histogram", "Target N(0, 1)"]
 mhTraceColors = new Map([
   ["Chain", chartColors.fn],
   ["Rejected proposals", chartColors.alt],
-  ["Histogram", VM.plotting.alpha("accent3", 0.55)],
+  ["Histogram", VM.plotting.alpha(chartColors.accent3, 0.55)],
   ["Target N(0, 1)", chartColors.ink]
 ])
 
@@ -594,21 +613,7 @@ mhYRange = [-4.5, 4.5]
 
 <div class="vm-app" id="metropolis-app">
 
-<div class="ojs-panel ojs-grid">
-
-```{ojs}
-// Always-live, like the sliders: it sets the step slider's range and the
-// trace's x-axis, so a long run and a short one each fill the chart. The
-// field turns red while its text isn't a usable chain length.
-viewof mhMaxInput = {
-  const view = Inputs.text({label: "Max N", value: String(VM.ui.urlParam("mh_max", mhDefaults.max)), placeholder: "Example: 500, 5000"})
-  const input = view.querySelector("input")
-  const check = () => input.classList.toggle("vm-invalid", mhParseMax(input.value) === null)
-  view.addEventListener("input", check)
-  check()
-  return view
-}
-```
+<div class="ojs-panel">
 
 ```{ojs}
 viewof mhRedraw = {
@@ -622,29 +627,6 @@ viewof mhRedraw = {
 
 ```{ojs}
 //| output: false
-// mhParseMax: the chain length a field's text names, rounded, or null when
-// it isn't one -- empty, mid-typing, or outside 20 to 20,000.
-function mhParseMax(text) {
-  const parsed = VM.expressions.makeNumber(window.math, text)
-  if (parsed === null || !Number.isFinite(parsed)) return null
-  const rounded = Math.round(parsed)
-  if (rounded < 20 || rounded > 20000) return null
-  return rounded
-}
-```
-
-```{ojs}
-//| output: false
-// mhMax: the typed Max N, or 500 while the field is invalid.
-mhMax = {
-  const parsed = mhParseMax(mhMaxInput)
-  if (parsed === null) return 500
-  return parsed
-}
-```
-
-```{ojs}
-//| output: false
 mhSeed = {
   if (mhRedraw === 0) return VM.ui.urlParam("mh_seed", mhDefaults.seed)
   return Math.floor(Math.random() * 1e9)
@@ -653,15 +635,15 @@ mhSeed = {
 
 ```{ojs}
 //| output: false
-// mhChain: mhMax states of the chain from x0 = 0. The same seed reuses the
-// same random numbers, so dragging d shows the same chain with a wider or
-// narrower proposal.
-mhChain = normalWalk(mhMax, mhD, VM.sampling.seededRandom(mhSeed))
+// mhChain: mhMaxN states of the chain from x0 = 0. The same seed reuses the
+// same random numbers, so dragging sigma shows the same chain with a wider
+// or narrower proposal. The N slider only picks how much of it to show.
+mhChain = normalWalk(mhMaxN, mhSigma, VM.sampling.seededRandom(mhSeed))
 ```
 
 ```{ojs}
 //| output: false
-mhView = normalView(mhChain, mhN, mhMax)
+mhView = normalView(mhChain, mhN)
 ```
 
 ```{ojs}
@@ -682,7 +664,6 @@ mhShow = new Set(mhTraces)
   const steps = []
   for (let t = 0; t < n; t++) steps.push(t)
   const rejected = rejectedSteps(mhChain, n)
-  const rejectedT = rejected.steps, rejectedY = rejected.values
 
   const bins = VM.distributions.histogramBins(mhView.samples, 36, {lo: mhYRange[0], hi: mhYRange[1]})
   const binWidth = (mhYRange[1] - mhYRange[0]) / 36
@@ -695,13 +676,13 @@ mhShow = new Set(mhTraces)
       hovertemplate: "x<sub>%{x}</sub> = %{y:.3f}<extra></extra>"})
   }
   if (mhShow.has("Rejected proposals")) {
-    data.push({x: rejectedT, y: rejectedY, type: "scattergl", mode: "markers", name: "Rejected proposals", showlegend: false,
+    data.push({x: rejected.steps, y: rejected.values, type: "scattergl", mode: "markers", name: "Rejected proposals", showlegend: false,
       marker: {color: chartColors.alt, size: 7, symbol: "x-thin", line: {color: chartColors.alt, width: 1.5}},
       hovertemplate: "rejected at step %{x}: y = %{y:.3f}<extra></extra>"})
   }
   if (mhShow.has("Histogram")) {
     data.push({x: bins.densities, y: bins.centers, type: "bar", orientation: "h", width: binWidth * 0.95, name: "Histogram", showlegend: false,
-      xaxis: "x2", yaxis: "y", marker: {color: VM.plotting.alpha("accent3", 0.55)},
+      xaxis: "x2", yaxis: "y", marker: {color: VM.plotting.alpha(chartColors.accent3, 0.55)},
       hovertemplate: "density %{x:.3f}<extra></extra>"})
   }
   if (mhShow.has("Target N(0, 1)")) {
@@ -711,15 +692,15 @@ mhShow = new Set(mhTraces)
 
   // mathviz themes xaxis/yaxis; the histogram's own x-axis copies that
   // chrome from VM.plotting.layout() (this cell re-runs on a theme toggle
-  // through chartColors, so the copy stays current).
+  // through chartColors, so the copy stays current). The step axis follows
+  // N, so a short chain and a long one each fill the panel.
   const themedAxis = VM.plotting.layout().xaxis
   return mhPlot(data, {
-    xaxis: {domain: [0, 0.74], range: [-0.02 * mhMax, mhMax * 1.02], title: "step t", zeroline: false},
+    xaxis: {domain: [0, 0.74], range: [-0.02 * n, 1.02 * n], title: "step t", zeroline: false},
     xaxis2: {...themedAxis, domain: [0.78, 1], range: [0, 0.8], title: {...themedAxis.title, text: "density"}, anchor: "y"},
     yaxis: {range: mhYRange, title: "x", zeroline: true},
     bargap: 0,
     hovermode: "closest",
-    uirevision: "static",
     autosize: true
   })
 }
@@ -736,9 +717,9 @@ viewof mhTraces = {
 <div class="ojs-chart-controls ojs-grid">
 
 ```{ojs}
-viewof mhD = {
-  const initial = Math.min(6, Math.max(0.1, VM.ui.urlParam("mh_d", mhDefaults.d)))
-  const slider = Inputs.range([0.1, 6], {step: 0.1, value: initial, label: "Proposal half-width d"})
+viewof mhSigma = {
+  const initial = Math.min(10, Math.max(0.1, VM.ui.urlParam("mh_sigma", mhDefaults.sigma)))
+  const slider = Inputs.range([0.1, 10], {step: 0.1, value: initial, label: "Step size σ"})
   slider.classList.add("ojs-fill")
   return slider
 }
@@ -746,8 +727,8 @@ viewof mhD = {
 
 ```{ojs}
 viewof mhN = {
-  const initial = Math.min(mhMax, Math.max(10, Math.round(VM.ui.urlParam("mh_n", mhDefaults.n))))
-  const slider = Inputs.range([10, mhMax], {step: 1, value: initial, label: "Samples N"})
+  const initial = Math.min(mhMaxN, Math.max(10, Math.round(VM.ui.urlParam("mh_n", mhDefaults.n))))
+  const slider = Inputs.range([10, mhMaxN], {step: 10, value: initial, label: "Samples N"})
   slider.classList.add("ojs-fill")
   return slider
 }
@@ -760,12 +741,15 @@ viewof mhN = {
   const steps = mhView.n - 1
   let rate = 0
   if (steps > 0) rate = mhView.acceptedSteps / steps
+  // A chain that never moved has no autocorrelation to measure.
+  const ess = VM.mcmc.effectiveSampleSize(mhView.samples)
+  let essText = "—"
+  if (Number.isFinite(ess)) essText = ess.toFixed(1)
   return VM.ui.statRow([
-    {label: "Samples N", value: mhView.n.toLocaleString()},
     {label: "Acceptance rate", value: `${(100 * rate).toFixed(1)}%`, title: `${mhView.acceptedSteps} of ${steps} proposals accepted`},
-    {label: "ESS", value: VM.mcmc.effectiveSampleSize(mhView.samples).toFixed(1), title: "Effective sample size: how many independent draws the correlated chain is worth"},
-    {label: "Mean (target 0)", value: mhView.mean.toFixed(3)},
-    {label: "SD (target 1)", value: mhView.sd.toFixed(3)}
+    {label: "ESS", value: essText, title: "Effective sample size: how many independent draws the N correlated samples are worth"},
+    {label: "Mean", value: mhView.mean.toFixed(3), title: "the average of the N samples; the target's mean is 0"},
+    {label: "SD", value: mhView.sd.toFixed(3), title: "the standard deviation of the N samples; the target's is 1"}
   ])
 }
 ```
@@ -778,221 +762,362 @@ viewof mhN = {
 //| output: false
 mhUrlSync = VM.ui.syncUrlParams({
   mh_seed: [mhSeed, mhDefaults.seed],
-  mh_d: [mhD, mhDefaults.d],
-  mh_n: [mhN, mhDefaults.n],
-  mh_max: [mhMaxInput, mhDefaults.max]
+  mh_sigma: [mhSigma, mhDefaults.sigma],
+  mh_n: [mhN, mhDefaults.n]
 })
 ```
 
-:::: {.callout-note collapse="false" title="Diagnostics for the chain above"}
+::: {#exr-mh-normal-app}
+## Reading the chain
+The target is the standard normal density $p(x) \propto e^{-x^2/2}$, and the proposal from $x$ is $y = x + \sigma Z$ with $Z$ standard normal.
 
-A tiny $d$ gives an acceptance rate near 100% but a chain that barely moves: the ACF decays slowly and the effective sample size is a small fraction of $N$. A huge $d$ rejects almost everything, and the chain sits still for long stretches. The effective sample size is largest in between.
+a. Which proposals are always accepted? With what probability is a proposal from $x = 1$ to $y = 2$ accepted?
+b. In [the app](#metropolis-app), find a rejected proposal that lies *closer* to $0$ than some accepted point elsewhere in the chain. Why is this not a contradiction?
+c. Set *Samples N* to $5000$ and record the *Acceptance rate* and the *ESS* at $\sigma = 0.1$, $2.4$ and $10$. Which step size makes the best use of its $5000$ steps?
+:::
+
+You should find that proposals toward the mode are always accepted, that the move from 1 to 2 is accepted with probability $e^{-3/2} \approx 0.22$, and that the middle step size is far ahead: an effective sample size of about 1200, against about 400 for $\sigma = 10$ and only 15 for $\sigma = 0.1$. We explain these numbers in [the next section](#sec-mh-tuning).
+
+### Does the chain get there? {#sec-mh-convergence}
+
+We have shown that $p$ is stationary: if $X_t$ has distribution $p$, then so does $X_{t+1}$. But we start the chain from a point of our own choosing, not from a draw of $p$. Does the chain *reach* $p$? For a finite chain the [Markov chains](../markov-chains/) appendix answers this with two conditions, and for a general target we quote the result.
+
+::: {#thm-mh-ergodic}
+## Averages along the chain converge
+Let $p$ be a density, and suppose the proposal density satisfies $q(y \mid x) > 0$ for all $x$ and $y$ with $p(y) > 0$. Then for every starting point $X_0$ with $p(X_0) > 0$, and every function $g$ with $\mathbb{E}_p\,|g(X)| < \infty$, the Metropolis chain satisfies
+$$
+\frac{1}{N}\sum_{t=1}^{N} g(X_t) \longrightarrow \mathbb{E}_p[g(X)] \qquad \text{as } N \to \infty,
+$$
+with probability 1 [@tierney1994; @robert2004].
+:::
+
+The normal proposal can reach every point from every other, so the theorem covers every chain on this page. What it does not say is *how large* $N$ must be. The first samples still remember the starting point, and it is common to discard them (a *burn-in* period) before averaging.
+
+::: {#exr-mh-stuck}
+## Stationary is not the same as converged
+In [the first app](#rw-metropolis-app), choose the region *Two discs*: two discs of radius 1 that touch at the origin. The walk starts at the center of the left disc.
+
+a. What is the mean of the $x$ coordinate of a uniform point of the two discs?
+b. Set *Samples N* to $5000$ and record *Mean of x* and *Acceptance rate* for $\sigma = 0.01$, $0.05$ and $1$.
+c. For $\sigma = 0.01$, is the uniform distribution on the two discs stationary for the walk? Does @thm-mh-ergodic apply? Then what went wrong?
+d. Suppose you did not know the shape of the region and saw only the output of the walk with $\sigma = 0.01$. Would anything in it warn you?
+:::
+
+You should find a mean near $-0.9$ for $\sigma = 0.01$: the walk accepts nearly every proposal, and it never finds the narrow neck where the discs touch. Nothing in its output looks wrong, since it is a perfectly good sample of the left disc. The theorem holds, but its limit is too far away to be of any use. This is the failure to watch for with every Markov chain sampler, and it is why the samples of a chain need more scrutiny than those of rejection sampling. The [Markov chains](../markov-chains/) appendix describes the usual diagnostics.
+
+We end this section with a target whose constant we do not know, to be sampled on your own computer.
+
+::: {#exr-mh-exponential}
+## A target known up to a constant
+Let $(X, Y)$ have the density $f(x, y) = c\,e^{-xy}$ on the rectangle $0 \le x \le 5$, $0 \le y \le 3$, the joint exponential distribution of the [Gibbs sampling](../gibbs-sampling/) chapter. The constant $c$ has no elementary formula.
+
+a. Write the acceptance probability of a random-walk Metropolis proposal from $(x, y)$ to $(x', y')$. What should it be when the proposal lands outside the rectangle?
+b. Program the chain, with the proposal $(x', y') = (x, y) + \sigma (Z_1, Z_2)$ for independent standard normals $Z_1, Z_2$, and estimate $\mathbb{E}[X]$.
+c. Integrate out $y$ to show that $\mathbb{E}[X] = \dfrac{\int_0^5 (1 - e^{-3x})\,dx}{\int_0^5 (1 - e^{-3x})/x\,dx}$, and evaluate the two integrals numerically to check your estimate in (b).
+d. How many steps does your chain need for two correct digits? Estimate the effective sample size before you answer.
+:::
+
+You should find $\mathbb{E}[X] \approx 1.42$. The chain mixes slowly, because the density has two long ridges along the axes, like the two arms of the L-shape, and a chain of 20,000 steps is typically still off in the first decimal place.
+
+
+## Tuning the step {#sec-mh-tuning}
+
+The step size $\sigma$ is ours to choose, and we have seen twice that the choice matters: steps that are too small are nearly always accepted and go nowhere, and steps that are too large are nearly always rejected. Where is the best compromise? We answer this for the normal target, where everything can be computed.
+
+The first thing to compute is the *acceptance rate*: the long-run fraction of proposals that are accepted, which is the probability that a proposal is accepted when the current point $X$ is a draw from $p$. It has a surprisingly simple description.
+
+::: {#exr-mh-uphill}
+## The acceptance rate
+Let $p$ be a density, and $q(y \mid x) = q(x \mid y)$ a symmetric proposal density. Let $X$ have density $p$, and given $X = x$ let the proposal $Y$ have density $q(y \mid x)$. The acceptance rate is
+$$
+A = \mathbb{E}\left[\min\left\{1, \frac{p(Y)}{p(X)}\right\}\right].
+$$
+
+a. Write $A$ as a double integral and show that its integrand is $q(y \mid x)\,\min\{p(x), p(y)\}$, a symmetric function of $x$ and $y$. Split the integral into the part where $p(y) > p(x)$ and the part where $p(y) < p(x)$, and conclude that
+$$A = 2\,P\big(p(Y) > p(X)\big).$$
+In words: the acceptance rate is twice the probability that a proposal goes uphill.
+b. Now let $p$ be the standard normal density and $Y = X + \sigma Z$, with $Z$ standard normal and independent of $X$. Show that the proposal goes uphill exactly when $Z$ and $2X + \sigma Z$ have opposite signs.
+c. The pair $(Z,\, 2X + \sigma Z)$ is jointly normal with mean zero. Find its correlation $\rho$. Then use the fact that two such variables are both positive with probability $\tfrac14 + \tfrac{1}{2\pi}\arcsin\rho$ to show that
+$$
+A(\sigma) = \frac{2}{\pi}\arctan\frac{2}{\sigma}.
+$$
+d. What is $A(\sigma)$ as $\sigma \to 0$? How does it behave as $\sigma \to \infty$? For which $\sigma$ is exactly half of the proposals accepted?
+e. Evaluate $A(0.1)$, $A(2.4)$ and $A(10)$, and compare with the rates you recorded in @exr-mh-normal-app (c).
+:::
+
+Part (a) is worth pausing on. Uphill proposals are always accepted, and it turns out that they make up exactly half of all the accepted proposals, whatever the target and whatever the symmetric proposal! For the normal target you should find acceptance rates of $0.968$, $0.442$ and $0.126$, in agreement with the app, and for large $\sigma$ the rate falls like $4/(\pi\sigma)$.
+
+So the acceptance rate decreases steadily from 1 to 0 as the step grows, and it cannot tell us by itself where the best step is. For that we need to know how far the chain actually moves.
+
+::: {#exr-mh-jump}
+## How far does the chain move?
+Let $X_0, X_1, \ldots$ be a stationary chain whose states are numbers with variance $s^2$, and let $\rho_1 = \text{Corr}(X_t, X_{t+1})$ be its autocorrelation at lag 1.
+
+a. Show that the *mean squared jump* satisfies
+$$
+\mathbb{E}\big[(X_{t+1} - X_t)^2\big] = 2 s^2\,(1 - \rho_1).
+$$
+b. Now let the chain be random-walk Metropolis for the standard normal target with step size $\sigma$. A rejected proposal jumps by $0$ and an accepted one by $\sigma Z$. When $\sigma$ is small, approximate the mean squared jump, and then $\rho_1$.
+c. When $\sigma$ is large, an accepted proposal lands where the target has its mass, so its jump is of the size of the target, not of $\sigma$. Use @exr-mh-uphill (d) to explain why the mean squared jump falls like $1/\sigma$.
+d. Conclude that the mean squared jump is largest at some intermediate $\sigma$. By (a), what does this say about $\rho_1$ there? If the autocorrelations were geometric, as in @exr-mh-ar1, what would it say about the effective sample size?
+:::
+
+You should find that the mean squared jump is about $\sigma^2$ for small steps and about a constant over $\sigma$ for large ones, so it vanishes at both ends and has a maximum in between. By part (a), the maximum is where the chain forgets its last state the fastest.
+
+::: {.callout-important title="Tune for movement, not for acceptance"}
+A good step size is one that maximizes how far the chain moves per step, not how often it moves. Acceptance rates close to 1 and close to 0 are both signs of a badly chosen step.
+:::
+
+@fig-mh-tuning plots the mean squared jump against the acceptance rate, as the step size runs from very small (at the right) to very large (at the left). It does this for the target $N(0, I_d)$ in $d$ dimensions, the product of $d$ standard normals, where the walk proposes $Y = x + \sigma Z$ with all $d$ coordinates at once and we follow the first coordinate. The vertical axis is multiplied by $d$, so that the curves for different dimensions fit on one scale.
+
+<div class="ojs-panel ojs-grid">
+
+```{ojs}
+viewof mhTuneD = {
+  const slider = Inputs.range([1, 20], {step: 1, value: 1, label: "Dimension d"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+</div>
 
 ```{ojs}
 //| output: false
-mhRunningPlot = VM.plotting.persistentPlot({height: "320px"})
-mhAcfPlot = VM.plotting.persistentPlot({height: "320px"})
+// The slider's dimension, once it has paused: each redraw runs twelve chains
+// of 10,000 steps, too much for every tick of a drag.
+mhTuneDim = mhPaused(viewof mhTuneD)
+
+// A fixed seed, so the same dimension always draws the same curve.
+mhTuneRows = tuningCurve(VM.sampling.seededRandom(22), mhTuneDim, tuningScales, 10000)
+
+// The large-d limit of the curve.
+mhTuneLimit = limitCurve(0.05, 14, 280)
 ```
 
-::: {layout-ncol=2}
+:::: {#fig-mh-tuning}
+
+<div class="ojs-chart-block ojs-svg-block">
 
 ```{ojs}
 {
-  const steps = []
-  for (let t = 0; t < mhView.n; t++) steps.push(t)
-  return mhRunningPlot([
-    {x: steps, y: VM.mcmc.runningMean(mhView.samples), type: "scatter", mode: "lines", name: "running mean", line: {color: chartColors.fn, width: 2}},
-    {x: [0, mhView.n - 1], y: [0, 0], type: "scatter", mode: "lines", name: "target mean", line: {color: chartColors.ink, width: 1, dash: "dash"}}
-  ], {
-    title: {text: "Running mean", font: {size: 14}},
-    margin: {t: 40},
-    xaxis: {title: "step t"},
-    yaxis: {title: "mean of x₀, …, xₜ"},
-    showlegend: false,
-    uirevision: "static"
-  })
+  // Fixed axes, so moving the slider changes only the curve.
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: 320, marginLeft: 50, marginBottom: 40,
+    x: {domain: [0, 1], label: "acceptance rate", labelAnchor: "center"},
+    y: {domain: [0, 1.5], label: "d × mean squared jump"},
+    marks: [
+      Plot.line(mhTuneLimit, {x: "acceptance", y: "jump", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4", clip: true}),
+      Plot.line(mhTuneRows, {x: "acceptance", y: "jump", stroke: chartColors.fn, strokeWidth: 2, clip: true}),
+      Plot.dot(mhTuneRows, {x: "acceptance", y: "jump", fill: chartColors.fn, r: 2.5, clip: true})
+    ]
+  }))
+  return mhFigure(chart, [
+    {label: `Simulated, d = ${mhTuneDim}`, marks: [
+      {mark: "line", stroke: chartColors.fn, strokeWidth: 2},
+      {mark: "dot", fill: chartColors.fn, r: 2.5}
+    ]},
+    {label: "Limit as d → ∞", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4"}
+  ])
 }
 ```
 
 ```{ojs}
 {
-  const acf = VM.mcmc.autocorrelation(mhView.samples, Math.min(50, mhView.n - 1))
-  const lags = []
-  for (let k = 0; k < acf.length; k++) lags.push(k)
-  return mhAcfPlot([
-    {x: lags, y: acf, type: "bar", name: "ACF", marker: {color: chartColors.fn}}
-  ], {
-    title: {text: "Autocorrelation", font: {size: 14}},
-    margin: {t: 40},
-    xaxis: {title: "lag", range: [-0.5, 50.5]},
-    yaxis: {title: "ACF", range: [-0.3, 1.05]},
-    showlegend: false,
-    uirevision: "static"
-  })
+  const best = bestTuning(mhTuneRows)
+  return VM.ui.statRow([
+    {label: "Best acceptance", value: best.acceptance.toFixed(2), title: "the acceptance rate of the simulated step size with the largest mean squared jump"},
+    {label: "Best step σ", value: best.sigma.toFixed(2), title: "that step size; the twelve simulated ones are σ = ℓ/√d for ℓ from 0.2 to 10"},
+    {label: "d × jump there", value: best.jump.toFixed(2), title: "d times the mean squared jump of the first coordinate at that step size"}
+  ])
 }
 ```
 
-:::
+</div>
+
+Mean squared jump of one coordinate against the acceptance rate, for random-walk Metropolis on $N(0, I_d)$.
 
 ::::
 
-::: {#exm-Metropolis-to-random-walk}
-
-If $p(x)$ is a uniform distribution over the region $\Omega$, then the Metropolis algorithm reduces to the random walk Metropolis--Hastings algorithm. In this case, the acceptance ratio becomes 
-
-$$
-\alpha(y | x) = \begin{cases}
-1, & \text{if } y \in \Omega, \\
-0, & \text{if } y \notin \Omega.
-\end{cases}
-$$
-
-This means that we always accept a proposal $y$ if it is in the region $\Omega$ and reject it otherwise. This is equivalent to the random walk Metropolis--Hastings algorithm in [Random Walks Metropolis--Hastings Algorithm](#sec-random-walks).
-
-Several other algorithms, such as rejection sampling, random walks on graphs, and Gibbs sampling, can be viewed as special cases of the Metropolis--Hastings algorithm. 
-
+::: {#exr-mh-tuning-figure}
+## Reading the tuning curve
+a. Set *Dimension d* to $1$ in @fig-mh-tuning. Which acceptance rate gives the largest mean squared jump? Use *Best step σ* and @exr-mh-uphill (c) to predict it.
+b. In @exr-mh-normal-app (c) you measured effective sample sizes at $\sigma = 0.1$, $2.4$ and $10$. Does their order agree with the heights of the curve at the corresponding acceptance rates?
+c. Now raise the dimension to $5$, $10$ and $20$. What happens to the best acceptance rate, and to *Best step σ*? What happens to *d × jump there*, and what does that say about the mean squared jump itself?
 :::
 
-<!--
-## Metropolis Markov Chain
+You should find that in one dimension the curve peaks near an acceptance rate of $0.44$, at $\sigma \approx 2.4$, and that its top is flat: an acceptance rate anywhere between $0.3$ and $0.6$ loses less than a fifth of the best jump. As the dimension grows the best acceptance rate falls toward $0.23$, the best step shrinks like $1/\sqrt d$, and the curve settles onto the dashed one. We can find the dashed curve by hand.
 
-If the target distribution $p(x)$ is defined over the sample space $\Omega$, then the Metropolis--Hastings algorithm generates a Markov chain with state space $\Omega$. 
+::: {#exr-mh-highdim}
+## Many dimensions
+Let the target be $N(0, I_d)$, with density $p(x) \propto e^{-\|x\|^2/2}$ on $\mathbb{R}^d$. Let $X$ be a draw from it, and $Y = X + \sigma Z$ the proposal, with $Z$ a vector of $d$ independent standard normals, independent of $X$. Scale the step with the dimension as $\sigma = \ell/\sqrt d$, for a fixed number $\ell > 0$.
 
-For simplicity, 
-
-1. we will analyze the Metropolis algorithm with a symmetric proposal distribution $q(y | x) = q(x | y)$, and
-2. we will assume that the target distribution $p(x)$ is defined over a finite sample space $\Omega$.
-
-The transition matrix for the Markov chain is given by
-
+a. Show that $\log\dfrac{p(Y)}{p(X)} = -\sigma\, X \cdot Z - \dfrac{\sigma^2}{2}\,\|Z\|^2$.
+b. For large $d$, the law of large numbers gives $\|Z\|^2 \approx d$ and $\|X\|^2 \approx d$. Given $X$, what is the distribution of $X \cdot Z$? Conclude that $\log\big(p(Y)/p(X)\big)$ is approximately normal with mean $-\ell^2/2$ and variance $\ell^2$.
+c. By @exr-mh-uphill (a), the acceptance rate is twice the probability that the proposal goes uphill, $p(Y) > p(X)$. Show that for large $d$ the acceptance rate is approximately
 $$
-\begin{aligned}
-\mathbb{P}(X = b | X = a) = \begin{cases}
-q(b | a) & \text{if } p(b) \geq p(a) \text{ and } a \neq b, \\
-\frac{p(b)}{p(a)} \cdot q(b | a) & \text{if } p(b) < p(a) \text{ and } a \neq b, \\
-q(a | a) + \sum \limits_{b \in \Omega, p(b) < p(a)} q(b | a) \cdot \left(1 - \frac{p(b)}{p(a)}\right) & \text{if } a = b.
-\end{cases}
-\end{aligned}
+A(\ell) = 2\,\Phi\left(-\frac{\ell}{2}\right),
 $$
-
-One can check that this defines a valid transition matrix by showing that the sum of the transition probabilities for each state is $1$.
-
-$$
-\begin{aligned}
-&\sum \limits_{b \in \Omega} \mathbb{P}(X = b | X = a) \\
-&= \sum \limits_{p(b) \ge p(a), a \neq b} q(b | a) 
-+ \sum \limits_{p(b) < p(a)} \frac{p(b)}{p(a)} \cdot q(b | a) 
-+ q(a|a)
-+ \sum \limits_{p(b) < p(a)} q(b | a) \cdot \left(1 - \frac{p(b)}{p(a)}\right) \\
-&= \sum \limits_{b \in \Omega} q(b | a) \\
-&= 1.
-\end{aligned}
-$$ 
-
-### Detailed Balance Equations
-
-::: {#thm-detailed-balance}
-The Metropolis algorithm is reversible with respect to the target distribution $p(x)$. This means that the Markov chain defined by the Metropolis algorithm satisfies the detailed balance equations:
-
-$$
-p(a) \cdot \mathbb{P}(X = b | X = a) = p(b) \cdot \mathbb{P}(X = a | X = b).
-$$
+where $\Phi$ is the standard normal distribution function.
+d. The first coordinate jumps by $\sigma Z_1$ when the proposal is accepted. For large $d$, whether the proposal is accepted hardly depends on $Z_1$. Conclude that $d$ times the mean squared jump of the first coordinate is approximately $h(\ell) = \ell^2 A(\ell)$.
+e. Tabulate $h(\ell)$ for $\ell = 1, 2, 2.4, 3$ and $4$. Where is the maximum, and what is the acceptance rate there?
+f. What would happen to the acceptance rate if we kept $\sigma$ fixed as $d$ grows, instead of shrinking it like $1/\sqrt d$?
 :::
 
-::: {.proof}
-We only need check the detailed balance equations for the case when $a \neq b$. The case when $a = b$ is trivial. We make two cases:
+You should find that $h$ is largest at $\ell \approx 2.4$, where the acceptance rate is $2\Phi(-1.19) \approx 0.234$ and $h \approx 1.33$. The dashed curve in @fig-mh-tuning is the curve $\big(A(\ell), h(\ell)\big)$. Our calculation used the normal target, but the conclusion holds far more generally.
 
-1. **Case 1**: $p(a) \neq p(b)$.
-
-Without loss of generality, assume that $p(a) < p(b)$. Then we have
-
-$$
-\begin{aligned}
-p(a) \cdot \mathbb{P}(X = b | X = a)
-&= p(a) \cdot q(b | a) \\
-&= p(a) \cdot q(a | b) \\
-&= p(b) \cdot q(a | b) \dfrac{p(a)}{p(b)} \\
-&= p(b) \cdot \mathbb{P}(X = a | X = b).
-\end{aligned}
-$$
-
-2. **Case 2**: $p(a) = p(b)$.
-In this case, we have
-$$
-\begin{aligned}
-p(a) \cdot \mathbb{P}(X = b | X = a)
-&= p(a) \cdot q(b | a) \\
-&= p(b) \cdot q(a | b) \\
-&= p(b) \cdot \mathbb{P}(X = a | X = b).
-\end{aligned}
-$$
-Thus, in both cases, we have shown that the detailed balance equations hold. This completes the proof.
-
-:::
--->
-
-## Metropolis Algorithm for Symmetric Proposals
-
-When the proposal distribution is symmetric, i.e., $q(y | x) = q(x | y)$, the Metropolis-Hastings algorithm simplifies to the Metropolis algorithm. We analyze this case for a target distribution $p(x)$ defined over a finite sample space $\Omega$.
-
-The transition matrix for the Markov chain is given by
-
-$$
-\begin{aligned}
-\mathbb{P}(X = b | X = a) = \begin{cases}
-q(b | a) \min\left(1, \frac{p(b)}{p(a)}\right) & \text{if } a \neq b, \\
-1 - \sum_{c \neq a} q(c | a) \min\left(1, \frac{p(c)}{p(a)}\right) & \text{if } a = b.
-\end{cases}
-\end{aligned}
-$$
-
-This can be equivalently written as:
-
-$$
-\begin{aligned}
-\mathbb{P}(X = b | X = a) = \begin{cases}
-q(b | a) & \text{if } p(b) \geq p(a) \text{ and } a \neq b, \\
-q(b | a) \cdot \frac{p(b)}{p(a)} & \text{if } p(b) < p(a) \text{ and } a \neq b, \\
-q(a | a) + \sum_{c: p(c) < p(a)} q(c | a) \left(1 - \frac{p(c)}{p(a)}\right) & \text{if } a = b.
-\end{cases}
-\end{aligned}
-$$
-
-To verify this defines a valid transition matrix, we check that transition probabilities sum to 1:
-
-$$
-\begin{aligned}
-\sum_{b \in \Omega} \mathbb{P}(X = b | X = a) 
-&= \sum_{b \neq a} q(b | a) \min\left(1, \frac{p(b)}{p(a)}\right) + \left[1 - \sum_{c \neq a} q(c | a) \min\left(1, \frac{p(c)}{p(a)}\right)\right] \\
-&= 1.
-\end{aligned}
-$$
-
-### Detailed Balance and Reversibility
-
-::: {#thm-detailed-balance-symmetric}
-The Metropolis algorithm with symmetric proposals satisfies the detailed balance equations with respect to the target distribution $p(x)$:
-
-$$
-p(a) \cdot \mathbb{P}(X = b | X = a) = p(b) \cdot \mathbb{P}(X = a | X = b).
-$$
+::: {#thm-mh-scaling}
+## Optimal scaling of random-walk Metropolis
+Let the target on $\mathbb{R}^d$ be a product $p(x) = \prod_{i=1}^d f(x_i)$ of $d$ copies of a smooth density $f$, and let $I = \mathbb{E}_f\big[\big((\log f)'(X)\big)^2\big]$. Run random-walk Metropolis with the proposal $Y = x + (\ell/\sqrt d)\,Z$, started from a draw of $p$. As $d \to \infty$, the acceptance rate converges to $2\,\Phi(-\ell\sqrt I/2)$, and the first coordinate of the chain, watched once every $d$ steps, converges to a diffusion that moves at a speed proportional to $\ell^2 \cdot 2\,\Phi(-\ell\sqrt I/2)$. The speed is largest at $\ell = 2.38/\sqrt I$, where the acceptance rate is $0.234$ [@roberts1997].
 :::
 
-::: {.proof}
-For $a = b$, the equation trivially holds. For $a \neq b$, we verify:
+For the standard normal, $I = 1$, and the theorem is our calculation. Two practical rules follow from it. First, the best step is not a number to be remembered but an acceptance rate to aim for: adjust $\sigma$ until roughly a quarter of the proposals are accepted in many dimensions, or a little under a half in one. Second, the chain needs a number of steps proportional to $d$ to forget its past, because the mean squared jump of each coordinate is $1.33/d$ at best. This is the same $1/d$ that we met for [the ball](#sec-mh-ess), and it is the price of making local moves.
 
-Since $q(b | a) = q(a | b)$ by symmetry, we have:
 
+## Asymmetric proposals {#sec-mh-hastings}
+
+So far every proposal was symmetric. Sometimes a symmetric proposal is awkward. If the target lives on the positive numbers, a step $y = x + \sigma Z$ keeps proposing negative values, which are wasted. It is more natural to move by a random *factor*, $y = x\,e^{\sigma Z}$, which is always positive, but this proposal is not symmetric: from $x = 1$ it reaches $y = 2$ much more easily than it comes back. Can we still balance the flow? The derivation of @exr-mh-derive goes through with one change.
+
+::: {#exr-mh-hastings-ratio}
+## Correcting an asymmetric proposal
+Let $p(x) > 0$ be a probability distribution on a finite set $S$, and $Q(x, y)$ a proposal matrix that need not be symmetric, with $Q(x, y) > 0$ exactly when $Q(y, x) > 0$. From $x$, the chain proposes $y$ with probability $Q(x, y)$ and accepts it with probability $a(x, y)$.
+
+a. Show that detailed balance, $p(x)\,P(x, y) = p(y)\,P(y, x)$, holds for a pair with $Q(x, y) > 0$ exactly when
+$$\frac{a(x, y)}{a(y, x)} = \frac{p(y)\,Q(y, x)}{p(x)\,Q(x, y)}.$$
+b. Choose the largest acceptance probabilities allowed by (a), as in @exr-mh-derive (c), and write them as a single formula.
+c. Explain the extra factor $Q(y, x)/Q(x, y)$ in words: when is a proposal *more* likely to be accepted than under the Metropolis rule?
+d. In @exr-mh-three-points (c), the walk that proposes again until it lands in $\{1, 2, 3\}$ had the proposal matrix $Q(1, 2) = Q(3, 2) = 1$, $Q(2, 1) = Q(2, 3) = \tfrac12$, and it was not uniform. Apply your formula from (b) with the uniform target. Which moves are now rejected, and how often?
+:::
+
+You should find the rule that gives the algorithm its full name.
+
+::: {#def-mh-hastings}
+## The Metropolis--Hastings algorithm
+Let $p$ be the target and $q(y \mid x)$ the density of proposing $y$ from $x$. Start at any $X_0$ with $p(X_0) > 0$. Given $X_t = x$, draw a proposal $y$ from $q(\cdot \mid x)$ and accept it, setting $X_{t+1} = y$, with probability
 $$
-\begin{aligned}
-p(a) \cdot \mathbb{P}(X = b | X = a) 
-&= p(a) \cdot q(b | a) \cdot \min\left(1, \frac{p(b)}{p(a)}\right) \\
-&= q(b | a) \cdot \min(p(a), p(b)) \\
-&= q(a | b) \cdot \min(p(b), p(a)) \\
-&= p(b) \cdot q(a | b) \cdot \min\left(1, \frac{p(a)}{p(b)}\right) \\
-&= p(b) \cdot \mathbb{P}(X = a | X = b).
-\end{aligned}
+a(x, y) = \min\left\{1,\; \frac{p(y)}{p(x)} \cdot \frac{q(x \mid y)}{q(y \mid x)}\right\}.
 $$
+Otherwise reject it: $X_{t+1} = x$.
+:::
 
-This establishes that the Metropolis algorithm is reversible with respect to $p(x)$.
+The second factor is the *Hastings ratio*. It makes up for the lopsidedness of the proposal: a move that the proposal makes easily, but whose reverse it makes rarely, is accepted less often. When the proposal is symmetric the ratio is 1, and we are back to @def-mh-metropolis. The target still enters only through the ratio $p(y)/p(x)$, and @thm-mh-ergodic holds as stated.
+
+What happens if we forget the Hastings ratio? The chain still runs, and its output looks like a sample of *something*. The next exercise finds out what.
+
+::: {#exr-mh-multiplicative}
+## A walk by random factors
+Let the target be the density $p(x) = x\,e^{-x}$ on $x > 0$, a Gamma distribution with mean 2. From $x$, propose $y = x\,e^{\sigma Z}$ with $Z$ standard normal.
+
+a. Given $x$, $\log y$ is normal with mean $\log x$ and variance $\sigma^2$. Change variables to find the proposal density $q(y \mid x)$, and show that
+$$\frac{q(x \mid y)}{q(y \mid x)} = \frac{y}{x}.$$
+b. Write the Metropolis--Hastings acceptance probability for this target and proposal.
+c. Suppose we forget the Hastings ratio and accept with probability $\min\{1, p(y)/p(x)\}$. Find a density $g$ that satisfies detailed balance with this chain, $g(x)\,q(y \mid x)\,\min\{1, p(y)/p(x)\} = g(y)\,q(x \mid y)\,\min\{1, p(x)/p(y)\}$. Try $g(x) = p(x)/x$.
+d. What is the mean of the density you found in (c)? Compare the two means with the readouts under @fig-mh-hastings.
+:::
+
+```{ojs}
+//| output: false
+// Two chains of 20,000 steps with sigma = 1 from the same seed: with the
+// Hastings ratio, and without it.
+mhMultRight = multiplicativeWalk(20000, 1, true, VM.sampling.seededRandom(5))
+mhMultWrong = multiplicativeWalk(20000, 1, false, VM.sampling.seededRandom(5))
+```
+
+:::: {#fig-mh-hastings}
+
+<div class="ojs-chart-block ojs-svg-block">
+
+```{ojs}
+{
+  // Histograms on [0, 10] in bins of width 0.25; the chart shows [0, 8].
+  const histogram = samples => {
+    const bins = VM.distributions.histogramBins(samples, 40, {lo: 0, hi: 10})
+    const rows = []
+    for (let i = 0; i < bins.densities.length; i++) rows.push({x1: bins.edges[i], x2: bins.edges[i + 1], density: bins.densities[i]})
+    return rows
+  }
+  const curves = []
+  for (let i = 0; i <= 200; i++) {
+    const x = 8 * i / 200
+    curves.push({x, target: x * Math.exp(-x), other: Math.exp(-x)})
+  }
+  const rightFill = VM.plotting.alpha(chartColors.fn, 0.35)
+  const wrongFill = VM.plotting.alpha(chartColors.alt, 0.35)
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: 320, marginLeft: 50, marginBottom: 40,
+    x: {domain: [0, 8], label: "x", labelAnchor: "center"},
+    y: {domain: [0, 1.05], label: "density"},
+    marks: [
+      Plot.rectY(histogram(mhMultWrong.samples), {x1: "x1", x2: "x2", y: "density", fill: wrongFill, clip: true}),
+      Plot.rectY(histogram(mhMultRight.samples), {x1: "x1", x2: "x2", y: "density", fill: rightFill, clip: true}),
+      Plot.line(curves, {x: "x", y: "other", stroke: chartColors.alt, strokeWidth: 2, strokeDasharray: "6,4", clip: true}),
+      Plot.line(curves, {x: "x", y: "target", stroke: chartColors.fn, strokeWidth: 2, clip: true})
+    ]
+  }))
+  return mhFigure(chart, [
+    {label: "Samples, with the Hastings ratio", mark: "area", fill: rightFill},
+    {label: "Samples, without it", mark: "area", fill: wrongFill},
+    {label: "x e⁻ˣ", stroke: chartColors.fn, strokeWidth: 2},
+    {label: "e⁻ˣ", stroke: chartColors.alt, strokeWidth: 2, strokeDasharray: "6,4"}
+  ])
+}
+```
+
+```{ojs}
+VM.ui.statRow([
+  {label: "Mean, with ratio", value: mhMultRight.mean.toFixed(3), title: "the average of the 20,000 samples of the chain that uses the Hastings ratio"},
+  {label: "Mean, without", value: mhMultWrong.mean.toFixed(3), title: "the average of the 20,000 samples of the chain that leaves the Hastings ratio out"},
+  {label: "Accepted, with", value: `${(100 * mhMultRight.acceptance).toFixed(1)}%`, title: "acceptance rate with the Hastings ratio"},
+  {label: "Accepted, without", value: `${(100 * mhMultWrong.acceptance).toFixed(1)}%`, title: "acceptance rate without the Hastings ratio"}
+])
+```
+
+</div>
+
+Histograms of two multiplicative random walks for the target $x\,e^{-x}$, with and without the Hastings ratio.
+
+::::
+
+You should find that the chain without the Hastings ratio samples $e^{-x}$, the exponential distribution with mean 1, instead of the target with mean 2. Dividing by $x$ is exactly what a walk by random factors does: it is a symmetric walk for $\log x$, so it is uniform in $\log x$, not in $x$, and it over-samples the small values. Notice that nothing about the second chain looks broken. It accepts a healthy fraction of its proposals and produces a smooth histogram, of the wrong distribution!
+
+### Old friends {#sec-mh-special}
+
+Several samplers we have already met turn out to be Metropolis--Hastings chains with particular proposals.
+
+::: {#exr-mh-gibbs}
+## Gibbs sampling never rejects
+Let $p(x_1, x_2)$ be a joint density. One step of the [Gibbs sampler](../gibbs-sampling/) replaces the first coordinate by a draw from its conditional density given the second: from $x = (x_1, x_2)$ it moves to $y = (y_1, x_2)$, where $y_1$ is drawn from $p(\,\cdot \mid x_2)$.
+
+a. Regard this as a proposal. Write $q(y \mid x)$ and $q(x \mid y)$.
+b. Compute the Metropolis--Hastings acceptance probability of @def-mh-hastings for it. Use $p(x_1, x_2) = p(x_1 \mid x_2)\,p_2(x_2)$, where $p_2$ is the marginal density of the second coordinate.
+c. What does this say about the stationary distribution of the Gibbs sampler? What is its acceptance rate, and by [Tuning the step](#sec-mh-tuning), is that a guarantee of fast mixing?
+:::
+
+::: {#exr-mh-independence}
+## Proposals that ignore the current point
+Rejection sampling for a density $p$ draws proposals from a density $q$ with $p(x) \le M q(x)$ for all $x$, and keeps a proposal $y$ with probability $p(y)/(M q(y))$. The *independence sampler* is the Metropolis--Hastings chain with the same proposals, $q(y \mid x) = q(y)$, whatever the current point $x$. Write $w(x) = p(x)/q(x)$, so that $w \le M$.
+
+a. What fraction of its proposals does rejection sampling keep?
+b. Show that the independence sampler accepts a proposal from $x$ to $y$ with probability $\min\{1, w(y)/w(x)\}$.
+c. Show that $\min\{1, w(y)/w(x)\} \ge w(y)/M$, and conclude that from *every* current point $x$ the independence sampler accepts with probability at least $1/M$.
+d. So the independence sampler accepts at least as often as rejection sampling, and it does not need to know $M$. What does it give up in return?
+e. Suppose $w(x)$ is very large at the current point $x$. What does the chain do for the next many steps?
+:::
+
+You should find that a Gibbs step is a proposal whose Hastings ratio exactly cancels the ratio of the targets, so that it is always accepted. An acceptance rate of 1 is no guarantee of anything, as we saw: a Gibbs sampler can still mix slowly. You should also find that the independence sampler accepts more often than rejection sampling, at the price of correlated samples, and that it can get stuck for a long time at a point where the proposal density is much too small. Rejection sampling itself is *not* a Metropolis--Hastings chain, since it never repeats a point.
+
+
+## Summary
+
+- In [Rejection sampling runs out of room](#sec-mh-rejection) we saw that the cost of enclosing a region in a box grows faster than exponentially with the dimension: 40 million proposals for each point of the unit ball in twenty dimensions.
+- In [A random walk that stays inside](#sec-mh-walk) we replaced fresh proposals by small steps from the current point. The walk is uniform because its transition probabilities are symmetric, provided that [a rejected step is counted again](#sec-mh-uniform). Its samples are correlated, and the [effective sample size](#sec-mh-ess) says what they are worth: less than rejection sampling in two dimensions, and several hundred thousand times more in twenty.
+- In [The Metropolis algorithm](#sec-mh-metropolis) we solved the detailed balance equations for the acceptance probability $\min\{1, p(y)/p(x)\}$, which needs the target only up to a constant. The target is stationary, and averages along the chain converge to it, but [a chain can take far too long to get there](#sec-mh-convergence) without showing any sign of it.
+- In [Tuning the step](#sec-mh-tuning) we found that the acceptance rate is twice the probability of an uphill proposal, $\frac{2}{\pi}\arctan\frac{2}{\sigma}$ for the normal target, and that the step to choose is the one that maximizes the mean squared jump. This happens at an acceptance rate near $0.44$ in one dimension and $0.234$ in many, and the chain then needs about $d$ steps for each independent sample.
+- In [Asymmetric proposals](#sec-mh-hastings) we added the Hastings ratio $q(x \mid y)/q(y \mid x)$, saw that leaving it out samples the wrong distribution without any warning, and recognized Gibbs sampling as a Metropolis--Hastings chain that never rejects.
+
+The next chapter, [Variance reduction](../variance-reduction/), returns to estimation and asks how to get more accuracy out of a fixed number of samples. For the Metropolis algorithm at work on a target with $2^n$ states, see the [Ising model](../ising-model/).
+
+## References
+
+::: {#refs}
 :::
