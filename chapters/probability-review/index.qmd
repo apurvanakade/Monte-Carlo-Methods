@@ -430,7 +430,7 @@ prDicePanels = [
   const chart = Plot.plot(VM.plotting.plotOptions({
     width, height: 340, marginLeft: 36, marginBottom: 40, marginTop: 30,
     fx: {domain: labels, label: null, padding: 0.12},
-    x: {domain: [0.4, 6.6], ticks: [1, 2, 3, 4, 5, 6], label: "first die D₁", labelAnchor: "center"},
+    x: {domain: [0.4, 6.6], ticks: [1, 2, 3, 4, 5, 6], tickFormat: "d", label: "first die D₁", labelAnchor: "center"},
     y: {domain: [0, 12.6], ticks: [0, 2, 4, 6, 8, 10, 12], label: null},
     // A dot's area counts the second dice that give that value.
     r: {domain: [0, 6], range: [0, 8]},
@@ -442,7 +442,7 @@ prDicePanels = [
     ]
   }))
   return prFigure(chart, [
-    {label: "The 36 outcomes", mark: "dot", fill: outcomeFill, r: 4},
+    {label: "The 36 outcomes (a larger dot is several)", mark: "dot", fill: outcomeFill, r: 4},
     {label: "Conditional mean given D₁", marks: [
       {mark: "line", stroke: chartColors.alt, strokeWidth: 2},
       {mark: "dot", fill: chartColors.alt, r: 3}
@@ -452,7 +452,7 @@ prDicePanels = [
 }
 ```
 
-Two functions of a pair of dice, against the first die. A larger dot stands for more of the six second dice.
+Two functions of a pair of dice, against the first die.
 
 ::::
 
@@ -724,10 +724,10 @@ cltDefaultSeed = 1
 cltDefaultN = 10
 cltDefaultKey = "die"
 
-cltTraceOptions = ["Standardized averages", "Standard normal density"]
+cltTraceOptions = ["Standardized averages", "Standard normal"]
 cltTraceColors = new Map([
   ["Standardized averages", chartColors.fn],
-  ["Standard normal density", chartColors.alt]
+  ["Standard normal", chartColors.alt]
 ])
 ```
 
@@ -814,8 +814,8 @@ cltShow = new Set(cltTraces)
     data.push({x: bins.centers, y: bins.densities, type: "bar", width: bins.width, name: "Standardized averages", showlegend: false,
       marker: {color: VM.plotting.alpha(chartColors.fn, 0.35), line: {color: chartColors.fn, width: 1}}, hoverinfo: "skip"})
   }
-  if (cltShow.has("Standard normal density")) {
-    data.push({x: curve.xs, y: curve.ys, type: "scatter", mode: "lines", name: "Standard normal density", showlegend: false,
+  if (cltShow.has("Standard normal")) {
+    data.push({x: curve.xs, y: curve.ys, type: "scatter", mode: "lines", name: "Standard normal", showlegend: false,
       line: {color: chartColors.alt, width: 2.5}, hoverinfo: "skip"})
   }
 
