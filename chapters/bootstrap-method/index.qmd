@@ -5,442 +5,1050 @@ execute:
   echo: false
 ---
 
-## Introduction
-
-Bootstrapping is a powerful statistical resampling method that allows us to estimate the sampling distribution of a statistic without making strong parametric assumptions. Introduced by Bradley Efron in 1979, the bootstrap provides a way to quantify uncertainty, construct confidence intervals, and perform hypothesis tests when traditional analytical methods are difficult or impossible to apply.
-
-The core idea is elegantly simple: if we don't know the true population distribution, we can use our sample as a proxy for the population and repeatedly resample from it to understand how our statistic would behave across different samples.
-
-### Connection to Particle Filtering
-
-The bootstrap principle shares fundamental similarities with particle filtering, which we explored in the previous chapter. Both methods use **resampling** to approximate complex distributions:
-
-- **Particle filters** resample particles based on their importance weights to maintain a good approximation of the posterior distribution over time.
-- **Bootstrap methods** resample from observed data to approximate the sampling distribution of statistics.
-
-In particle filtering, we saw how resampling addresses particle degeneracy - when most particles have negligible weights. Similarly, bootstrap resampling addresses the problem of not knowing the true population distribution by treating our sample as a "mini-population" to resample from.
-
-
-### The Bootstrap Principle
-
-Consider a sample $\mathbf{X} = \{X_1, X_2, \ldots, X_n\}$ drawn from an unknown distribution $F$. We want to understand the sampling distribution of some statistic $T(\mathbf{X})$ - for example, the sample mean, median, or a regression coefficient.
-
-The **bootstrap principle** states that:
-
-> The relationship between the sample and the population mirrors the relationship between a bootstrap sample and the original sample.
-
-Mathematically:
+Here are the lifetimes, in years, of 25 components of the same kind, sorted from the first to fail to the last:
 $$
-\text{Population} \rightarrow \text{Sample} \quad \text{as} \quad \text{Sample} \rightarrow \text{Bootstrap Sample}
+\begin{array}{ccccccccc}
+0.01 & 0.04 & 0.06 & 0.12 & 0.14 & 0.15 & 0.21 & 0.23 & 0.34 \\
+0.39 & 0.44 & 0.46 & \mathbf{0.55} & 0.69 & 0.77 & 0.87 & 1.00 & 1.12 \\
+1.33 & 1.52 & 1.54 & 1.80 & 2.08 & 2.47 & 3.56 & &
+\end{array}
 $$
+Their median is $0.55$ years: half of the components had failed by then. How far is this number likely to be from the true median lifetime of such components?
 
-This analogy allows us to approximate the unknown sampling distribution $F_{T}$ of our statistic using the empirical distribution of bootstrap statistics.
+Every estimate in these notes so far came with an answer to this kind of question. Each one was built from an average of $n$ samples, and an average has the [standard error](../estimating-pi/#sec-pi-uncertainty) $s/\sqrt n$, where $s$ is the standard deviation of the samples. But a median is not an average, and there is no such formula for it. The same is true of most things we compute from data: a ratio, a correlation, a maximum, the output of a long program. The *bootstrap* [@efron1979] attaches a standard error to all of them by a single recipe, which uses nothing but the 25 numbers and a random number generator. For our median it will answer "about $0.21$".
 
-## Non-parametric Bootstrap
-
-### The Empirical Distribution Function
-
-The foundation of non-parametric bootstrapping lies in the **empirical distribution function** (EDF). For a given sample $\mathbf{x} = \{x_1, x_2, \ldots, x_n\}$, the EDF is defined as:
-
-$$
-\hat{F}_n(t) = \frac{1}{n} \sum_{i=1}^{n} \mathbf{1}(x_i \leq t)
-$$
-
-The EDF serves as our best non-parametric estimate of the true population distribution $F$. It assigns equal probability $1/n$ to each observed data point, effectively treating our sample as if it were the entire population. This approach makes no assumptions about the underlying distributional form, making it widely applicable across different data types and statistical problems.
-
-### Bootstrap Sampling Procedure
-
-The non-parametric bootstrap method generates new samples by resampling with replacement from the original data. This process mimics drawing new samples from the population, but uses the empirical distribution as a surrogate for the unknown true distribution.
-
-::: {.callout-note}
-## Non-parametric Bootstrap Algorithm
-
-**Input**: Original sample $\mathbf{x} = \{x_1, x_2, \ldots, x_n\}$, number of bootstrap samples $B$
-
-**For** $b = 1, 2, \ldots, B$:
-
-1. **Resample**: Draw $n$ observations with replacement from $\mathbf{x}$ to obtain $\mathbf{x}^{*(b)} = \{x_1^{*(b)}, x_2^{*(b)}, \ldots, x_n^{*(b)}\}$
-2. **Compute**: Calculate the statistic of interest $T^{*(b)} = T(\mathbf{x}^{*(b)})$
-
-**Output**: Bootstrap distribution $\{T^{*(1)}, T^{*(2)}, \ldots, T^{*(B)}\}$
-:::
-
-Each bootstrap sample $\mathbf{x}^{*(b)}$ has the same size as the original sample but may contain repeated observations while omitting others entirely. The collection of bootstrap statistics $\{T^{*(1)}, T^{*(2)}, \ldots, T^{*(B)}\}$ forms an approximation to the sampling distribution of $T$.
-
-### Mathematical Foundation
-
-The central principle underlying the bootstrap is that the distribution of bootstrap statistics $T_n^*$ approximates the true sampling distribution of $T_n$. Formally, we rely on the approximation that the bootstrap distribution conditional on the observed data mimics the sampling distribution conditional on the true population.
-
-From the bootstrap samples, we can estimate key properties of our statistic:
-
-**Bootstrap Estimate of Bias**:
-$$
-\text{bias}_{\text{boot}}(T_n) = \mathbb{E}[T_n^* | \mathbf{x}] - T_n = \frac{1}{B} \sum_{b=1}^{B} T^{*(b)} - T_n
-$$
-
-**Bootstrap Estimate of Variance**:
-$$
-\text{var}_{\text{boot}}(T_n) = \text{Var}(T_n^* | \mathbf{x}) = \frac{1}{B-1} \sum_{b=1}^{B} (T^{*(b)} - \bar{T}^*)^2
-$$
-
-where $\bar{T}^* = \frac{1}{B} \sum_{b=1}^{B} T^{*(b)}$ represents the mean of the bootstrap statistics.
-
-### Bootstrap Confidence Intervals
-
-The bootstrap enables multiple approaches for constructing confidence intervals, each with different assumptions and properties.
-
-#### Normal Approximation Method
-
-When the bootstrap distribution is approximately normal, we can construct confidence intervals using:
-
-$$
-\text{CI}_{1-\alpha} = T_n \pm z_{\alpha/2} \cdot \sqrt{\text{var}_{\text{boot}}(T_n)}
-$$
-
-where $z_{\alpha/2}$ is the $(1-\alpha/2)$ quantile of the standard normal distribution.
-
-#### Percentile Method
-
-The percentile method uses the empirical quantiles of the bootstrap distribution directly:
-
-$$
-\text{CI}_{1-\alpha} = [T^*_{(\alpha/2)}, T^*_{(1-\alpha/2)}]
-$$
-
-where $T^*_{(q)}$ denotes the $q$-th quantile of the ordered bootstrap statistics. This method requires no distributional assumptions and automatically accounts for skewness in the bootstrap distribution.
-
-### Example: Bootstrap for Sample Mean
-
-Consider the problem of estimating the population mean $\mu$ from a sample $\mathbf{x} = \{x_1, \ldots, x_n\}$.
-
-**Original Statistic**: The sample mean is $\bar{x} = \frac{1}{n}\sum_{i=1}^n x_i$
-
-**Bootstrap Procedure**: For each bootstrap replicate $b$, we compute the bootstrap sample mean:
-$$\bar{x}^{*(b)} = \frac{1}{n}\sum_{i=1}^n x_i^{*(b)}$$
-
-**Theoretical Properties**: The bootstrap method yields several important results:
-
-- **Unbiasedness**: $\mathbb{E}[\bar{x}^* | \mathbf{x}] = \bar{x}$.
-
-- **Variance**: $\text{Var}(\bar{x}^* | \mathbf{x}) = \frac{\hat{\sigma}^2}{n}$ where $\hat{\sigma}^2 = \frac{1}{n-1}\sum_{i=1}^n (x_i - \bar{x})^2$.
-
-This demonstrates that the bootstrap variance estimate matches the classical theoretical result, providing evidence for the method's validity in this fundamental case.
-
-### Bootstrap Hypothesis Testing
-
-The bootstrap framework extends naturally to hypothesis testing scenarios. Consider testing the null hypothesis $H_0: \theta = \theta_0$ against the alternative $H_1: \theta \neq \theta_0$.
-
-**Bootstrap p-value Procedure**:
-
-1. Compute the observed test statistic $T_{\text{obs}} = T(\mathbf{x})$ from the original sample
-
-2. Generate bootstrap samples under the null hypothesis (often requiring data transformation to satisfy $H_0$)
-
-3. Compute bootstrap test statistics $\{T^{*(1)}, \ldots, T^{*(B)}\}$ from each bootstrap sample
-
-4. Calculate the bootstrap p-value: $p_{\text{boot}} = \frac{\#\{|T^{*(b)}| \geq |T_{\text{obs}}|\}}{B}$
-
-This approach provides a distribution-free method for computing p-values when the null distribution of the test statistic is unknown or intractable.
-
-### Limitations and Considerations
-
-While the non-parametric bootstrap is remarkably versatile, several limitations should be considered:
-
-**Methodological Limitations**:
-
-- **Boundary effects**: Performance degrades when the parameter of interest lies near natural boundaries.
-
-- **Extreme value behavior**: May inadequately capture tail behavior with finite samples.
-
-- **Independence assumption**: Assumes observations are independent and identically distributed.
-
-**Computational Considerations**:
-
-- **Computational intensity**: Requires $B \times n$ resampling operations, which can be substantial for large datasets.
-
-- **Bootstrap sample size**: Choice of $B$ involves trade-offs between accuracy and computational cost.
-
-**Data-specific Issues**:
-
-- **Discrete distributions**: Can perform poorly with discrete data having few unique values.
-
-- **Small sample sizes**: May not provide adequate approximation when $n$ is very small.
-
-Despite these limitations, the non-parametric bootstrap remains one of the most widely applicable and robust methods for statistical inference, particularly when distributional assumptions are questionable or when analytical results are unavailable.
-
+In this chapter we will see what the recipe is and why it should work, separate the two quite different errors that it makes, and then push it further, to biases and confidence intervals, until we find a statistic on which it fails completely.
 
 ```{ojs}
 //| output: false
+// VM is the mathviz library, loaded on every page by the mathviz extension.
 VM = window.VM
+
+// vmTheme re-runs every cell that bakes a palette color into a trace when
+// the reader toggles dark mode; chartColors is that palette.
 vmTheme = Generators.observe(notify => VM.plotting.onThemeChange(notify))
 chartColors = VM.plotting.colors(vmTheme)
 
-// The bootstrap simulations live in method.js, where
-// method.test.js checks them against theory.
-import {bootstrapMeans, bootstrapMeansIndependent, tailBootstrap} from "./method.js"
+// The methods themselves live in method.js, where method.test.js checks them
+// against theory.
+import {lifetimes, mean, median, statistics, exponentialTruth, freshReplicates, resampleCounts, resampleFromCounts,
+  bootstrapReplicates, bootstrapSummary, medianBootstrapPmf, exactMedianBootstrap, checkpoints, runningMedianSE,
+  monteCarloErrors, statisticalErrors, convergenceFit, uniformSample, maxBootstrap, maxParametricBootstrap,
+  maxTruthCdf, empiricalCdf} from "./method.js"
 
-bsGridPlots = {
-  const plots = []
-  for (let i = 0; i < 4; i++) plots.push(VM.plotting.persistentPlot({height: "340px"}))
-  return plots
-}
-bsRidgePlot = VM.plotting.persistentPlot({height: "520px"})
-bsFitPlot = VM.plotting.persistentPlot({height: "380px"})
-bsComparePlot = VM.plotting.persistentPlot({height: "380px"})
-
-function bsLinspace(lo, hi, count) {
-  const out = []
-  for (let i = 0; i < count; i++) out.push(lo + (hi - lo) * i / (count - 1))
-  return out
-}
-
-// Bootstrap distributions of the sample mean, for a N(0, 1) sample of each
-// size, with the normal approximation N(x̄, s² / n) they should approach.
-bsMeans = bootstrapMeans([5, 10, 25, 50], 2000, 42)
-
-function bsMeansFigure(plot, run) {
-  const bins = VM.distributions.histogramBins(run.boot, 30)
-  const bootStats = VM.distributions.sampleStats(run.boot, {ddof: 0})
-  const xs = bsLinspace(Math.min(...run.boot), Math.max(...run.boot), 200)
-  const ys = []
-  for (const x of xs) ys.push(VM.distributions.normalPdf(x, run.center, run.se * run.se))
-  return VM.plotting.plotWithLegend(plot, [
-    {x: bins.centers, y: bins.densities, type: "bar", name: "Bootstrap distribution", marker: {color: VM.plotting.alpha(chartColors.alt, 0.45)}},
-    {x: xs, y: ys, type: "scatter", mode: "lines", name: "Theoretical normal", line: {color: chartColors.fn, width: 2}},
-    {x: [bootStats.mean, bootStats.mean], y: [0, Math.max(...bins.densities)], type: "scatter", mode: "lines",
-      name: `Mean: ${bootStats.mean.toFixed(2)}`, line: {color: chartColors.alt, dash: "dash", width: 2}}
-  ], {
-    title: {text: `Sample size n = ${run.n}`}, margin: {t: 40}, bargap: 0.05,
-    legend: {orientation: "h", y: -0.15},
-    annotations: [{xref: "paper", yref: "paper", x: 0.02, y: 0.98, xanchor: "left", yanchor: "top", showarrow: false,
-      text: `SE: ${bootStats.sd.toFixed(3)}`, bordercolor: chartColors.muted, borderpad: 4}]
-  })
-}
+// The chapter's data: the 25 lifetimes printed above, sorted.
+bsData = lifetimes()
+bsN = bsData.length
 ```
 
-::: {layout-ncol=2}
-
-```{ojs}
-bsMeansFigure(bsGridPlots[0], bsMeans[0])
+```{=html}
+<style>
+/* The analysis figures (bsFigure): an Observable Plot chart with its title
+   above and its key under, centered in the column. */
+.bs-figure { width: fit-content; max-width: 100%; margin-inline: auto; }
+.bs-figure-title { font-weight: 600; text-align: center; color: var(--vm-text); }
+</style>
 ```
 
-```{ojs}
-bsMeansFigure(bsGridPlots[1], bsMeans[1])
-```
+## A standard error without a formula {#sec-bs-problem}
 
-```{ojs}
-bsMeansFigure(bsGridPlots[2], bsMeans[2])
-```
+Let us first say precisely what we are after. We think of the data $x_1, \ldots, x_n$ as the observed values of independent random variables $X_1, \ldots, X_n$ with a common distribution $F$, which we do not know. From the data we compute a *statistic* $\hat\theta = T(x_1, \ldots, x_n)$, such as the mean or the median, as an estimate of some feature $\theta$ of $F$. Had we been handed a different sample of $n$ values from $F$, we would have computed a different $\hat\theta$. The *standard error* of $\hat\theta$ is the standard deviation of $\hat\theta$ over all the samples we might have been handed,
+$$
+\text{se}(\hat\theta) = \sqrt{\text{Var}_F(\hat\theta)},
+$$
+and it tells us how far $\hat\theta$ typically is from its own mean.
 
-```{ojs}
-bsMeansFigure(bsGridPlots[3], bsMeans[3])
-```
+For the sample mean $\bar x$ we know what to do. Its standard error is $\sigma/\sqrt n$, where $\sigma$ is the standard deviation of $F$. We do not know $\sigma$, so we replace it by the standard deviation $s$ of the data and report $s/\sqrt n$. For the 25 lifetimes, $\bar x = 0.876$ and $s = 0.886$, so the standard error of the mean is about $0.886/5 = 0.177$. Notice that there were two steps here: a formula for the standard error in terms of a feature of the unknown $F$, and then an estimate of that feature from the data.
 
+For the median, the first step is already much harder. The best we can do in general is a limit theorem.
+
+::: {#thm-bs-median}
+## The sample median is asymptotically normal
+Let $X_1, \ldots, X_n$ be i.i.d. with a density $f$ and median $m$, and suppose that $f$ is continuous and positive at $m$. Then the sample median $M_n$ satisfies
+$$
+\sqrt n\,(M_n - m) \longrightarrow \mathcal N\!\left(0, \frac{1}{4 f(m)^2}\right)
+$$
+in distribution as $n \to \infty$ [@vandervaart1998].
 :::
 
-```{ojs}
-{
-  // Bootstrap distributions of the mean (colored) against the normal
-  // approximation (black) for n = 3 ... 50, stacked one row per n.
-  const sizes = [3, 5, 10, 20, 50]
-  const palette = ["alt", "warn", "ok", "fn", "accent2"]
-  const runs = bootstrapMeansIndependent(sizes, 1000, 42)
-  const traces = []
-  for (let i = 0; i < sizes.length; i++) {
-    const n = sizes[i]
-    const run = runs[i]
-    const boot = run.boot
-    const bins = VM.distributions.histogramBins(boot, 30)
-    const color = chartColors[palette[i]]
-    // A filled outline from the baseline y = i up to i + 0.2 · density.
-    const px = [bins.centers[0]], py = [i]
-    for (let k = 0; k < bins.centers.length; k++) {
-      px.push(bins.centers[k])
-      py.push(i + 0.2 * bins.densities[k])
-    }
-    px.push(bins.centers[bins.centers.length - 1])
-    py.push(i)
-    traces.push({x: px, y: py, type: "scatter", mode: "lines", fill: "toself", name: `n=${n}`,
-      fillcolor: VM.plotting.alpha(color, 0.6), line: {color, width: 1}})
-    const xs = bsLinspace(-2, 2, 200), ys = []
-    for (const x of xs) ys.push(i + 0.2 * VM.distributions.normalPdf(x, run.center, run.se * run.se))
-    traces.push({x: xs, y: ys, type: "scatter", mode: "lines", showlegend: false, line: {color: chartColors.ink, width: 2}})
-  }
-  const labels = []
-  for (const n of sizes) labels.push(`n=${n}`)
-  return VM.plotting.plotWithLegend(bsRidgePlot, traces, {
-    title: {text: "Bootstrap (colored) vs. normal approximation (black)"}, margin: {t: 40},
-    xaxis: {title: "Bootstrap sample mean", range: [-2, 2]},
-    yaxis: {title: "Sample size", range: [-0.5, sizes.length], tickvals: [0, 1, 2, 3, 4], ticktext: labels}
-  })
-}
-```
+So for large $n$ the standard error of the median is about $1/(2 f(m)\sqrt n)$. Let us try this formula on a distribution where we can compute everything.
 
+::: {#exr-bs-formula}
+## A formula for the median
+Suppose that the lifetimes are exponentially distributed with rate 1, so that their density is $f(x) = e^{-x}$ for $x \ge 0$.
 
-## Parametric Bootstrap
-
-### Motivation and Framework
-
-The **parametric bootstrap** assumes your data follows a specific distribution (like normal or exponential). Instead of resampling from your original data, you:
-
-1. Estimate the parameters of the assumed distribution
-2. Generate new samples from that fitted distribution
-
-This is like using additional knowledge to guide your bootstrap sampling, similar to how informed proposal distributions improve particle filtering.
-
-### Parametric Bootstrap Procedure
-
-::: {.callout-note}
-## Algorithm: Parametric Bootstrap
-
-**Input**: Original sample $\mathbf{x}$, assumed distribution family, number of bootstrap samples $B$
-
-1. **Estimate**: Fit the distribution to get parameter estimate $\hat{\boldsymbol{\theta}}$
-
-**For** $b = 1, 2, \ldots, B$:
-
-2. **Generate**: Draw new sample $\mathbf{x}^{*(b)}$ from the fitted distribution
-3. **Compute**: Calculate statistic $T^{*(b)} = T(\mathbf{x}^{*(b)})$
-
-**Output**: Bootstrap distribution $\{T^{*(1)}, T^{*(2)}, \ldots, T^{*(B)}\}$
+a. Find the median $m$ of this distribution, and $f(m)$.
+b. Use @thm-bs-median to approximate the standard error of the median of $n = 25$ lifetimes.
+c. To use the same formula on real data, which two features of the unknown distribution would you have to estimate from the data? Why is the second one much harder to estimate than $\sigma$ was for the mean?
 :::
 
-### When to Use Parametric Bootstrap
+It is time to come clean about the data. No components were tested: the 25 numbers at the top of the page are draws from the exponential distribution with rate 1, rounded to two decimals. This lets us do what we can never do with real data, which is to check an estimated standard error against the true one. The exponential distribution even allows us to find the true standard error of the median exactly, for $n = 25$ and not only in the limit, by a nice trick.
 
-**Advantages**:
-- More accurate when your distributional assumption is correct
-- Better at capturing extreme values and tail behavior  
-- Works better with small sample sizes
-- Produces smooth distributions even from discrete data
+::: {#exr-bs-truth}
+## The truth, for once
+Let $X_1, \ldots, X_n$ be independent exponential lifetimes with rate 1, and let $X_{(1)} < X_{(2)} < \cdots < X_{(n)}$ be the same lifetimes sorted, so that $X_{(k)}$ is the time of the $k$-th failure. Recall that an exponential variable with rate $\lambda$ has mean $1/\lambda$ and variance $1/\lambda^2$, and that it is *memoryless*: given that a component is still working at time $t$, its remaining lifetime is again exponential with the same rate.
 
-**Disadvantages**:
-- Poor performance if you choose the wrong distribution
-- Can introduce bias from model misspecification
+a. Show that the time of the first failure, $X_{(1)}$, is exponential with rate $n$.
+b. Use the memoryless property to explain why the waiting time $X_{(2)} - X_{(1)}$ between the first and the second failure is exponential with rate $n - 1$, and independent of $X_{(1)}$.
+c. Conclude that $X_{(k)}$ is a sum of $k$ independent exponential variables with rates $n, n-1, \ldots, n-k+1$, and write down its mean and its variance as sums.
+d. For $n = 25$ the median is $X_{(13)}$. Evaluate its mean and its standard deviation. Compare the first with $m$, and the second with your answer to @exr-bs-formula (b).
+:::
 
-### Example: Normal Distribution
+You should find that the true median is $m = \ln 2 \approx 0.693$, that @thm-bs-median gives a standard error of $0.2$, and that the exact standard error of the median of 25 exponential lifetimes is
+$$
+\sqrt{\frac{1}{13^2} + \frac{1}{14^2} + \cdots + \frac{1}{25^2}} \approx 0.2019.
+$$
+So our median of $0.55$ missed the truth by $0.14$, which is about $0.7$ standard errors and entirely unremarkable. But look at what we needed to know in order to say so. The formula of @thm-bs-median needs the density of $F$ at the median of $F$, and estimating a density from 25 points is a harder problem than the one we started with. The exact computation needed the whole distribution. And for a statistic more complicated than the median there may be no theorem at all.
 
-Suppose your data is normally distributed and you want to bootstrap the sample variance $S^2$.
+There is, of course, a method that needs no formula: Monte Carlo. If we could draw as many fresh samples of 25 lifetimes as we liked, we would compute the median of each one and take the standard deviation of all these medians. This would work for any statistic whatsoever. Unfortunately we cannot draw fresh samples from $F$. We have one sample, and that is all we will ever have. So what can we do?
 
-**Step 1 - Estimate parameters**:
-$$\hat{\mu} = \bar{x}, \quad \hat{\sigma}^2 = \frac{1}{n-1}\sum_{i=1}^n (x_i - \bar{x})^2$$
+## Resampling {#sec-bs-resample}
 
-**Step 2 - Bootstrap procedure**:
-Generate each bootstrap sample from $\mathcal{N}(\hat{\mu}, \hat{\sigma}^2)$ and compute the variance.
+The bootstrap's answer is disarmingly simple. We cannot draw from $F$, so we draw from the best estimate of $F$ that we have, which is the data itself.
 
-The parametric bootstrap will approximate the known $\chi^2$ distribution, while non-parametric bootstrap gives a discrete approximation.
+::: {#def-bs-empirical}
+## The empirical distribution
+The *empirical distribution* $\hat F$ of the data $x_1, \ldots, x_n$ is the discrete distribution that puts probability $1/n$ on each of the data points.
+:::
 
-### Example: Exponential Distribution  
+By the law of large numbers, the probability that $\hat F$ gives to any interval, which is just the fraction of data points in it, converges to the probability that $F$ gives it. So for large $n$ the distribution $\hat F$ looks like $F$, and unlike $F$ it is completely known to us.
 
-For exponentially distributed data, bootstrap the sample mean $\bar{X}$.
+::: {.callout-important title="The bootstrap principle"}
+A resample is to the sample as the sample is to the population. So, to learn how a statistic varies over samples from the unknown distribution $F$, replace $F$ by the empirical distribution $\hat F$ and watch how the statistic varies over samples from $\hat F$.
+:::
 
-**Parameter estimate**: $\hat{\lambda} = \frac{1}{\bar{x}}$
+We will call the samples from $F$ the *real world* and the samples from $\hat F$ the *bootstrap world*. In the real world we see one sample and nothing else. In the bootstrap world nothing is hidden: we know the "population" $\hat F$, and we can draw from it as often as we like.
 
-**Bootstrap procedure**: Generate each bootstrap sample from $\text{Exp}(\hat{\lambda})$.
+::: {#def-bs-resample}
+## Resample and replicate
+A *resample* $x_1^*, \ldots, x_n^*$ is a sample of $n$ independent draws from $\hat F$. In other words, each $x_i^*$ is one of the data points $x_1, \ldots, x_n$, chosen uniformly at random and *with replacement*. The value $\hat\theta^* = T(x_1^*, \ldots, x_n^*)$ of the statistic on a resample is called a *bootstrap replicate* of $\hat\theta$.
+:::
 
-When the exponential assumption is correct, this provides exact inference using the known $\chi^2$ distribution properties.
+We write $P^*$, $\mathbb{E}^*$ and $\text{Var}^*$ for probabilities, expectations and variances in the bootstrap world, where the data $x_1, \ldots, x_n$ are fixed numbers and only the resample is random.
+
+The app below draws one resample of the 25 lifetimes and shows how many times each data point was drawn.
 
 ```{ojs}
 //| output: false
-// A sample of 25 from N(5, 1.5²), and the bootstrap distribution of the
-// estimate of P(X > 8): non-parametric (resample the data) and parametric
-// (draw from the normal fitted to the data).
-bsTail = tailBootstrap({n: 25, mu: 5, sigma: 1.5, threshold: 8, B: 2000})
+resampleDefaultSeed = 1
+resampleTraceItems = [
+  {label: "Drawn", color: chartColors.fn},
+  {label: "Left out", color: chartColors.warn},
+  {label: "Sample median", color: chartColors.ink},
+  {label: "Resample median", color: chartColors.alt}
+]
+```
 
-function bsThresholdLine(height) {
-  return {x: [bsTail.threshold, bsTail.threshold], y: [0, height], type: "scatter", mode: "lines", name: "Threshold",
-    line: {color: chartColors.alt, dash: "dash", width: 2}}
+<div class="vm-app" id="resample-app">
+
+<div class="ojs-panel">
+
+```{ojs}
+// Draws a fresh resample. The first one (on page load) uses the seed in the
+// URL, so a shared link reproduces the same resample.
+viewof resampleRedraw = {
+  const button = Inputs.button("Draw a resample", {value: 0, reduce: v => v + 1})
+  button.classList.add("ojs-end")
+  return button
 }
 ```
 
-::: {layout-ncol=2}
+</div>
+
+```{ojs}
+//| output: false
+resampleSeed = {
+  if (resampleRedraw === 0) return VM.ui.urlParam("resample_seed", resampleDefaultSeed)
+  return Math.floor(Math.random() * 1e9)
+}
+```
+
+```{ojs}
+//| output: false
+// resampleDraw: how many times each data point was drawn, the resample
+// itself, and how many distinct points it uses.
+resampleDraw = {
+  const counts = resampleCounts(VM.sampling.seededRandom(resampleSeed), bsN)
+  return {counts, ...resampleFromCounts(bsData, counts)}
+}
+```
+
+```{ojs}
+//| output: false
+resamplePlot = VM.plotting.persistentPlot({height: "320px"})
+```
+
+```{ojs}
+//| output: false
+resampleShow = new Set(resampleTraces)
+```
+
+<div class="ojs-chart-block">
 
 ```{ojs}
 {
-  const t = bsTail
-  const bins = VM.distributions.histogramBins(t.data, 15)
-  const xs = bsLinspace(-1, 10, 300), ys = [], tailX = [], tailY = []
-  for (const x of xs) {
-    const y = VM.distributions.normalPdf(x, t.fit.mean, t.fit.variance)
-    ys.push(y)
-    if (x > t.threshold) {
-      tailX.push(x)
-      tailY.push(y)
+  // A data point drawn c times is a stack of c dots at heights 1, ..., c;
+  // one that was never drawn is a cross at height 0.
+  const counts = resampleDraw.counts
+  const drawnX = [], drawnY = [], outX = [], outY = []
+  let top = 4
+  for (let i = 0; i < bsN; i++) {
+    if (counts[i] === 0) {
+      outX.push(bsData[i])
+      outY.push(0)
     }
+    for (let c = 1; c <= counts[i]; c++) {
+      drawnX.push(bsData[i])
+      drawnY.push(c)
+    }
+    top = Math.max(top, counts[i])
   }
-  return VM.plotting.plotWithLegend(bsFitPlot, [
-    {x: bins.centers, y: bins.densities, type: "bar", name: "Sample data", marker: {color: VM.plotting.alpha(chartColors.fn, 0.45), line: {color: chartColors.ink, width: 1}}},
-    {x: xs, y: ys, type: "scatter", mode: "lines", name: "Fitted normal", line: {color: chartColors.alt, width: 2}},
-    {x: tailX, y: tailY, type: "scatter", mode: "lines", fill: "tozeroy", showlegend: false, line: {width: 0},
-      fillcolor: VM.plotting.alpha(chartColors.alt, 0.3), hoverinfo: "skip"},
-    bsThresholdLine(Math.max(...bins.densities))
-  ], {title: {text: "Sample data and fitted distribution"}, margin: {t: 40}, bargap: 0.05,
-    xaxis: {range: [-1, 10]}, legend: {orientation: "h", y: -0.15}})
+  const sampleMedian = median(bsData)
+  const resampleMedian = median(resampleDraw.values)
+
+  const data = []
+  if (resampleShow.has("Sample median")) {
+    data.push({x: [sampleMedian, sampleMedian], y: [-0.6, top + 0.6], type: "scatter", mode: "lines", name: "Sample median",
+      showlegend: false, line: {color: chartColors.ink, width: 1.5, dash: "dash"}, hoverinfo: "skip"})
+  }
+  if (resampleShow.has("Resample median")) {
+    data.push({x: [resampleMedian, resampleMedian], y: [-0.6, top + 0.6], type: "scatter", mode: "lines", name: "Resample median",
+      showlegend: false, line: {color: chartColors.alt, width: 2}, hoverinfo: "skip"})
+  }
+  if (resampleShow.has("Left out")) {
+    data.push({x: outX, y: outY, type: "scatter", mode: "markers", name: "Left out", showlegend: false,
+      marker: {color: chartColors.warn, size: 9, symbol: "x"}, hoverinfo: "skip"})
+  }
+  if (resampleShow.has("Drawn")) {
+    data.push({x: drawnX, y: drawnY, type: "scatter", mode: "markers", name: "Drawn", showlegend: false,
+      marker: {color: chartColors.fn, size: 10}, hoverinfo: "skip"})
+  }
+
+  return resamplePlot(data, {
+    xaxis: {range: [-0.15, 3.75], zeroline: false, title: "lifetime"},
+    yaxis: {range: [-0.6, top + 0.6], zeroline: false, dtick: 1, title: "times drawn"},
+    hovermode: false,
+    uirevision: "static",
+    autosize: true
+  })
 }
 ```
 
 ```{ojs}
-{
-  const t = bsTail
-  const nonparametric = VM.distributions.histogramBins(t.nonparametricSample, 12)
-  const parametric = VM.distributions.histogramBins(t.parametricSample, 12)
-  return VM.plotting.plotWithLegend(bsComparePlot, [
-    {x: nonparametric.centers, y: nonparametric.densities, type: "bar", name: "Non-parametric",
-      marker: {color: VM.plotting.alpha(chartColors.fn, 0.6), line: {color: chartColors.fn, width: 1}}},
-    {x: parametric.centers, y: parametric.densities, type: "bar", name: "Parametric",
-      marker: {color: VM.plotting.alpha(chartColors.alt, 0.6), line: {color: chartColors.alt, width: 1}}},
-    bsThresholdLine(Math.max(...nonparametric.densities, ...parametric.densities))
-  ], {title: {text: "Bootstrap sample comparison"}, margin: {t: 40}, barmode: "overlay",
-    xaxis: {range: [-1, 10]}, legend: {orientation: "h", y: -0.15}})
+viewof resampleTraces = {
+  const labels = []
+  for (const item of resampleTraceItems) labels.push(item.label)
+  return VM.ui.legendOverlay(resampleTraceItems, {value: labels, corner: "top-right"})
 }
 ```
-
-:::
 
 ```{ojs}
 VM.ui.statRow([
-  {label: "True P(X > 8)", value: bsTail.trueProb.toFixed(4)},
-  {label: "Non-parametric estimate", value: bsTail.nonparametricMean.toFixed(4),
-    title: `bias ${Math.abs(bsTail.nonparametricMean - bsTail.trueProb).toFixed(4)}`},
-  {label: "Parametric estimate", value: bsTail.parametricMean.toFixed(4),
-    title: `bias ${Math.abs(bsTail.parametricMean - bsTail.trueProb).toFixed(4)}`},
-  {label: "Non-parametric bias", value: Math.abs(bsTail.nonparametricMean - bsTail.trueProb).toFixed(4)},
-  {label: "Parametric bias", value: Math.abs(bsTail.parametricMean - bsTail.trueProb).toFixed(4)}
+  {label: "Distinct points", value: String(resampleDraw.distinct), title: "data points drawn at least once"},
+  {label: "Left out", value: String(resampleDraw.leftOut), title: "data points never drawn"},
+  {label: "Resample mean", value: mean(resampleDraw.values).toFixed(3)},
+  {label: "Resample median", value: median(resampleDraw.values).toFixed(2)}
 ])
 ```
 
-### Comparison: Parametric vs Non-parametric
+</div>
 
-| Aspect | Non-parametric | Parametric |
-|--------|---------------|------------|
-| **Assumptions** | Minimal (i.i.d. data) | Strong (distributional family) |
-| **Robustness** | High | Low (sensitive to model misspecification) |
-| **Efficiency** | Lower when model is correct | Higher when model is correct |
-| **Tail behavior** | Limited by sample | Can extrapolate beyond sample |
-| **Computational cost** | Resampling only | Parameter estimation + generation |
-| **Small samples** | Can be unstable | Often more stable |
+</div>
 
-### Choosing Between Bootstrap Methods
+```{ojs}
+//| output: false
+resampleUrlSync = VM.ui.syncUrlParams({resample_seed: [resampleSeed, resampleDefaultSeed]})
+```
 
-The choice between parametric and non-parametric bootstrap depends on the balance between model assumptions and statistical efficiency.
+A resample has the same size as the data, but it is not the data: some points appear several times, and others not at all. How different is it?
 
-**Use Non-parametric Bootstrap when**:
+::: {#exr-bs-leftout}
+## What a resample leaves out
+A resample consists of $n$ draws from the data points $x_1, \ldots, x_n$, each uniform over the $n$ points and independent of the others.
 
-- Uncertain about distributional assumptions.
-- Robustness is more important than efficiency.
-- Sample size is large.
-- Exploring data without strong prior beliefs.
+a. Find the probability that a given data point $x_i$ does not appear in the resample, in terms of $n$. Evaluate it for $n = 25$. What is its limit as $n \to \infty$?
+b. Find the expected number of *distinct* data points in a resample of the $n = 25$ lifetimes. Are the events "$x_i$ is left out" independent for different $i$? Does your argument need them to be?
+c. Click *Draw a resample* ten times in [the app](#resample-app), and record *Distinct points* each time. Compare their average with (b).
+d. What would a resample look like if we drew the $n$ points *without* replacement? What would the bootstrap replicate $\hat\theta^*$ be?
+:::
 
-**Use Parametric Bootstrap when**:
+You should find that a resample leaves out each data point with probability $(1 - 1/n)^n$, which tends to $e^{-1} \approx 0.368$. So a resample uses only about 63% of the data, around 16 of our 25 lifetimes, and repeats some of them to make up the number. We will meet this $e^{-1}$ again, when [the bootstrap fails](#sec-bs-fails).
 
-- Confident in the parametric model.
-- Sample size is small.
-- Need to extrapolate beyond observed data.
-- Theoretical distribution is well-established.
-- Computational efficiency is important.
+### The bootstrap standard error {#sec-bs-se}
 
-**Diagnostic Approach**:
+We wanted the standard deviation of $\hat\theta$ over samples from $F$. The bootstrap principle tells us to compute the standard deviation of $\hat\theta^*$ over resamples instead.
 
-1. Compare parametric and non-parametric bootstrap results.
-2. If similar: parametric assumptions likely reasonable.
-3. If different: investigate model assumptions or prefer non-parametric.
-4. Use residual plots and goodness-of-fit tests to validate parametric assumptions.
+::: {#def-bs-se}
+## The bootstrap standard error
+The *bootstrap standard error* of $\hat\theta$ is the standard deviation of its bootstrap replicate,
+$$
+\text{se}_{\text{boot}}(\hat\theta) = \sqrt{\text{Var}^*(\hat\theta^*)}.
+$$
+:::
+
+Notice that $\text{se}_{\text{boot}}$ is a function of the data alone. There is nothing random about it once the data are fixed, and in principle we could compute it by listing every possible resample. Is that practical?
+
+::: {#exr-bs-count}
+## How many resamples are there?
+A resample of the data $x_1, \ldots, x_n$ is a sequence $x_1^*, \ldots, x_n^*$ of $n$ draws, each of them one of the $n$ data points.
+
+a. How many such sequences are there? Are they equally likely? Evaluate the number for $n = 25$.
+b. A statistic like the median does not care about the order of the draws, only about how many times each data point was drawn. Show that the number of resamples that differ in these counts is $\binom{2n-1}{n}$. Are they equally likely?
+c. For $n = 25$ we have $\binom{49}{25} \approx 6.3 \times 10^{13}$, and for $n = 50$ we have $\binom{99}{50} \approx 5 \times 10^{28}$. At $10^9$ resamples a second, how long does it take to go through them all in each case?
+:::
+
+You should find $25^{25} \approx 9 \times 10^{34}$ sequences, and even after forgetting the order of the draws, about 18 hours of computing for $n = 25$ and $10^{12}$ years for $n = 50$. So listing the resamples is out of the question. But $\text{Var}^*(\hat\theta^*)$ is an expectation, and we know how to estimate an expectation that we cannot compute: this is the [Monte Carlo principle](../estimating-pi/)!
+
+::: {#def-bs-algorithm}
+## The bootstrap
+Draw $B$ independent resamples of the data, and compute the bootstrap replicate $\hat\theta^*_b$ of the statistic on the $b$-th one. Estimate $\text{se}_{\text{boot}}(\hat\theta)$ by the standard deviation of the replicates,
+$$
+\text{se}_B = \sqrt{\frac{1}{B-1}\sum_{b=1}^{B}\big(\hat\theta^*_b - \bar\theta^*\big)^2}, \qquad \bar\theta^* = \frac1B\sum_{b=1}^B \hat\theta^*_b.
+$$
+:::
+
+This is the only place where random numbers enter the bootstrap. It is also a curious use of Monte Carlo. We are not simulating a model of the world, since we have none. We are simulating from the data.
+
+The app below bootstraps the 25 lifetimes. It draws $B$ resamples and shows the histogram of the $B$ replicates of the chosen statistic. Since we secretly know that the lifetimes are exponential, the app can also show what the bootstrap is trying to imitate: the outline is the histogram of the same statistic over 5000 fresh samples of 25 lifetimes, and *True SE* is its exact standard deviation. With real data we would see neither of them.
+
+```{ojs}
+//| output: false
+bootMaxB = 5000
+bootDefaultB = 1000
+bootDefaultSeed = 1
+bootDefaultStat = "Median"
+bootStatOptions = ["Mean", "Median", "Maximum", "Variance"]
+bootStatLabels = ({Mean: "Mean", Median: "Median", Maximum: "Maximum", Variance: "Variance (plug-in)"})
+// The histogram's range for each statistic: fixed, so that moving B or
+// resampling changes only the bars.
+bootRanges = ({Mean: [0.2, 1.8], Median: [0, 1.6], Maximum: [0, 9], Variance: [0, 3]})
+bootBinCount = 40
+bootTraceItems = [
+  {label: "Bootstrap replicates", color: chartColors.fn},
+  {label: "Fresh samples", color: chartColors.alt},
+  {label: "Estimate from the data", color: chartColors.ink}
+]
+```
+
+<div class="vm-app" id="boot-app">
+
+<div class="ojs-panel ojs-row">
+
+```{ojs}
+// bootStat: an option from bootStatOptions. The URL holds it in lower case;
+// an unknown value falls back.
+viewof bootStat = {
+  let initial = bootDefaultStat
+  const param = String(VM.ui.urlParam("boot_stat", bootDefaultStat.toLowerCase()))
+  for (const option of bootStatOptions) {
+    if (option.toLowerCase() === param) initial = option
+  }
+  return Inputs.select(bootStatOptions, {value: initial, label: "Statistic", format: option => bootStatLabels[option]})
+}
+```
+
+```{ojs}
+// Draws a fresh set of resamples. The first set (on page load) uses the seed
+// in the URL, so a shared link reproduces the same histogram.
+viewof bootRedraw = {
+  const button = Inputs.button("Resample again", {value: 0, reduce: v => v + 1})
+  button.classList.add("ojs-end")
+  return button
+}
+```
+
+</div>
+
+```{ojs}
+//| output: false
+bootSeed = {
+  if (bootRedraw === 0) return VM.ui.urlParam("boot_seed", bootDefaultSeed)
+  return Math.floor(Math.random() * 1e9)
+}
+```
+
+```{ojs}
+//| output: false
+bootEstimate = statistics[bootStat](bsData)
+```
+
+```{ojs}
+//| output: false
+// bootReplicates: all bootMaxB replicates, drawn once per seed and statistic.
+// The B slider only chooses how many of them to use.
+bootReplicates = bootstrapReplicates(bsData, statistics[bootStat], bootMaxB, VM.sampling.seededRandom(bootSeed))
+```
+
+```{ojs}
+//| output: false
+// What the bootstrap imitates: the statistic on 5000 fresh samples of 25
+// draws from Exp(1) (a fixed seed), and its exact standard error.
+bootFresh = freshReplicates(VM.sampling.seededRandom(99), bsN, statistics[bootStat], 5000)
+bootTruth = exponentialTruth(bootStat, bsN)
+```
+
+```{ojs}
+//| output: false
+bootStats = bootstrapSummary(bootReplicates, bootB, bootEstimate)
+```
+
+```{ojs}
+//| output: false
+bootPlot = VM.plotting.persistentPlot({height: "420px"})
+```
+
+```{ojs}
+//| output: false
+bootShow = new Set(bootTraces)
+```
+
+<div class="ojs-chart-block">
+
+```{ojs}
+{
+  const range = {lo: bootRanges[bootStat][0], hi: bootRanges[bootStat][1]}
+  const bins = VM.distributions.histogramBins(bootReplicates.slice(0, bootB), bootBinCount, range)
+  const fresh = VM.distributions.histogramBins(bootFresh, bootBinCount, range)
+  let top = 0
+  for (let k = 0; k < bootBinCount; k++) top = Math.max(top, bins.densities[k], fresh.densities[k])
+
+  const data = []
+  if (bootShow.has("Bootstrap replicates")) {
+    data.push({x: bins.centers, y: bins.densities, type: "bar", name: "Bootstrap replicates", showlegend: false,
+      marker: {color: VM.plotting.alpha(chartColors.fn, 0.55)}, hoverinfo: "skip"})
+  }
+  if (bootShow.has("Fresh samples")) {
+    data.push({x: fresh.centers, y: fresh.densities, type: "scatter", mode: "lines", name: "Fresh samples", showlegend: false,
+      line: {color: chartColors.alt, width: 2, shape: "hvh"}, hoverinfo: "skip"})
+  }
+  const annotations = []
+  if (bootShow.has("Estimate from the data")) {
+    data.push({x: [bootEstimate, bootEstimate], y: [0, 1.04 * top], type: "scatter", mode: "lines", name: "Estimate from the data",
+      showlegend: false, line: {color: chartColors.ink, width: 2, dash: "dash"}, hoverinfo: "skip"})
+    annotations.push({x: bootEstimate, y: 1.04 * top, yanchor: "bottom", showarrow: false,
+      text: `estimate ${bootEstimate.toFixed(3)}`, font: {color: chartColors.ink}})
+  }
+
+  return bootPlot(data, {
+    xaxis: {range: [range.lo, range.hi], zeroline: false, title: bootStatLabels[bootStat].toLowerCase()},
+    yaxis: {range: [0, 1.16 * top], zeroline: false, title: "density"},
+    bargap: 0,
+    annotations,
+    hovermode: false,
+    // A new statistic resets any zoom; new resamples keep it.
+    uirevision: bootStat,
+    autosize: true
+  })
+}
+```
+
+```{ojs}
+viewof bootTraces = {
+  const labels = []
+  for (const item of bootTraceItems) labels.push(item.label)
+  return VM.ui.legendOverlay(bootTraceItems, {value: labels, corner: "top-right"})
+}
+```
+
+<div class="ojs-chart-controls">
+
+```{ojs}
+viewof bootB = {
+  const initial = Math.min(bootMaxB, Math.max(10, Math.round(VM.ui.urlParam("boot_b", bootDefaultB))))
+  const slider = Inputs.range([10, bootMaxB], {step: 10, value: initial, label: "Resamples B"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+</div>
+
+```{ojs}
+VM.ui.statRow([
+  {label: "Bootstrap SE", value: bootStats.se.toFixed(4), title: "the standard deviation of the B replicates"},
+  {label: "True SE", value: bootTruth.se.toFixed(4),
+    title: "the exact standard deviation of the statistic over samples of 25 exponential lifetimes"},
+  {label: "Bootstrap bias", value: bootStats.bias.toFixed(4), title: "the mean of the B replicates minus the estimate from the data"},
+  {label: "95% percentile", value: `[${bootStats.lo.toFixed(2)}, ${bootStats.hi.toFixed(2)}]`,
+    title: "the 2.5% and 97.5% quantiles of the B replicates"}
+])
+```
+
+</div>
+
+</div>
+
+```{ojs}
+//| output: false
+bootUrlSync = VM.ui.syncUrlParams({
+  boot_stat: [bootStat.toLowerCase(), bootDefaultStat.toLowerCase()],
+  boot_b: [bootB, bootDefaultB],
+  boot_seed: [bootSeed, bootDefaultSeed]
+})
+```
+
+Before we trust the recipe on the median, let us try it on the one statistic whose standard error we already know.
+
+::: {#exr-bs-mean}
+## The mean, with no resampling
+Let $x_1, \ldots, x_n$ be the data, with mean $\bar x$ and *plug-in variance* $\hat\sigma^2 = \frac1n\sum_{i=1}^n (x_i - \bar x)^2$. Let $X^*$ be a single draw from the empirical distribution $\hat F$ of the data, and let $\bar X^* = \frac1n\sum_{i=1}^n x_i^*$ be the mean of a resample $x_1^*, \ldots, x_n^*$.
+
+a. Compute $\mathbb{E}^*[X^*]$ and $\text{Var}^*(X^*)$.
+b. Compute $\mathbb{E}^*[\bar X^*]$ and $\text{Var}^*(\bar X^*)$. Where do you use that the resample is drawn with replacement?
+c. Write down the bootstrap standard error $\text{se}_{\text{boot}}(\bar x)$ of the mean. By what factor does it differ from the usual $s/\sqrt n$, where $s^2 = \frac{1}{n-1}\sum_{i=1}^n (x_i - \bar x)^2$? Evaluate the factor for $n = 25$.
+d. The 25 lifetimes have $\hat\sigma^2 = 0.7536$. Compute $\text{se}_{\text{boot}}(\bar x)$. Then set *Statistic* to *Mean* and $B = 5000$ in [the app](#boot-app), and compare with *Bootstrap SE*.
+:::
+
+You should find
+$$
+\text{se}_{\text{boot}}(\bar x) = \frac{\hat\sigma}{\sqrt n} = \sqrt{\frac{n-1}{n}}\cdot\frac{s}{\sqrt n},
+$$
+which is $0.1736$ for the lifetimes, against $s/\sqrt n = 0.1772$. So for the mean, the bootstrap reproduces the formula we already had, up to a factor of $\sqrt{24/25} = 0.98$. This is reassuring, but it is not yet useful. What makes the bootstrap useful is that nothing in @def-bs-algorithm cares that the statistic is a mean.
+
+::: {#exr-bs-median-app}
+## The median
+Set *Statistic* to *Median* and $B = 5000$ in [the app](#boot-app).
+
+a. Compare *Bootstrap SE* with *True SE*, and with the value that the formula $1/(2 f(m)\sqrt n)$ of @thm-bs-median gives for exponential lifetimes with rate 1.
+b. The bootstrap histogram and the outline from fresh samples are centered at different places. Where is each one centered, and why? Which features of the outline does the bootstrap histogram reproduce, and which can it not possibly reproduce?
+c. The bootstrap histogram is a row of spikes, while the outline is smooth. Why?
+d. Click *Resample again* a few times. By about how much does *Bootstrap SE* change from one click to the next at $B = 5000$? And at $B = 50$?
+:::
+
+You should find a bootstrap standard error of about $0.21$, against the true $0.2019$. The bootstrap got within 6% of the truth without knowing the distribution, the density at the median, or @thm-bs-median!
+
+Notice what it did *not* get right. The bootstrap histogram is centered near our estimate $0.55$, whereas the true sampling distribution is centered near $0.71$. The bootstrap has no way of knowing where the true median is, since if it did we would not need the data. What it imitates is the *spread* and the *shape* of the sampling distribution about its center, and for a standard error the spread is all we need.
+
+## Two sources of error {#sec-bs-errors}
+
+The app reported about $0.21$ and the truth is $0.2019$. Where does the difference come from? There are two places where the bootstrap makes an approximation, and it helps to keep three numbers apart:
+$$
+\underbrace{\text{se}_B}_{\text{what we compute}} \quad\xrightarrow{\;B \to \infty\;}\quad \underbrace{\text{se}_{\text{boot}}}_{\text{the ideal bootstrap}} \quad\approx\quad \underbrace{\text{se}}_{\text{the truth}}.
+$$
+The first approximation replaces the sum over all resamples by $B$ random ones, and we will call its error the *Monte Carlo error*. The second replaces $F$ by $\hat F$, and we will call its error the *statistical error*. To tell them apart we need to know the middle number $\text{se}_{\text{boot}}$ exactly.
+
+### The ideal bootstrap of the median {#sec-bs-exact}
+
+In @exr-bs-count we saw that summing over all resamples is hopeless in general. For the mean we got around it with algebra (@exr-bs-mean). Remarkably, the median can also be done exactly, by counting.
+
+::: {#exr-bs-exact}
+## The median, with no resampling
+Let $n = 2r + 1$ be odd, and let $x_{(1)} < x_{(2)} < \cdots < x_{(n)}$ be the data, sorted. Let $M^*$ be the median of a resample, that is, the $(r+1)$-st smallest of its $n$ draws.
+
+a. Let $N_k$ be the number of the $n$ draws that land on one of the $k$ smallest data points $x_{(1)}, \ldots, x_{(k)}$. What is the distribution of $N_k$?
+b. Show that $M^* \le x_{(k)}$ exactly when $N_k \ge r + 1$.
+c. Conclude that
+$$
+P^*\big(M^* \le x_{(k)}\big) = P\big(\text{Binomial}(n, k/n) \ge r + 1\big),
+$$
+and explain how to get $P^*(M^* = x_{(k)})$ from this. Do these probabilities depend on the values of the data?
+d. For $n = 3$, compute the three probabilities $P^*(M^* = x_{(k)})$. Check your answer by counting, among the 27 resamples of three points, those whose median is the smallest point.
+e. How many terms does the sum for $\text{Var}^*(M^*)$ have now? Compare with @exr-bs-count.
+:::
+
+You should find that the median of a resample is always one of the data points, and that it is $x_{(k)}$ with a probability that depends only on $k$ and $n$. So the ideal bootstrap of the median is a sum of $n$ terms instead of $\binom{2n-1}{n}$. The table shows these probabilities for $n = 25$ next to our sorted lifetimes; outside the rows shown they are below $0.001$.
+
+```{ojs}
+{
+  const pmf = medianBootstrapPmf(bsN)
+  const rows = []
+  let cdf = 0
+  for (let k = 1; k <= bsN; k++) {
+    cdf += pmf[k - 1]
+    if (k >= 6 && k <= 20) rows.push([k, bsData[k - 1].toFixed(2), pmf[k - 1].toFixed(4), cdf.toFixed(4)])
+  }
+  return VM.ui.renderTable({
+    headers: [tex`k`, tex`x_{(k)}`, tex`P^*(M^* = x_{(k)})`, tex`P^*(M^* \le x_{(k)})`],
+    rows,
+    csvHeaders: ["k", "x_(k)", "P*(M* = x_(k))", "P*(M* <= x_(k))"],
+    filename: "bootstrap-median.csv"
+  })
+}
+```
+
+Carrying out the sums $\mathbb{E}^*[M^*] = \sum_k P^*(M^* = x_{(k)})\,x_{(k)}$ and $\text{Var}^*(M^*) = \sum_k P^*(M^* = x_{(k)})\,(x_{(k)} - \mathbb{E}^*[M^*])^2$ over all 25 rows gives
+$$
+\mathbb{E}^*[M^*] = 0.6034, \qquad \text{se}_{\text{boot}} = 0.2146
+$$
+for the 25 lifetimes. This is the number that the app approaches as $B$ grows.
+
+### Monte Carlo error {#sec-bs-montecarlo}
+
+How close is $\text{se}_B$ to $\text{se}_{\text{boot}}$? The replicates $\hat\theta^*_1, \ldots, \hat\theta^*_B$ are i.i.d., and $\text{se}_B$ is their sample standard deviation. So the question is how accurately a sample standard deviation estimates a standard deviation, which has nothing to do with the bootstrap. A standard deviation is not an average, but it is a smooth function of one, and for those we have the [delta method](../estimating-pi/#sec-buffon-estimator): if $V$ is an estimator that is close to $v$, then $\text{Var}(g(V)) \approx g'(v)^2\,\text{Var}(V)$.
+
+::: {#exr-bs-sd}
+## The standard error of a standard error
+Let $Z_1, \ldots, Z_m$ be i.i.d. with mean $\mu$, variance $\tau^2$ and *kurtosis* $\kappa = \mathbb{E}[(Z_1 - \mu)^4]/\tau^4$. Let $S^2 = \frac{1}{m-1}\sum_{i=1}^m (Z_i - \bar Z)^2$ be their sample variance, and $S$ its square root.
+
+a. Suppose for a moment that we knew $\mu$, and consider $V = \frac1m\sum_{i=1}^m (Z_i - \mu)^2$. Show that $\mathbb{E}[V] = \tau^2$ and $\text{Var}(V) = (\kappa - 1)\,\tau^4/m$.
+b. For large $m$ the sample variance $S^2$ behaves like $V$. Apply the delta method with $g(v) = \sqrt v$ to approximate the standard deviation of $S$, and then the *relative error* $\text{SD}(S)/\tau$, in terms of $\kappa$ and $m$.
+c. A normal distribution has $\kappa = 3$. What is the relative error then?
+d. Now let the $Z_i$ be the $B$ bootstrap replicates, so that $S = \text{se}_B$ and $\tau = \text{se}_{\text{boot}}$. If the histogram of the replicates is roughly normal, how many resamples bring the relative error of $\text{se}_B$ down to 5%? To 1%? How many times more resamples does one more correct digit cost?
+:::
+
+You should find
+$$
+\frac{\text{SD}(\text{se}_B)}{\text{se}_{\text{boot}}} \approx \sqrt{\frac{\kappa - 1}{4B}},
+$$
+which is $1/\sqrt{2B}$ when the replicates are roughly normal. So $B = 200$ resamples give the bootstrap standard error to within about 5%, and $B = 5000$ to within 1%. This is the familiar [$N^{-1/2}$ rate](../estimating-pi/#sec-pi-uncertainty), as it must be, since $\text{se}_B$ is a Monte Carlo estimate like any other. @fig-bs-montecarlo shows it for the median of the lifetimes: the running values of $\text{se}_B$ settle on the ideal value $0.2146$, not on the true $0.2019$, and their error falls along a line of slope $-1/2$.
+
+```{ojs}
+//| output: false
+// The analysis figures (convergence and error plots) are static Observable
+// Plot charts with a key under them, as in the other chapters. These
+// functions read chartColors, so every figure built with them redraws on a
+// dark-mode toggle.
+
+// A chart with a key under it (VM.ui.staticKey) and an optional title above.
+// The title is a plain div rather than Plot's own `title` option, which
+// renders an <h2> and so takes the page's section-heading style.
+function bsFigure(chart, key, title) {
+  const figure = document.createElement("div")
+  figure.className = "bs-figure"
+  if (title) {
+    const heading = document.createElement("div")
+    heading.className = "bs-figure-title"
+    heading.textContent = title
+    figure.append(heading)
+  }
+  figure.append(chart, VM.ui.staticKey(key))
+  return figure
+}
+
+// "10⁻³" for 0.001: tick labels for a log axis whose ticks are powers of ten.
+function bsPowerOfTen(value) {
+  const superscripts = {"-": "⁻", "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹"}
+  let exponent = ""
+  for (const ch of String(Math.round(Math.log10(value)))) exponent += superscripts[ch]
+  return `10${exponent}`
+}
+
+// A log axis over [lo, hi] with a tick at each power of ten inside it.
+function bsLogAxis(lo, hi, options) {
+  const ticks = []
+  for (let k = Math.ceil(Math.log10(lo) - 1e-9); k <= Math.floor(Math.log10(hi) + 1e-9); k++) ticks.push(10 ** k)
+  return {type: "log", domain: [lo, hi], ticks, tickFormat: bsPowerOfTen, ...options}
+}
+
+bsFigureHeight = 240
+
+// Running values: one line per run against the count, and a horizontal rule
+// for each of `rules`, {label, value, color, dash}.
+function bsRunsFigure({counts, runs, rules, title, xLabel, yLabel, yDomain}) {
+  const rows = []
+  for (let r = 0; r < runs.length; r++) {
+    for (let i = 0; i < counts.length; i++) rows.push({run: r, n: counts[i], value: runs[r][i]})
+  }
+  const runColor = VM.plotting.alpha(chartColors.fn, 0.6)
+  const marks = [Plot.line(rows, {x: "n", y: "value", z: "run", stroke: runColor, strokeWidth: 1.5, clip: true})]
+  const key = [{label: "Independent runs", stroke: runColor, strokeWidth: 1.5}]
+  for (const rule of rules) {
+    marks.push(Plot.ruleY([rule.value], {stroke: rule.color, strokeWidth: 2, strokeDasharray: rule.dash}))
+    key.push({label: rule.label, stroke: rule.color, strokeWidth: 2, strokeDasharray: rule.dash})
+  }
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: bsFigureHeight, marginLeft: 50, marginBottom: 40,
+    x: bsLogAxis(counts[0], counts[counts.length - 1], {label: xLabel, labelAnchor: "center", tickFormat: "~s"}),
+    y: {domain: yDomain, label: yLabel},
+    marks
+  }))
+  return bsFigure(chart, key, title)
+}
+
+// Error against a count on log-log axes. Each of `series` is {label, token,
+// points}, with points [{n, error, lo, hi}]: the RMS error as a line with
+// dots, over the band between lo and hi (the middle 80% of runs).
+// `references` are slopes to compare with, {label, order, at}: a muted line
+// of slope -order starting at height `at` on the left edge, labelled at its
+// right end. The axes are xDomain and yDomain; anything outside is clipped.
+function bsRateFigure({series, references, xDomain, yDomain, xLabel, yLabel, title, height = bsFigureHeight}) {
+  const marks = []
+  const key = []
+  for (const s of series) {
+    const color = chartColors[s.token]
+    const bandColor = VM.plotting.alpha(color, 0.15)
+    // A log axis can't show zero: clamp the band's lower edge to the floor.
+    const band = []
+    for (const p of s.points) band.push({n: p.n, lo: Math.max(p.lo, yDomain[0]), hi: p.hi})
+    marks.push(Plot.areaY(band, {x: "n", y1: "lo", y2: "hi", fill: bandColor, clip: true}))
+    marks.push(Plot.line(s.points, {x: "n", y: "error", stroke: color, strokeWidth: 2, clip: true}))
+    marks.push(Plot.dot(s.points, {x: "n", y: "error", fill: color, r: 2, clip: true}))
+    key.push({label: s.label, marks: [
+      {mark: "area", fill: bandColor},
+      {mark: "line", stroke: color, strokeWidth: 2},
+      {mark: "dot", fill: color, r: 2}
+    ]})
+  }
+  for (const ref of references) {
+    const ends = [
+      {n: xDomain[0], error: ref.at},
+      {n: xDomain[1], error: ref.at * (xDomain[1] / xDomain[0]) ** -ref.order}
+    ]
+    marks.push(Plot.line(ends, {x: "n", y: "error", stroke: chartColors.muted, strokeWidth: 1, strokeDasharray: "2,3", clip: true}))
+    marks.push(Plot.text([ends[1]], {x: "n", y: "error", text: () => ref.label, textAnchor: "start", dx: 4, fill: chartColors.muted}))
+  }
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height, marginLeft: 50, marginRight: 44, marginBottom: 40,
+    x: bsLogAxis(xDomain[0], xDomain[1], {label: xLabel, labelAnchor: "center", tickFormat: "~s"}),
+    y: bsLogAxis(yDomain[0], yDomain[1], {label: yLabel}),
+    marks
+  }))
+  return bsFigure(chart, key, title)
+}
+```
+
+```{ojs}
+//| output: false
+// The ideal bootstrap of the median of the lifetimes, and the truth.
+bsExact = exactMedianBootstrap(bsData)
+bsTrueMedian = exponentialTruth("Median", bsN)
+
+// Log-spaced numbers of resamples up to 5000. Fixed seeds, so the figure is
+// the same on every load.
+bsRunCounts = checkpoints(5000, 24)
+bsRuns = runningMedianSE(VM.sampling.seededRandom(10), bsData, bsRunCounts, 8)
+bsMcCounts = checkpoints(5000)
+bsMcErrors = monteCarloErrors(runningMedianSE(VM.sampling.seededRandom(11), bsData, bsMcCounts, 100), bsMcCounts, bsExact.se)
+```
+
+:::: {#fig-bs-montecarlo}
+
+```{ojs}
+bsRunsFigure({
+  counts: bsRunCounts, runs: bsRuns, title: "Running bootstrap standard error", xLabel: "Resamples (B)", yLabel: "se",
+  yDomain: [0.1, 0.32],
+  rules: [
+    {label: "Ideal bootstrap", value: bsExact.se, color: chartColors.alt, dash: "6,4"},
+    {label: "Truth", value: bsTrueMedian.se, color: chartColors.ink, dash: "2,3"}
+  ]
+})
+```
+
+```{ojs}
+bsRateFigure({
+  series: [{label: "RMS error, with the middle 80% of runs", token: "fn", points: bsMcErrors}],
+  references: [{label: "B⁻¹ᐟ²", order: 0.5, at: 0.09}],
+  xDomain: [10, 5000], yDomain: [1e-4, 0.2], xLabel: "Resamples (B)", yLabel: "|se_B − ideal|", title: "Monte Carlo error"
+})
+```
+
+The bootstrap standard error of the median of the 25 lifetimes: 8 runs, and the error over 100 runs.
+
+::::
+
+### Statistical error {#sec-bs-statistical}
+
+The Monte Carlo error is the harmless one of the two: we know its size, and we can make it as small as we like by waiting longer. But look again at the first chart of @fig-bs-montecarlo. However long we wait, the runs converge to $0.2146$, and the truth is $0.2019$. This gap is the statistical error. It is there because the bootstrap world was built from 25 data points, and another 25 data points would have built a slightly different one. How large is it? For the mean we can find out, with the computation we have just done.
+
+::: {#exr-bs-stat}
+## Resamples are not data
+Let $x_1, \ldots, x_n$ be i.i.d. draws from a distribution with standard deviation $\sigma$ and kurtosis $\kappa$, the fourth central moment divided by $\sigma^4$. Let $\text{se} = \sigma/\sqrt n$ be the true standard error of their mean, and let $\text{se}_{\text{boot}}$ be the ideal bootstrap standard error of the mean, the limit of $\text{se}_B$ as $B \to \infty$, which you found in @exr-bs-mean.
+
+a. Use your answer to @exr-bs-sd (b), this time with the *data* in the role of the $Z_i$, to approximate the relative error $\text{SD}(\text{se}_{\text{boot}})/\text{se}$ in terms of $\kappa$ and $n$.
+b. The exponential distribution has $\kappa = 9$. Evaluate the relative error for $n = 25$ exponential lifetimes.
+c. We bootstrap the mean of the 25 lifetimes with $B = 200$ resamples. Which is larger, the Monte Carlo error or the statistical error? What do we gain by raising $B$ to $10^6$?
+d. How many lifetimes would we need to bring the relative error in (b) down to 5%?
+e. Set *Statistic* to *Variance (plug-in)* and $B = 5000$ in [the app](#boot-app), and compare *Bootstrap SE* with *True SE*. Does clicking *Resample again* bring them closer?
+:::
+
+You should find that the relative statistical error is about $\sqrt{(\kappa - 1)/(4n)}$, the same formula as for the Monte Carlo error, with the number of data points $n$ in place of the number of resamples $B$. For 25 exponential lifetimes it is $\sqrt{2/25} \approx 28\%$! We would need 800 lifetimes to bring it down to 5%, where 200 resamples do the same for the Monte Carlo error. Part (e) shows how bad it can get: the bootstrap standard error of the variance is about $0.27$, half of the true $0.55$, and it stays there however often we resample. The standard error of a variance depends on the fourth moment of $F$, which is driven by rare, very long lifetimes, and our 25 lifetimes happen to contain none.
+
+::: {.callout-important title="Two errors"}
+The Monte Carlo error of the bootstrap falls like $B^{-1/2}$ in the number of resamples, and we can make it as small as we like. The statistical error depends only on the $n$ data points, and no amount of resampling reduces it. Resamples are not new data.
+:::
+
+So there is no point in taking $B$ much larger than is needed to push the Monte Carlo error below the statistical one; a few hundred resamples are enough for a standard error [@efron1993]. @fig-bs-statistical shows the statistical error for the mean and for the median. For each sample size $n$ it draws 300 samples of exponential lifetimes, computes the ideal bootstrap standard error of each one exactly, by @exr-bs-mean and @exr-bs-exact, and compares it with the true standard error.
+
+```{ojs}
+//| output: false
+// Odd sample sizes from 11 to 1001, log-spaced (the exact bootstrap median
+// needs an odd n), and 300 samples at each. A fixed seed.
+bsSizes = {
+  const sizes = []
+  for (const c of checkpoints(1000, 6)) {
+    if (c % 2 === 0) sizes.push(c + 1)
+    else sizes.push(c)
+  }
+  return sizes
+}
+bsStatErrors = statisticalErrors(VM.sampling.seededRandom(21), bsSizes, 300)
+bsStatSeries = [
+  {label: "Mean", token: "fn", points: bsStatErrors.mean},
+  {label: "Median", token: "warn", points: bsStatErrors.median}
+]
+```
+
+:::: {#fig-bs-statistical}
+
+<div class="ojs-chart-block ojs-svg-block">
+
+```{ojs}
+bsRateFigure({
+  series: bsStatSeries,
+  references: [{label: "n⁻¹ᐟ⁴", order: 0.25, at: 0.9}, {label: "n⁻¹ᐟ²", order: 0.5, at: 0.2}],
+  xDomain: [10, 1100], yDomain: [0.005, 1.5], xLabel: "Data points (n)", yLabel: "|se_boot / se − 1|", height: 320
+})
+```
+
+```{ojs}
+{
+  const stats = []
+  for (const s of bsStatSeries) {
+    stats.push({label: s.label, value: `order ≈ ${convergenceFit(s.points).order.toFixed(2)}`,
+      title: "minus the slope of the least-squares line through the log-log points"})
+  }
+  return VM.ui.statRow(stats)
+}
+```
+
+</div>
+
+Relative error of the ideal bootstrap standard error for exponential lifetimes: the RMS over 300 samples, with the middle 80% of samples.
+
+::::
+
+::: {#exr-bs-stat-figure}
+## Reading the figure
+a. Read off from @fig-bs-statistical the typical relative error of the bootstrap standard error of the *mean* at $n = 100$, and compare it with your formula from @exr-bs-stat (a) for the exponential distribution, which has kurtosis 9.
+b. Compare the fitted order for the mean with the rate that your formula predicts.
+c. Now look at the median. How large is its typical relative error at $n = 25$? Was the 6% we saw in @exr-bs-median-app (a) typical, or were we lucky?
+d. Compare the two fitted orders. By what factor must $n$ grow to halve the statistical error for the mean? And for the median?
+:::
+
+You should find that the mean follows the formula, with an error falling like $n^{-1/2}$. The median does not! Its bootstrap standard error is typically off by about 40% at $n = 25$, so the 6% in the app was luck, and its error falls only like $n^{-1/4}$, which is a theorem [@hall1988]. Halving it takes sixteen times as much data. The reason is the one we met in @exr-bs-formula (c): the standard error of a median depends on the density at the median, and a density is hard to learn from data, whether we estimate it ourselves or let the bootstrap do it for us. The bootstrap spares us the formula, but it cannot spare us the difficulty of the problem.
+
+## Bias {#sec-bs-bias}
+
+A standard error measures the spread of an estimator about its own mean. It says nothing about whether that mean is in the right place, which is the question of [bias](../estimating-pi/#sec-buffon-estimator). The bootstrap principle applies to bias just as well as to spread. Suppose that the quantity we are after is a feature $\theta = t(F)$ of the unknown distribution, and that our estimate is the same feature of the empirical distribution, $\hat\theta = t(\hat F)$. Such a $\hat\theta$ is called the *plug-in* estimate; the sample mean and the sample median are both of this kind. In the real world the bias is $\mathbb{E}_F[\hat\theta] - \theta$, and we cannot compute it. In the bootstrap world the "population" is $\hat F$, the "true value" is $\hat\theta$ and the "estimate" is $\hat\theta^*$, and so we can.
+
+::: {#def-bs-bias}
+## The bootstrap estimate of bias
+The *bootstrap estimate of the bias* of a plug-in estimate $\hat\theta$ is
+$$
+\text{bias}_{\text{boot}}(\hat\theta) = \mathbb{E}^*[\hat\theta^*] - \hat\theta,
+$$
+and with $B$ resamples it is approximated by the mean of the replicates minus $\hat\theta$.
+:::
+
+Let us try it on an estimator whose bias we know.
+
+::: {#exr-bs-bias}
+## The plug-in variance
+Let $x_1, \ldots, x_n$ be i.i.d. draws from a distribution $F$ with mean $\mu$ and variance $\sigma^2$, and let $\hat\sigma^2 = \frac1n\sum_{i=1}^n (x_i - \bar x)^2$ be the plug-in variance, the variance of the empirical distribution $\hat F$.
+
+a. Use $\sum_i (x_i - \bar x)^2 = \sum_i (x_i - \mu)^2 - n\,(\bar x - \mu)^2$ to show that $\mathbb{E}_F[\hat\sigma^2] = \frac{n-1}{n}\,\sigma^2$. What is the bias of $\hat\sigma^2$?
+b. Part (a) holds for every distribution with a finite variance, and $\hat F$ is one. Let $\hat\sigma^{2*}$ be the plug-in variance of a resample. Without any further computation, write down $\mathbb{E}^*[\hat\sigma^{2*}]$ and the bootstrap estimate of the bias of $\hat\sigma^2$.
+c. Correct $\hat\sigma^2$ by subtracting its estimated bias. What is the bias of the corrected estimator? How fast does it shrink with $n$, compared with the bias in (a)?
+d. The unbiased estimator of $\sigma^2$ is $s^2 = \hat\sigma^2/(1 - 1/n)$. Expand $1/(1 - 1/n)$ in powers of $1/n$ and compare with your corrected estimator in (c). What has the bootstrap found?
+e. The 25 lifetimes have $\hat\sigma^2 = 0.7536$. Compute the bootstrap estimate of bias from (b). Then set *Statistic* to *Variance (plug-in)* and $B = 5000$ in [the app](#boot-app) and compare with *Bootstrap bias*. Is the difference within Monte Carlo error? (The mean of $B$ replicates has standard error $\text{se}_B/\sqrt B$.)
+:::
+
+You should find that the bootstrap estimate of bias is $-\hat\sigma^2/n$, which is $-0.030$ for the lifetimes, and that we got it without drawing a single resample. Part (b) is the bootstrap principle used as a proof technique: an identity that holds for every $F$ holds in particular for $\hat F$, and so it can be carried into the bootstrap world as it stands. The corrected estimator is $(1 + 1/n)\,\hat\sigma^2$, with a bias of $-\sigma^2/n^2$ instead of $-\sigma^2/n$. So the bootstrap has found the first term of the geometric series $1 + 1/n + 1/n^2 + \cdots$ that turns $\hat\sigma^2$ into $s^2$, and one round of correction lowers the order of the bias from $1/n$ to $1/n^2$.
+
+::: {#rem-bs-bias .remark}
+## Correct with care
+An estimate of bias has a statistical error of its own, and it can be larger than the bias. For the median of the lifetimes the ideal bootstrap gives $\mathbb{E}^*[M^*] - 0.55 = 0.6034 - 0.55 = 0.053$, whereas by @exr-bs-truth the true bias is $0.7127 - 0.6931 = 0.020$. The sign is right, but the size is off by a factor of more than two. Subtracting a noisy estimate of a small bias can easily increase the mean squared error, so in practice the bootstrap estimate of bias is used more often as a warning than as a correction.
+:::
+
+## Confidence intervals {#sec-bs-intervals}
+
+With a standard error in hand, the simplest confidence interval is the one we have used [since the first chapter](../estimating-pi/#sec-pi-uncertainty),
+$$
+\hat\theta \pm 1.96\,\text{se}_{\text{boot}}(\hat\theta).
+$$
+For the median of the lifetimes it is $0.55 \pm 1.96 \times 0.2146$, or $[0.13, 0.97]$. But this *normal interval* assumes that the sampling distribution of $\hat\theta$ is roughly normal, and the bootstrap histogram in [the app](#boot-app) offers more than a standard deviation: it is an estimate of the whole shape of the sampling distribution, skewness included. Why not read the interval off the histogram?
+
+::: {#def-bs-percentile}
+## The percentile interval
+Let $q^*_\alpha$ be the $\alpha$-quantile of the bootstrap distribution of $\hat\theta^*$, the smallest value $t$ with $P^*(\hat\theta^* \le t) \ge \alpha$. The 95% *percentile interval* is
+$$
+\big[\,q^*_{0.025},\; q^*_{0.975}\,\big],
+$$
+and with $B$ resamples its endpoints are approximated by the 2.5% and 97.5% quantiles of the $B$ replicates.
+:::
+
+How do we know that an interval built this way covers the true value 95% of the time? In general this is a hard question. For the median, the exact bootstrap distribution of @exr-bs-exact lets us answer it completely.
+
+::: {#exr-bs-percentile}
+## The percentile interval for the median
+Let $x_{(1)} < \cdots < x_{(25)}$ be the 25 lifetimes, sorted, with $x_{(8)} = 0.23$ and $x_{(18)} = 1.12$. Let $M^*$ be the median of a resample. Its exact bootstrap distribution ([the table](#sec-bs-exact)) has
+$$
+P^*(M^* \le x_{(7)}) = 0.0096, \quad P^*(M^* \le x_{(8)}) = 0.0299, \quad P^*(M^* \le x_{(17)}) = 0.9701, \quad P^*(M^* \le x_{(18)}) = 0.9904.
+$$
+
+a. Find the 95% percentile interval of @def-bs-percentile for the median. Why are its endpoints data points?
+b. Now go back to the real world. Suppose that the lifetimes are i.i.d. from a continuous distribution $F$ with median $m$, and let $K$ be the number of the 25 lifetimes that are below $m$. What is the distribution of $K$? Does it depend on $F$?
+c. Show that the interval $[x_{(8)}, x_{(18)}]$ contains $m$ exactly when $8 \le K \le 17$.
+d. Given that $P(K \le 7) = 0.0216$, find the probability that the interval contains $m$. For which distributions $F$ is your answer valid?
+e. Set *Statistic* to *Median* in [the app](#boot-app). Compare *95% percentile* with your interval in (a) at $B = 200$ and at $B = 5000$, clicking *Resample again* a few times at each.
+:::
+
+You should find the interval $[x_{(8)}, x_{(18)}] = [0.23, 1.12]$, and that it contains the true median with probability $1 - 2 \times 0.0216 = 95.7\%$, whatever the continuous distribution $F$ is! Without being told to, the bootstrap has rediscovered a classical interval for the median, which is built from the binomial distribution in exactly this way. Compare it with the normal interval $[0.13, 0.97]$: the percentile interval is not symmetric about $0.55$, and it reaches further to the right, where the data are sparser. Both contain $\ln 2 \approx 0.693$.
+
+Not every statistic is so well behaved. For most of them the coverage of the percentile interval is only approximately 95%, with an error that shrinks as $n$ grows, and there are refinements of it with a smaller error [@efron1993]. Part (e) points at a more practical matter: at $B = 200$ the endpoints jump about from click to click.
+
+::: {#exr-bs-quantile}
+## Intervals need more resamples
+Let $q$ be the 2.5% quantile of the bootstrap distribution of $\hat\theta^*$, and suppose for simplicity that each replicate falls below $q$ with probability exactly $0.025$. Let $L$ be the number of the $B$ replicates that fall below $q$.
+
+a. What is the distribution of $L$? Find the mean and the standard deviation of the fraction $L/B$.
+b. Evaluate the relative error $\text{SD}(L/B)/0.025$ at $B = 200$ and at $B = 5000$. Compare with the relative error of $\text{se}_B$ at the same values of $B$, from @exr-bs-sd (d).
+c. How many of $B = 200$ replicates do you expect below $q$? Why is that too few to locate $q$?
+:::
+
+You should find a relative error of about $6.2/\sqrt B$, which is 44% at $B = 200$ and still 9% at $B = 5000$, almost nine times the relative error of the standard error. The rate is $B^{-1/2}$ as always, but the constant is much worse, because the interval is read off the tails of the histogram, where replicates are rare: of 200 replicates only 5 fall below $q$. So a percentile interval needs thousands of resamples where a standard error needs hundreds.
+
+## When the bootstrap fails {#sec-bs-fails}
+
+So far the bootstrap has worked every time we tried it. Is there a reason to expect this? For the mean, there is a theorem.
+
+::: {#thm-bs-consistency}
+## The bootstrap of the mean is consistent
+Let $X_1, X_2, \ldots$ be i.i.d. with mean $\mu$ and finite variance $\sigma^2$, and let $\Phi$ be the standard normal distribution function. Then, with probability one,
+$$
+\sup_t\, \Big|\, P^*\big(\sqrt n\,(\bar X^* - \bar X) \le t\big) - \Phi(t/\sigma) \,\Big| \longrightarrow 0
+$$
+as $n \to \infty$ [@bickel1981].
+:::
+
+By the central limit theorem, $\Phi(t/\sigma)$ is also the limit of $P(\sqrt n\,(\bar X - \mu) \le t)$. So the theorem says that the resample mean fluctuates about the sample mean, in the bootstrap world, in the same way as the sample mean fluctuates about the true mean in the real world. Similar theorems hold for smooth functions of means and for quantiles such as the median. But all of them have hypotheses, and it is instructive to see what happens when the hypotheses fail.
+
+Here is the standard example. Suppose that $X_1, \ldots, X_n$ are uniformly distributed on $[0, \theta]$, and that we want to estimate the unknown endpoint $\theta$. The natural estimate is the largest observation, $\hat\theta = \max_i X_i$.
+
+::: {#exr-bs-max}
+## The maximum
+Let $X_1, \ldots, X_n$ be i.i.d. uniform on $[0, \theta]$ and $\hat\theta = \max_i X_i$. Let $\hat\theta^*$ be the maximum of a resample of $x_1, \ldots, x_n$.
+
+a. In the real world, show that $P\big(n\,(\theta - \hat\theta)/\theta > t\big) = (1 - t/n)^n$ for $0 \le t \le n$. What is the limit as $n \to \infty$? What is $P(\hat\theta = \theta)$?
+b. In the bootstrap world, find $P^*(\hat\theta^* = \hat\theta)$. What is its limit as $n \to \infty$? Compare with @exr-bs-leftout.
+c. By the bootstrap principle, the distribution of $n\,(\hat\theta - \hat\theta^*)/\hat\theta$ in the bootstrap world should imitate that of $n\,(\theta - \hat\theta)/\theta$ in the real world. Compare the two at $0$, using (a) and (b). Does more data help?
+d. What is the upper endpoint of the 95% percentile interval (@def-bs-percentile) for $\theta$? What is the probability that the interval contains $\theta$?
+e. Set *Statistic* to *Maximum* in [the app](#boot-app). The lifetimes are exponential, not uniform, but look at the bootstrap histogram, and compare *Bootstrap SE* with *True SE*.
+:::
+
+You should find that a resample contains the largest data point with probability $1 - (1 - 1/n)^n$, which tends to $1 - e^{-1} \approx 0.632$. So in the bootstrap world the estimate is *exactly right* almost two times out of three, whereas in the real world it is never exactly right: the gap $n\,(\theta - \hat\theta)/\theta$ has a continuous distribution, which tends to the exponential distribution with rate 1. And this does not improve with more data, since $0.632$ is the limit. @fig-bs-max shows the two distribution functions for a sample of $n = 50$ uniform points.
+
+The consequences are as bad as they could be. The upper endpoint of the percentile interval is the largest data point, which is always below $\theta$. So the "95%" interval contains the true value with probability zero!
+
+```{ojs}
+//| output: false
+// A sample of 50 uniform points on [0, 1], and the bootstrap distribution of
+// the scaled gap n (thetaHat - T*) / thetaHat between its maximum thetaHat
+// and the maximum T* of a resample: non-parametric (resample the data) and
+// parametric (draw from Uniform(0, thetaHat)). Fixed seeds.
+bsMaxN = 50
+bsMaxData = uniformSample(VM.sampling.seededRandom(31), bsMaxN, 1)
+bsMaxGrid = {
+  const grid = []
+  for (let k = 0; k <= 300; k++) grid.push(k / 50)
+  return grid
+}
+bsMaxNonparametric = empiricalCdf(maxBootstrap(VM.sampling.seededRandom(32), bsMaxData, 4000), bsMaxGrid)
+bsMaxParametric = empiricalCdf(maxParametricBootstrap(VM.sampling.seededRandom(33), bsMaxData, 4000), bsMaxGrid)
+
+// The distribution function of the scaled gap: the truth, the bootstrap, and
+// (with `parametric`) the parametric bootstrap.
+function bsMaxFigure(parametric) {
+  const truth = [], nonparametric = [{t: 0, cdf: 0}], fitted = []
+  for (let k = 0; k < bsMaxGrid.length; k++) {
+    const t = bsMaxGrid[k]
+    truth.push({t, cdf: maxTruthCdf(t, bsMaxN)})
+    nonparametric.push({t, cdf: bsMaxNonparametric[k]})
+    fitted.push({t, cdf: bsMaxParametric[k]})
+  }
+  const marks = [
+    Plot.line(nonparametric, {x: "t", y: "cdf", stroke: chartColors.warn, strokeWidth: 2, curve: "step-after"})
+  ]
+  const key = [{label: "Bootstrap", stroke: chartColors.warn, strokeWidth: 2}]
+  if (parametric) {
+    marks.push(Plot.line(fitted, {x: "t", y: "cdf", stroke: chartColors.fn, strokeWidth: 2}))
+    key.push({label: "Parametric bootstrap", stroke: chartColors.fn, strokeWidth: 2})
+  }
+  marks.push(Plot.line(truth, {x: "t", y: "cdf", stroke: chartColors.ink, strokeWidth: 2, strokeDasharray: "6,4"}))
+  key.push({label: "Truth", stroke: chartColors.ink, strokeWidth: 2, strokeDasharray: "6,4"})
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: 280, marginLeft: 50, marginBottom: 40,
+    x: {domain: [0, 6], label: "scaled gap t", labelAnchor: "center"},
+    y: {domain: [0, 1], label: "P(gap ≤ t)"},
+    marks
+  }))
+  return bsFigure(chart, key)
+}
+```
+
+:::: {#fig-bs-max}
+
+```{ojs}
+bsMaxFigure(false)
+```
+
+Distribution functions of the scaled gap $n\,(\theta - \hat\theta)/\theta$ and of its bootstrap version $n\,(\hat\theta - \hat\theta^*)/\hat\theta$, for $n = 50$ uniform points.
+
+::::
+
+What went wrong? The maximum depends on what $F$ does at the very edge of the data and beyond it, and that is exactly the part of $F$ about which $\hat F$ knows nothing. The empirical distribution puts probability $1/n$ on the largest data point, where $F$ puts none, and it puts no probability beyond it, where the true endpoint is. For a mean or a median the difference between $F$ and $\hat F$ is averaged out over many data points, but the maximum hangs on a single one. So the sample is *not* to the population as the resample is to the sample, and the bootstrap principle has nothing to stand on.
+
+Notice how quietly the bootstrap fails. The recipe runs as before, the histogram looks like a histogram, and the output gives no sign that anything is wrong. Nothing in the bootstrap checks its own hypotheses; that is left to us.
+
+## The parametric bootstrap {#sec-bs-parametric}
+
+The bootstrap principle told us to replace the unknown $F$ by an estimate of it, and so far the estimate has been the empirical distribution $\hat F$, which assumes nothing about $F$. But sometimes we do know something. If we are willing to assume that $F$ belongs to a family of distributions $F_\theta$, with only the parameter $\theta$ unknown, then there is another natural estimate of $F$: the member $F_{\hat\theta}$ of the family that fits the data best.
+
+::: {#def-bs-parametric}
+## The parametric bootstrap
+Fit the model to the data to get $\hat\theta$. A *parametric resample* is a sample of $n$ independent draws from the fitted distribution $F_{\hat\theta}$. Replicates, the bootstrap standard error, the estimate of bias and the percentile interval are defined as before, with parametric resamples in place of resamples of the data.
+:::
+
+By contrast, the bootstrap of the earlier sections is called *non-parametric*. A parametric resample is not made of the data points. It consists of new values, which can fall between the data points and beyond them. Let us see what this does for the maximum.
+
+::: {#exr-bs-parametric-max}
+## Rescuing the maximum
+As in @exr-bs-max, $X_1, \ldots, X_n$ are i.i.d. uniform on $[0, \theta]$ and $\hat\theta = \max_i X_i$. Now let $\hat\theta^*$ be the maximum of a parametric resample, that is, of $n$ independent draws from the uniform distribution on $[0, \hat\theta]$.
+
+a. Find the distribution of $\hat\theta^*/\hat\theta$ in the bootstrap world, and of $\hat\theta/\theta$ in the real world. What do you notice?
+b. Conclude that $n\,(\hat\theta - \hat\theta^*)/\hat\theta$ has exactly the same distribution in the bootstrap world as $n\,(\theta - \hat\theta)/\theta$ has in the real world. Which property of the uniform family makes this work?
+c. Use $P(\hat\theta/\theta \le c) = c^n$ to show that $\big[\hat\theta,\; \hat\theta \cdot 0.05^{-1/n}\big]$ is an exact 95% confidence interval for $\theta$. Evaluate it for $n = 50$ and $\hat\theta = 0.983$.
+d. Did you need any random numbers?
+:::
+
+You should find that the ratio $\hat\theta/\theta$ has the same distribution whatever $\theta$ is, so the bootstrap world built on $\hat\theta$ is an exact copy of the real world, scaled by $\hat\theta/\theta$. Here the parametric bootstrap makes no statistical error at all! @fig-bs-parametric adds it to @fig-bs-max. The sample in the figure has $\hat\theta = 0.983$, and the interval $[0.983, 1.044]$ contains the true endpoint $\theta = 1$.
+
+:::: {#fig-bs-parametric}
+
+```{ojs}
+bsMaxFigure(true)
+```
+
+The same as @fig-bs-max, with the parametric bootstrap from the uniform distribution on $[0, \hat\theta]$.
+
+::::
+
+So should we always fit a model? The parametric bootstrap bought its accuracy with an assumption, and an assumption can be wrong.
+
+::: {#exr-bs-parametric-wrong}
+## The price of a model
+We model lifetimes $x_1, \ldots, x_n$ as exponential with rate $\lambda$, fit $\hat\lambda = 1/\bar x$, and bootstrap the mean $\bar x$. Recall that the exponential distribution with rate $\lambda$ has mean $1/\lambda$ and variance $1/\lambda^2$.
+
+a. Find the parametric bootstrap standard error of $\bar x$ exactly, in terms of $\bar x$ and $n$. Evaluate it for the 25 lifetimes, which have $\bar x = 0.8756$, and compare with the non-parametric $\text{se}_{\text{boot}}(\bar x)$ of @exr-bs-mean (d).
+b. Now suppose that the data are in fact uniform on $[0, 1]$, with mean $1/2$ and variance $1/12$, but that we fit the exponential model all the same. For large $n$, what do $\sqrt n$ times the parametric and the non-parametric bootstrap standard errors of $\bar x$ approach? What is their ratio?
+c. Which of the two is right in (b)? Does more data fix the other one? Do more resamples?
+:::
+
+You should find that the parametric bootstrap standard error of the mean is $\bar x/\sqrt n$. For our lifetimes, which really are exponential, it is $0.1751$, almost the same as the non-parametric $0.1736$. For uniform data it is too large by a factor of $\sqrt 3 \approx 1.73$ at every sample size, while the non-parametric bootstrap gets it right. So the parametric bootstrap trades the statistical error of $\hat F$ for the error of the model. When the model is right, this is a good trade, and it can rescue statistics such as the maximum that the data alone cannot handle. When the model is wrong, the answer is wrong, and neither more data nor more resamples will repair it.
+
+## Summary
+
+- In [A standard error without a formula](#sec-bs-problem) we saw that the standard error of an average is a formula plus a plug-in estimate, and that already for the median the formula needs the unknown density at the unknown median.
+- In [Resampling](#sec-bs-resample) we met the bootstrap principle: replace the unknown distribution by the empirical distribution of the data, and estimate the [standard error](#sec-bs-se) by the spread of the statistic over resamples. There are far too many resamples to list, so we sample them, which is the Monte Carlo principle applied to the data. For the mean this reproduces $s/\sqrt n$, and for the median of the lifetimes it gave $0.21$ against the true $0.20$.
+- In [Two sources of error](#sec-bs-errors) we separated the Monte Carlo error, which falls like $B^{-1/2}$ and is ours to control, from the statistical error, which is fixed by the data. The delta method gave both for the mean, and the [exact bootstrap of the median](#sec-bs-exact) showed that the statistical error of the median falls only like $n^{-1/4}$.
+- In [Bias](#sec-bs-bias) we carried an identity into the bootstrap world to estimate the bias of the plug-in variance without resampling, and saw that one correction lowers the bias from order $1/n$ to order $1/n^2$.
+- In [Confidence intervals](#sec-bs-intervals) we read an interval off the bootstrap histogram. For the median it is an interval between two order statistics whose coverage, 95.7% for $n = 25$, does not depend on the distribution, and it needs thousands of resamples rather than hundreds.
+- In [When the bootstrap fails](#sec-bs-fails) we saw that a resample contains the largest data point with probability $1 - e^{-1}$, so that the bootstrap of a maximum is wrong at every sample size, and its 95% interval never contains the truth.
+- In [The parametric bootstrap](#sec-bs-parametric) we resampled from a fitted model instead of from the data. This is exact for the maximum of uniform data, and off by a factor of $\sqrt 3$ when the model is wrong.
+
+The next chapter, [Particle filters](../particle-filters/), resamples too: not data points with equal probabilities, but weighted samples, in proportion to their weights.
+
+## References
+
+::: {#refs}
+:::
