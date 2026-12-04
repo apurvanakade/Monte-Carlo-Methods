@@ -23,7 +23,7 @@ Quarto renders the site; Node (`npm install`, for mathjs) is needed only for `np
 ## Source vs. generated output
 
 - `docs/` is local build output and is **not tracked** (`.gitignore`). Never commit it.
-- Publishing: a push to `main` runs `.github/workflows/publish.yml`, which renders the site (via the shared `.github/actions/render` composite: pinned Quarto, then `quarto render`) and force-pushes `docs/` to the orphan `gh-pages` branch, which Pages serves directly (Pages source: branch `gh-pages`, `/`). The publish step also writes the `CNAME` file (`cname: montecarlomethods.com`): the orphan push would otherwise drop it and, with it, the custom domain on every release. The domain is written in three places that change together: that `cname:` and both `site-url:`s in `_quarto.yml` (`website:` and `mathviz.share:`). Don't add a workflow triggered by the `gh-pages` push: a push made with `GITHUB_TOKEN` never triggers another workflow. `pr-check.yml` runs the same render on every PR into `develop`, then `npm test`, and attaches the site as a downloadable `site` artifact. When bumping Quarto locally, bump the `version:` pin in the composite too.
+- Publishing: a push to `main` runs `.github/workflows/publish.yml`, which renders the site (via the shared `.github/actions/render` composite: pinned Quarto, then `quarto render`) and force-pushes `docs/` to the orphan `gh-pages` branch, which Pages serves directly (Pages source: branch `gh-pages`, `/`). The publish step also writes the `CNAME` file (`cname: montecarlomethods.com`): the orphan push would otherwise drop it and, with it, the custom domain on every release. The domain is written in four places that change together: that `cname:`, both `site-url:`s in `_quarto.yml` (`website:` and `mathviz.share:`), and `robots.txt` (its header comment and `Sitemap:` line). Don't add a workflow triggered by the `gh-pages` push: a push made with `GITHUB_TOKEN` never triggers another workflow. `pr-check.yml` runs the same render on every PR into `develop`, then `npm test`, and attaches the site as a downloadable `site` artifact. When bumping Quarto locally, bump the `version:` pin in the composite too.
 - `_extensions/apurvanakade/mathviz/` is the installed upstream release, managed by `scripts/update-mathviz.sh`. It is **not tracked** (`.gitignore`): the hook installs it before every render and `npm test` (`pretest`). **Never edit it** — the next update overwrites it. A bug in it is fixed in mathviz (see "Contributing to mathviz").
 - Apps are OJS cells in their chapters; no D3/precomputed-JSON apps.
 
@@ -42,6 +42,9 @@ chapters/<slug>/ one folder per published page, chapters/<slug>/index.qmd (+ met
 drafts/<slug>/   draft: true pages, same shape; publishing one = git mv drafts/<slug> chapters/<slug> + a sidebar line
 scripts/         update-mathviz.sh (the pre-render hook), load-vm.mjs (loads mathviz for the tests), analytics.test.js
 references.bib   the bibliography; each page prints its own cited entries under a `## References` heading
+robots.txt       copied to the site root (`project.resources`): search engines allowed; AI crawlers, AI search indexes
+                 and AI assistants' on-request fetchers (ChatGPT-User, Claude-User, ...) disallowed. Keep its Sitemap line
+                 in step with `site-url`
 ```
 
 ## mathviz
