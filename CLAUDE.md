@@ -42,6 +42,9 @@ chapters/<slug>/ one folder per published page, chapters/<slug>/index.qmd (+ met
 drafts/<slug>/   draft: true pages, same shape; publishing one = git mv drafts/<slug> chapters/<slug> + a sidebar line
 scripts/         update-mathviz.sh (the pre-render hook), load-vm.mjs (loads mathviz for the tests), analytics.test.js
 references.bib   the bibliography; each page prints its own cited entries under a `## References` heading
+robots.txt       copied to the site root (`project.resources`): search engines allowed; AI crawlers, AI search indexes
+                 and AI assistants' on-request fetchers (ChatGPT-User, Claude-User, ...) disallowed. Keep its Sitemap line
+                 in step with `site-url`
 ```
 
 ## mathviz
