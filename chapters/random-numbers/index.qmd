@@ -329,17 +329,17 @@ function rngIntegerValue(text, lo, hi, fallback) {
 
 ## Pseudo-random number generators {#sec-prng}
 
-There are physical sources of randomness. On a Unix system, the file `/dev/urandom` produces random bytes from unpredictable physical events that the operating system collects, such as the exact timing of keystrokes, disk and network activity. You can test this in a bash shell using the following command, which prints 8 random bytes as numbers between 0 and 255. Run it twice and you get different numbers.
+There are physical sources of randomness. On a Unix system, the file `/dev/urandom` produces random bytes from unpredictable physical events that the operating system collects, such as the exact timing of keystrokes and of disk and network activity. You can test this in a bash shell using the following command, which prints 8 random bytes as numbers between 0 and 255. Run it twice and you get different numbers.
 
 ```bash
 head -c 8 /dev/urandom | od -An -tu1
 ```
 
-More exotically, the wall of lava lamps below stands in the lobby of the internet company Cloudflare, where a camera films it and the pictures, which never repeat, are mixed into the seeds of the generators that produce the company's encryption keys. Intel's processors have a circuit that turns the thermal noise in their own silicon into random bits.
+There are more exotic sources too. Intel's processors have a circuit that turns the thermal noise in their own silicon into random bits. And the wall of lava lamps below stands in the lobby of the internet company Cloudflare, where a camera films it and the pictures, which never repeat, are mixed into the seeds of the generators that produce the company's encryption keys.
 
 ![](lava-lamps.jpg){width=600 fig-alt="A wall of lava lamps used as a source of random bits"}
 
-These *true* random numbers are good for cryptography where you do not want an attacker to reverse engineer your random numbers, but they are a poor fit for simulation. They are slow to produce, and, more importantly, they cannot be reproduced. With a simulation, it is important to be able to run it again with exactly the same numbers, to debug it, to test it, or to show it to someone else. 
+These *true* random numbers are good for cryptography, where an attacker must not be able to predict them, but they are a poor fit for simulation. They are slow to produce and, more importantly, they cannot be reproduced. We need to be able to run a simulation again with exactly the same numbers: to debug it, to test it, or to show it to someone else.
 
 So simulations use numbers that are *computed, not measured*.
 
@@ -348,7 +348,7 @@ So simulations use numbers that are *computed, not measured*.
 A *pseudo-random number generator* starts from a number $x_0$ called the *seed* and applies the same formula again and again, $x_{n+1} = f(x_n)$. The numbers $x_0, x_1, x_2, \ldots$ are its *states*, and each state $x_n$ is turned into an output $u_n$ in $[0, 1)$.
 :::
 
-Everything about the sequence $u_0, u_1, u_2, \ldots$ is decided by the seed. Nothing here is random, and we are going to use these numbers as if they were independent and uniform on $[0, 1)$ anyway. The first thing to notice is that a finite set of states cannot keep producing new numbers forever.
+Everything about the sequence $u_0, u_1, u_2, \ldots$ is decided by the seed. Nothing here is random, yet we are going to use these numbers as if they were independent and uniform on $[0, 1)$. The first thing to notice is that a generator cannot keep producing new numbers forever.
 
 ::: {#exr-rng-period}
 ## Every generator repeats
@@ -356,18 +356,16 @@ A computer stores a state in a fixed number of bits, so the states $x_{n+1} = f(
 
 a. Show that some state must occur twice among $x_0, x_1, \ldots, x_{|S|}$. If $x_i = x_j$ with $i < j$, what can you say about the sequence from $x_i$ on?
 b. The smallest $p \ge 1$ with $x_{n + p} = x_n$ for all large $n$ is called the *period* of the generator. Explain why $p \le |S|$.
-c. A state stored in 32 bits takes one of $2^{32}$ values. (Note that $2^{10} \approx 10^3$.) If a simulation draws $10^8$ numbers per second, for how long can such a generator run before it must repeat itself? What about a state of 64 bits?
-d. A generator of period $p$ produces only $p$ different numbers. Suppose we estimate an expectation by averaging $N$ of its outputs, as in the last two chapters. Explain why drawing more than $p$ numbers does not improve the estimate.
+c. A state stored in 32 bits takes one of $2^{32}$ values. If a simulation draws $10^8$ numbers per second, for how long can such a generator run before it must repeat itself? What about a state of 64 bits? (Use $2^{10} \approx 10^3$.)
+d. Once it is in its cycle, a generator of period $p$ produces at most $p$ different numbers. Suppose we estimate an expectation by averaging $N$ of its outputs, as in the last two chapters. Explain why drawing more than $p$ numbers does not improve the estimate.
 :::
 
-You should find about 43 seconds for 32 bits and about 5,800 years for 64 bits. 
-Once a generator has produced more number than its period it starts repeating and the average stops improving. 
-So the period has to be much longer than any computation we plan to run. Is a long period all we need?
+You should find about 43 seconds for 32 bits and about 5,800 years for 64 bits. Once a generator has produced as many numbers as its period, it starts repeating itself, and the average stops improving. So the period has to be much longer than any computation we plan to run. Is a long period all we need?
 
 ::: {#exr-rng-counter}
 ## A long period is not enough
-Consider the generator with the formula 
-$$ x_{n+1} = (x_n + 1) \bmod m $$
+Consider the generator with the formula
+$$x_{n+1} = (x_n + 1) \bmod m$$
 and the outputs $u_n = x_n/m$, started from the seed $x_0 = 0$. Its states are the numbers $0, 1, \ldots, m - 1$, and its outputs are $u_n = (n \bmod m)/m$.
 
 a. What is the period? Could any generator with $m$ states have a longer one?
@@ -376,11 +374,11 @@ c. Plot consecutive outputs as points $(u_n, u_{n+1})$ in the unit square. Where
 d. Random points in the unit square land in the quarter disc $x^2 + y^2 \le 1$ with probability $\pi/4$, so four times the fraction of points that land there estimates $\pi$. This is [the circle estimator](../estimating-pi/#sec-circle-estimator) on a quarter of its square. Use the points of (c) in it. What does the estimate converge to as $m \to \infty$?
 :::
 
-You should find that the estimate converges to $2\sqrt{2} \approx 2.83$, not to $\pi$. This generator has the longest period its states allow, and each of its numbers, taken alone, is as uniform as can be. But each number determines the next, so the *pairs* all sit on one diagonal of the square. Uniform numbers are not enough: we need pairs that are uniform in the square, triples that are uniform in the cube, and so on. That is what independence asks for, and it is the hard part.
+You should find that the estimate converges to $2\sqrt{2} \approx 2.83$, not to $\pi$. So a long period and uniform numbers are not enough. We also need the pairs $(u_n, u_{n+1})$ to be uniform in the square, the triples $(u_n, u_{n+1}, u_{n+2})$ to be uniform in the cube, and so on. That is what independence asks for, and it is the hard part.
 
 ::: {#rem-mulberry .remark}
 ## The generator behind these notes
-Every figure and app in these notes draws its numbers from a generator called *mulberry32*. Its state is a 32-bit integer, and its formula is $x_{n+1} = (x_n + \mathtt{6D2B79F5}_{16}) \bmod 2^{32}$. This is the counter of @exr-rng-counter, taking a longer step! All of its apparent randomness comes from the way it turns a state into an output: it scrambles the bits of the state with a few multiplications and shifts. Its period is $2^{32}$: at $10^8$ numbers per second it would last 43 seconds, which is plenty for the pictures on these pages and far too little for a serious simulation.
+Every figure and app in these notes draws its numbers from a generator called *mulberry32*. Its state is a 32-bit integer, and its formula is $x_{n+1} = (x_n + \mathtt{6D2B79F5}_{16}) \bmod 2^{32}$. This is the counter of @exr-rng-counter, taking a longer step! All of its apparent randomness comes from the way it turns a state into an output: it scrambles the bits of the state with a few multiplications and shifts. Its period is $2^{32}$: at $10^8$ numbers per second it would last 43 seconds, which is plenty for the pictures on these pages but far too little for a serious simulation.
 :::
 
 
