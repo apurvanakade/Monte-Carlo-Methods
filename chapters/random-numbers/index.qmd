@@ -394,12 +394,14 @@ $$x_{n+1} = (a\,x_n + c) \bmod m, \qquad u_n = \frac{x_n}{m}.$$
 
 RANDU is the generator with $a = 65539$, $c = 0$ and $m = 2^{31}$. The modulus is usually a power of 2, because then "$\bmod\ m$" costs nothing: the computer simply drops the bits that overflow.
 
-The app below runs a small generator of your choice from its seed $x_0$ until a state repeats. It plots every pair of consecutive outputs $(u_n, u_{n+1})$ as a point in the unit square. Type a modulus and a seed, and move the sliders, or type in their boxes, to change $a$ and $c$.
+The app below runs a small generator of your choice from its seed $x_0$ until a state repeats. It plots every pair of consecutive outputs $(u_n, u_{n+1})$ as a point in the unit square. 
 
 
 ```{ojs}
 //| output: false
-lcgDefaults = ({m: 16, a: 5, c: 1, seed: 0})
+// A full-period generator (a = 1 mod 4, c odd) whose 1024 pairs form a fine,
+// even lattice: its lines are 0.030 apart, close to the best 1024 points allow.
+lcgDefaults = ({m: 1024, a: 621, c: 1, seed: 0})
 lcgMaxM = 4096
 lcgMaxOther = 1000000
 
@@ -544,13 +546,13 @@ lcgUrlSync = VM.ui.syncUrlParams({
 ## A generator by hand
 Take the linear congruential generator $x_{n+1} = (a\,x_n + c) \bmod m$ with $m = 16$, $c = 1$ and seed $x_0 = 0$.
 
-a. For $a = 5$, compute $x_1, x_2, \ldots$ by hand until a state repeats. What is the period? Check your sequence against the *First states* and the *Period* in [the app](#lcg-app).
+a. For $a = 5$, compute $x_1, x_2, \ldots$ by hand until a state repeats. What is the period? In [the app](#lcg-app), set *Modulus m* to 16 and *Multiplier a* to 5, and check your sequence against the *First states* and the *Period*.
 b. Predict what changes for $a = 3$, then set *Multiplier a* to 3 in the app. Which states does the generator never visit?
 c. Set *Multiplier a* to 6. The app now reports a *Period* of 1. What is the sequence doing?
-d. In (c) the generator never returns to its seed, and in (a) and (b) it does. For which multipliers $a$ is the map $x \mapsto (a\,x + c) \bmod m$ a bijection of $\{0, \ldots, m - 1\}$? Why does a bijection always return to its seed?
+d. For which multipliers $a$ is the map $x \mapsto (a\,x + c) \bmod m$ a bijection of $\{0, \ldots, m - 1\}$? Why does a bijection always return to its seed?
 :::
 
-You should find the periods 16, 8 and 1. The period depends on $a$ and $c$ in a way that is far from obvious, and it would be hopeless to find it by running a generator with $m = 2^{64}$. Fortunately there is a complete answer.
+The period depends on $a$ and $c$ in a way that is far from obvious, and it would be hopeless to find it by running a generator with $m = 2^{64}$. Fortunately there is a complete answer.
 
 ::: {#thm-hull-dobell}
 ## Hull and Dobell
@@ -573,16 +575,16 @@ c. Let $m = 100$ and $c = 7$. Find every multiplier $1 \le a < 100$ that gives f
 d. Check that $a = 1$, $c = 1$ satisfies all three conditions, for every $m$. Which generator is this? What does that tell you about a full period as a measure of quality?
 :::
 
-In (c) you should find the five multipliers $a = 1, 21, 41, 61, 81$. Part (d) is the counter of @exr-rng-counter again: the theorem tells us how to get the longest period, and a long period, as we saw, promises nothing about independence.
+The theorem tells us how to get the longest period. But a long period, as we saw in @exr-rng-counter, promises nothing about independence.
 
 ::: {#rem-multiplicative .remark}
 ## Multiplicative generators
-RANDU has $c = 0$, which saves an addition and breaks condition 1. With $c = 0$ the state 0 is stuck at 0 forever, so the period is less than $m$. For $m = 2^b$ with $b \ge 4$ the longest possible period is $m/4$, reached exactly when $a \equiv 3$ or $5 \pmod 8$ and the seed is odd [@knuth1997, sec. 3.2.1.2]. Since $65539 \equiv 3 \pmod 8$, RANDU has period $2^{29}$ from every odd seed.
+[RANDU](#some-history-randu) has $c = 0$, which saves an addition and breaks condition 1. The state 0 is then stuck at 0 forever, so the period is less than $m$: RANDU has period $2^{29}$, a quarter of its modulus, from every odd seed [@knuth1997, sec. 3.2.1.2].
 :::
 
 ### The low bits {#sec-low-bits}
 
-A full period makes every state appear exactly once per cycle, so the numbers $u_n$ are as evenly spread as they could be. What about the individual binary digits of the states? @fig-lcg-bits writes out 64 consecutive states of a full-period generator with $m = 2^{16}$, one state per row, in binary.
+Suppose we need a coin flip, and take the last binary digit of the state: heads if $x_n$ is odd. Is this a fair coin? @fig-lcg-bits writes out 64 consecutive states of a full-period generator with $m = 2^{16}$ in binary, one state per row. Look at the columns on the right.
 
 
 ```{ojs}
@@ -621,19 +623,17 @@ The binary digits of $x_0, \ldots, x_{63}$ for $x_{n+1} = (25173\,x_n + 13849) \
 
 :::
 
-The columns on the left look like noise. The columns on the right do not!
-
 ::: {#exr-lcg-bits}
 ## The low bits
-Let $x_{n+1} = (a\,x_n + c) \bmod 2^b$ be a generator with full period, so that $c$ is odd and $a \equiv 1 \pmod 4$ (@exr-lcg-hull). For $1 \le k \le b$ let $y_n = x_n \bmod 2^k$, the number formed by the last $k$ binary digits of $x_n$.
+Let $x_{n+1} = (a\,x_n + c) \bmod 2^b$ be a generator with full period, so that $c$ is odd and $a \equiv 1 \pmod 4$ (@exr-lcg-hull).
 
-a. Show that $y_{n+1} = (a\,y_n + c) \bmod 2^k$. In other words, the last $k$ digits of an LCG form an LCG of their own, with modulus $2^k$.
-b. Deduce that the last $k$ digits of $x_n$ repeat with period exactly $2^k$.
-c. What does the last digit of $x_n$ do? And the second to last?
-d. In @fig-lcg-bits, read off the periods of the four rightmost columns and compare them with (b).
+a. In @fig-lcg-bits, what does the last digit of $x_n$ do? Read off the periods of the four rightmost columns.
+b. For $1 \le k \le b$ let $y_n = x_n \bmod 2^k$, the number formed by the last $k$ binary digits of $x_n$. Show that $y_{n+1} = (a\,y_n + c) \bmod 2^k$. In other words, the last $k$ digits of an LCG form an LCG of their own, with modulus $2^k$.
+c. Deduce that the last $k$ digits of $x_n$ repeat with period exactly $2^k$, and explain what you saw in (a).
+d. What sequence of heads and tails does the coin above produce?
 :::
 
-You should find that the last bit simply alternates, $0, 1, 0, 1, \ldots$, and that the $k$-th bit from the end repeats every $2^k$ steps. Only the leading bits enjoy the long period. A program that uses $x_n \bmod 2$ as a coin flip gets a coin that lands heads, tails, heads, tails forever. So libraries built on an LCG return only its leading bits: Java's `java.util.Random`, for example, keeps a state of 48 bits and hands out at most the top 32 of them.
+Only the leading bits enjoy the long period. So libraries built on an LCG return only its leading bits: Java's `java.util.Random`, for example, keeps a state of 48 bits and hands out at most the top 32 of them.
 
 We found this defect because we knew where to look. How do we find defects that we haven't thought of?
 
@@ -878,7 +878,7 @@ d. Switch *Bit tested* to *Last bit*. What is $Z$ now, in terms of $N$? What doe
 e. Keep *Last bit* and set *Generator* to *LCG, m = 2¹⁶*. Explain the value of $Z$ using @exr-lcg-bits. Does the monobit test catch the defect of this bit?
 :::
 
-In (c) the first seed fails the test, with $Z = -2.21$, and yet nothing is wrong with RANDU's first bit: a test at level $0.05$ fails one time in twenty on perfect random numbers. We return to this in [Reading a p-value](#sec-pvalues). In (d) you should find $Z = \sqrt{N}$, because an odd number times an odd number is odd, so every state of RANDU is odd. And in (e) the alternating bit passes with a perfect score, $Z = 0$. The monobit test counts ones, and it cannot see the order they come in.
+A single failed test does not condemn a generator, and we return to this in [Reading a p-value](#sec-pvalues). The monobit test counts ones, and it cannot see the order they come in.
 
 The *runs test* looks at the order. A *run* is a maximal block of equal consecutive bits: the sequence $0011100110$ has the five runs $00$, $111$, $00$, $11$, $0$. Too few runs means the bits stick together, and too many means they alternate too eagerly.
 
@@ -1189,7 +1189,7 @@ c. Now set *Multiplier a* to 1021. Does this generator have full period? You sho
 d. Set *Multiplier a* to 529. How large is the gap now? Now drag the *Multiplier a* slider slowly, or press its play button, and watch the lines form and dissolve. Can you find a multiplier with $a \equiv 1 \pmod 4$ that beats 529?
 :::
 
-You should find a gap of $1/\sqrt{26} \approx 0.196$ for $a = 5$, a gap of $1/\sqrt{10} \approx 0.316$ for $a = 1021$, and a gap of $0.029$ for $a = 529$, which is about the best that $1024$ points can do. All three generators have full period, and one of them is ten times better than another. The points of an LCG always form a *lattice*, a pattern as regular as a grid, and the art of choosing a multiplier is to make that lattice as fine as possible in every dimension at once. There is a limit to how fine it can be.
+All three generators have full period, yet one of them spreads its points far better than the others. The points of an LCG always form a *lattice*, a pattern as regular as a grid, and the art of choosing a multiplier is to make that lattice as fine as possible in every dimension at once. There is a limit to how fine it can be.
 
 ::: {#thm-marsaglia}
 ## Marsaglia
