@@ -5,15 +5,107 @@ execute:
   echo: false
 ---
 
-Every estimate in the last two chapters began with the words "draw $N$ independent uniform points". But a computer program is a deterministic mathematical function — for every input it produces a fixed output. Nothing in it is random. The numbers always come from a formula, but they *appear* to be random. How can numbers computed by a formula pass for random, and how do we catch the ones that shouldn't?
+Every estimate in the last two chapters began with the words "draw $N$ independent uniform points". But a computer program is a deterministic mathematical function — for every input it produces a fixed output. Nothing in it is random. The numbers always come from a formula, but they *appear* to be random. What does it mean for a set of points to *appear* random?
 
 ::: {.callout-important title="Random enough"}
 A generator is good enough for a computation when the computation cannot tell its numbers from independent uniform ones.
 :::
 
+## Some history: RANDU
+
 In the 1960s, the formula in IBM's library of scientific subroutines was
 $$x_{n+1} = 65539\, x_n \bmod 2^{31},$$
-a generator called RANDU. Its numbers $u_n = x_n / 2^{31}$ fill the interval $[0, 1]$ evenly, and they look random. The app below plots them two at a time, as points $(u_n, u_{n+1})$ in the unit square.
+a generator called RANDU. Its numbers $u_n = x_n / 2^{31}$ fill the interval $[0, 1]$ evenly, and they look random. The app below marks each $u_n$ as a point on the interval, with a histogram above: how many of the numbers fall in each twentieth of the interval. The dashed line is the height the bars of a perfectly even sample would have.
+
+```{ojs}
+//| output: false
+randuSeqDefaults = ({n: 500, seed: 1})
+randuSeqBins = 20
+randuSeqPlot = VM.plotting.persistentPlot({height: "380px"})
+```
+
+<div class="vm-app" id="randu-sequence-app">
+
+<div class="ojs-chart-block">
+
+```{ojs}
+//| output: false
+// The first n numbers u_0, ..., u_{n-1} of RANDU, from the seed the button
+// sets, and their density histogram on [0, 1].
+randuSeq = {
+  const us = drawSample("randu", randuSeqSeed, randuSeqCount).us
+  const zeros = []
+  for (let i = 0; i < randuSeqCount; i++) zeros.push(0)
+  const bins = VM.distributions.histogramBins(us, randuSeqBins, {lo: 0, hi: 1})
+  return {us, zeros, bins}
+}
+```
+
+```{ojs}
+// Below: each u_n as a tick on the interval [0, 1]. Above: the histogram of
+// the same numbers on the same axis; density 1 is the uniform density.
+randuSeqPlot([
+  {x: randuSeq.bins.centers, y: randuSeq.bins.densities, type: "bar", showlegend: false,
+    marker: {color: VM.plotting.alpha(chartColors.fn, 0.6)}, hoverinfo: "skip"},
+  {x: randuSeq.us, y: randuSeq.zeros, type: "scatter", mode: "markers", yaxis: "y2", showlegend: false,
+    marker: {symbol: "line-ns-open", size: 14, color: VM.plotting.alpha(chartColors.fn, 0.5), line: {width: 1}},
+    hoverinfo: "skip"}
+], {
+  xaxis: {range: [-0.03, 1.03], zeroline: false, title: "uₙ", anchor: "y2"},
+  yaxis: {domain: [0.24, 1], range: [0, 2], zeroline: false, title: "density"},
+  yaxis2: {domain: [0, 0.14], range: [-1, 1], zeroline: false, showgrid: false, showticklabels: false, fixedrange: true},
+  bargap: 0.08,
+  shapes: [{type: "line", xref: "x", yref: "y", x0: 0, x1: 1, y0: 1, y1: 1,
+    line: {color: chartColors.alt, dash: "dash", width: 2}}],
+  autosize: true
+})
+```
+
+<div class="ojs-chart-controls ojs-grid">
+
+```{ojs}
+viewof randuSeqCount = {
+  const slider = Inputs.range([100, 5000], {step: 100, value: VM.ui.urlParam("randuseq_n", randuSeqDefaults.n), label: "Points"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+```{ojs}
+// Starts RANDU from a fresh seed. The first draw (on page load) uses the
+// seed in the URL, so a shared link reproduces the same points.
+viewof randuSeqRedraw = {
+  const button = Inputs.button("New seed", {value: 0, reduce: v => v + 1})
+  button.classList.add("ojs-end")
+  return button
+}
+```
+
+</div>
+
+</div>
+
+</div>
+
+```{ojs}
+//| output: false
+randuSeqSeed = {
+  if (randuSeqRedraw === 0) return VM.ui.urlParam("randuseq_seed", randuSeqDefaults.seed)
+  return Math.floor(Math.random() * 1e9)
+}
+```
+
+```{ojs}
+//| output: false
+randuSeqUrlSync = VM.ui.syncUrlParams({
+  randuseq_n: [randuSeqCount, randuSeqDefaults.n],
+  randuseq_seed: [randuSeqSeed, randuSeqDefaults.seed]
+})
+```
+
+In one dimension nothing looks wrong: the points cover the interval, and the bars are as even as chance allows.
+
+Now plot the numbers two at a time, as points $(u_n, u_{n+1})$ in the unit square.
 
 ```{ojs}
 //| output: false
@@ -94,9 +186,9 @@ randuPairsUrlSync = VM.ui.syncUrlParams({
 })
 ```
 
-Nothing looks wrong.
+In two dimensions, still nothing looks wrong.
 
-Yet if we plot them three at a time, as points in a cube, every single point falls on one of just 15 planes! Can you find the planes in @fig-randu?
+Now lets plot them three at a time, as points $(u_n, u_{n+1}, u_{n+2})$ in a cube. Do you see any problem?
 
 ```{ojs}
 //| output: false
@@ -156,6 +248,8 @@ viewof cubeCount = {
 Consecutive triples $(u_n, u_{n+1}, u_{n+2})$ of RANDU.
 
 :::
+Every single point falls on one of just 15 planes! Did you find the planes in @fig-randu? 
+Seeing no problem in one and two dimensions did not mean there was none: it took a third dimension to show it.
 
 Shipped with IBM's mainframes, RANDU spread to computing centers everywhere. In 1968, George Marsaglia proved that the points of every linear congruential generator lie on a limited number of planes [@marsaglia1968]. Even so, RANDU stayed in use well into the 1970s, and the results of many simulations run with it were later called into question.
 
@@ -168,7 +262,7 @@ Today, Python uses the Mersenne Twister as its pseudo-random number generator. I
 // This page uses VM.sampling.seededRandom (inside method.js),
 // VM.plotting.onThemeChange, VM.plotting.colors, VM.plotting.alpha,
 // VM.plotting.persistentPlot, VM.plotting.persistentPlot3d,
-// VM.plotting.plotOptions, VM.ui.statRow, VM.ui.legendOverlay,
+// VM.plotting.plotOptions, VM.distributions.histogramBins, VM.ui.statRow, VM.ui.legendOverlay,
 // VM.ui.staticKey, VM.ui.urlParam, VM.ui.syncUrlParams and
 // VM.expressions.makeNumber.
 VM = window.VM
@@ -233,49 +327,60 @@ function rngIntegerValue(text, lo, hi, fallback) {
 ```
 
 
-## Random numbers from a formula {#sec-prng}
+## Pseudo-random number generators {#sec-prng}
 
-There are physical sources of randomness. The wall of lava lamps below stands in the lobby of the internet company Cloudflare, where a camera films it and the pictures, which never repeat, are mixed into the seeds of the generators that produce the company's encryption keys. Less exotically, Intel's processors have a circuit that turns the thermal noise in their own silicon into random bits.
+There are physical sources of randomness. On a Unix system, the file `/dev/urandom` produces random bytes from unpredictable physical events that the operating system collects, such as the exact timing of keystrokes, disk and network activity. You can test this in a bash shell using the following command, which prints 8 random bytes as numbers between 0 and 255. Run it twice and you get different numbers.
+
+```bash
+head -c 8 /dev/urandom | od -An -tu1
+```
+
+More exotically, the wall of lava lamps below stands in the lobby of the internet company Cloudflare, where a camera films it and the pictures, which never repeat, are mixed into the seeds of the generators that produce the company's encryption keys. Intel's processors have a circuit that turns the thermal noise in their own silicon into random bits.
 
 ![](lava-lamps.jpg){width=600 fig-alt="A wall of lava lamps used as a source of random bits"}
 
-These *true* random numbers are what cryptography needs, but they are a poor fit for simulation. They are slow to produce, and, more importantly, they cannot be reproduced. When a simulation gives a strange answer we want to run it again with exactly the same numbers, to debug it, to test it, or to show it to someone else. Every app in these notes keeps a *seed* in its link for this reason: open the link, and you see the same "random" picture as the person who sent it.
+These *true* random numbers are good for cryptography where you do not want an attacker to reverse engineer your random numbers, but they are a poor fit for simulation. They are slow to produce, and, more importantly, they cannot be reproduced. With a simulation, it is important to be able to run it again with exactly the same numbers, to debug it, to test it, or to show it to someone else. 
 
-So simulations use numbers that are computed, not measured.
+So simulations use numbers that are *computed, not measured*.
 
 ::: {#def-prng}
 ## Pseudo-random number generator
-A *pseudo-random number generator* consists of a finite set $S$ of *states*, a starting state $x_0 \in S$ called the *seed*, a *transition function* $f : S \to S$, and an *output function* $g : S \to [0, 1)$. It produces the states $x_{n+1} = f(x_n)$ and outputs the numbers $u_n = g(x_n)$.
+A *pseudo-random number generator* starts from a number $x_0$ called the *seed* and applies the same formula again and again, $x_{n+1} = f(x_n)$. The numbers $x_0, x_1, x_2, \ldots$ are its *states*, and each state $x_n$ is turned into an output $u_n$ in $[0, 1)$.
 :::
 
 Everything about the sequence $u_0, u_1, u_2, \ldots$ is decided by the seed. Nothing here is random, and we are going to use these numbers as if they were independent and uniform on $[0, 1)$ anyway. The first thing to notice is that a finite set of states cannot keep producing new numbers forever.
 
 ::: {#exr-rng-period}
 ## Every generator repeats
-A generator has a finite set $S$ of states, a seed $x_0 \in S$ and a transition function $f : S \to S$, and it visits the states $x_{n+1} = f(x_n)$ (@def-prng).
+A computer stores a state in a fixed number of bits, so the states $x_{n+1} = f(x_n)$ of a generator (@def-prng) all come from a finite set $S$.
 
 a. Show that some state must occur twice among $x_0, x_1, \ldots, x_{|S|}$. If $x_i = x_j$ with $i < j$, what can you say about the sequence from $x_i$ on?
 b. The smallest $p \ge 1$ with $x_{n + p} = x_n$ for all large $n$ is called the *period* of the generator. Explain why $p \le |S|$.
-c. A state stored in 32 bits takes one of $2^{32}$ values. If a simulation draws $10^8$ numbers per second, for how long can such a generator run before it must repeat itself? What about a state of 64 bits?
-d. Suppose we average $N$ outputs of a generator of period $p$ to estimate an expectation, as in the last two chapters. What happens to the estimate once $N$ is much larger than $p$? Does its error still shrink like $N^{-1/2}$?
+c. A state stored in 32 bits takes one of $2^{32}$ values. (Note that $2^{10} \approx 10^3$.) If a simulation draws $10^8$ numbers per second, for how long can such a generator run before it must repeat itself? What about a state of 64 bits?
+d. A generator of period $p$ produces only $p$ different numbers. Suppose we estimate an expectation by averaging $N$ of its outputs, as in the last two chapters. Explain why drawing more than $p$ numbers does not improve the estimate.
 :::
 
-You should find about 43 seconds for 32 bits and about 5,800 years for 64 bits. A generator that has run through its period only repeats the numbers it has already produced, and the average stops improving. So the period has to be much longer than any computation we plan to run. Is a long period all we need?
+You should find about 43 seconds for 32 bits and about 5,800 years for 64 bits. 
+Once a generator has produced more number than its period it starts repeating and the average stops improving. 
+So the period has to be much longer than any computation we plan to run. Is a long period all we need?
 
 ::: {#exr-rng-counter}
 ## A long period is not enough
-Consider the generator with states $S = \{0, 1, \ldots, m - 1\}$, transition function $f(x) = (x + 1) \bmod m$ and output function $g(x) = x/m$, started from the seed $x_0 = 0$. Its outputs are $u_n = (n \bmod m)/m$.
+Consider the generator with the formula 
+$$ x_{n+1} = (x_n + 1) \bmod m $$
+and the outputs $u_n = x_n/m$, started from the seed $x_0 = 0$. Its states are the numbers $0, 1, \ldots, m - 1$, and its outputs are $u_n = (n \bmod m)/m$.
 
 a. What is the period? Could any generator with $m$ states have a longer one?
 b. Over one period, what fraction of the outputs $u_n$ falls in an interval $[\alpha, \beta) \subseteq [0, 1)$? In what sense are the outputs uniform?
-c. Use the pairs $(u_n, u_{n+1})$ as the points of [the circle estimator](../estimating-pi/#sec-circle-estimator): rescale each pair to the point $(2u_n - 1,\, 2u_{n+1} - 1)$ of the square $[-1, 1] \times [-1, 1]$, and estimate $\pi$ by four times the fraction of points with $x^2 + y^2 \le 1$. Where do the points lie? What does the estimate converge to as $m \to \infty$?
+c. Plot consecutive outputs as points $(u_n, u_{n+1})$ in the unit square. Where do the points lie?
+d. Random points in the unit square land in the quarter disc $x^2 + y^2 \le 1$ with probability $\pi/4$, so four times the fraction of points that land there estimates $\pi$. This is [the circle estimator](../estimating-pi/#sec-circle-estimator) on a quarter of its square. Use the points of (c) in it. What does the estimate converge to as $m \to \infty$?
 :::
 
 You should find that the estimate converges to $2\sqrt{2} \approx 2.83$, not to $\pi$. This generator has the longest period its states allow, and each of its numbers, taken alone, is as uniform as can be. But each number determines the next, so the *pairs* all sit on one diagonal of the square. Uniform numbers are not enough: we need pairs that are uniform in the square, triples that are uniform in the cube, and so on. That is what independence asks for, and it is the hard part.
 
 ::: {#rem-mulberry .remark}
 ## The generator behind these notes
-Every figure and app in these notes draws its numbers from a generator called *mulberry32*. Its state is a 32-bit integer, and its transition function is $f(x) = (x + \mathtt{6D2B79F5}_{16}) \bmod 2^{32}$. This is the counter of @exr-rng-counter, taking a longer step! All of its apparent randomness comes from the output function $g$, which scrambles the bits of the state with a few multiplications and shifts. Its period is $2^{32}$: at $10^8$ numbers per second it would last 43 seconds, which is plenty for the pictures on these pages and far too little for a serious simulation.
+Every figure and app in these notes draws its numbers from a generator called *mulberry32*. Its state is a 32-bit integer, and its formula is $x_{n+1} = (x_n + \mathtt{6D2B79F5}_{16}) \bmod 2^{32}$. This is the counter of @exr-rng-counter, taking a longer step! All of its apparent randomness comes from the way it turns a state into an output: it scrambles the bits of the state with a few multiplications and shifts. Its period is $2^{32}$: at $10^8$ numbers per second it would last 43 seconds, which is plenty for the pictures on these pages and far too little for a serious simulation.
 :::
 
 
@@ -1117,7 +1222,7 @@ The widest gap between neighboring hyperplanes, over all the families of paralle
 
 RANDU passed four tests and failed a fifth that we designed after seeing its formula. No finite list of tests can certify a generator, because every generator has a finite state and so fails *some* test. What we can ask is that it pass every test anyone has thought of, at sample sizes larger than we will use. This is what test batteries are for. The best known is TestU01 [@lecuyer2007], whose largest battery, BigCrush, runs 106 tests on close to $2^{38}$ numbers. The suite of the U.S. National Institute of Standards and Technology [@rukhin2010] begins with the monobit test and includes a version of the runs test.
 
-Today's default generators pass these batteries, or nearly so. The *Mersenne Twister* [@matsumoto1998], the generator behind Python's `random` module, has a state of 19,937 bits and a period of $2^{19937} - 1$, a number with 6,002 digits. Over a full period its consecutive outputs are provably uniform, to 32 bits of accuracy, in every dimension up to 623. It still fails two tests of BigCrush, both of which exploit the fact that its bits satisfy linear equations. NumPy's default is now *PCG64* [@oneill2014]. At its heart is a linear congruential generator, with a 128-bit state, whose output function folds the two halves of the state together and then rotates the result by an amount that the six leading bits of the state decide. This is the lesson of [The low bits](#sec-low-bits), combined with the design of @rem-mulberry.
+Today's default generators pass these batteries, or nearly so. The *Mersenne Twister* [@matsumoto1998], the generator behind Python's `random` module, has a state of 19,937 bits and a period of $2^{19937} - 1$, a number with 6,002 digits. Over a full period its consecutive outputs are provably uniform, to 32 bits of accuracy, in every dimension up to 623. It still fails two tests of BigCrush, both of which exploit the fact that its bits satisfy linear equations. NumPy's default is now *PCG64* [@oneill2014]. At its heart is a linear congruential generator, with a 128-bit state, whose output step folds the two halves of the state together and then rotates the result by an amount that the six leading bits of the state decide. This is the lesson of [The low bits](#sec-low-bits), combined with the design of @rem-mulberry.
 
 For a simulation, then, the advice is short. Use your library's default generator and not one of your own. Set the seed yourself and record it, so that the run can be repeated. And keep the number of values you draw far below the period.
 
