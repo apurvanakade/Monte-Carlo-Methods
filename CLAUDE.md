@@ -84,7 +84,6 @@ robots.txt       copied to the site root (`project.resources`): search engines a
   - It assumes `sidebar.style: floating`.
 - **Body column**: 680px wide above 992px, from `format.html.grid: body-width: 680px` (the Quarto default is 800px); the rail centres the column on that width. It is the prose measure too (40rem at the theme's 17px root, about 70 characters), so prose, apps and figures share one width; there is no separate prose cap.
 - **Comments**: `comments: giscus` puts a thread under every page: a GitHub Discussion in this repo's "General" category, keyed by the page's path (the giscus GitHub app is installed on the repo). A page opts out with `comments: false` in its front matter.
-  - TODO: delete the inline `include-in-header` rule in `_quarto.yml` that hides `.giscus` in embed mode. mathviz's `chrome/embed.css` now hides it, so the rule is redundant, and it is an exception to "design-system CSS belongs in mathviz".
 
 ### Contributing to mathviz
 
