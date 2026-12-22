@@ -5,7 +5,9 @@ Instructions for writing or redoing a chapter of these notes. Read this whole fi
 ## The model chapter
 
 - `chapters/estimating-pi/index.qmd` is the reference. Read it in full before starting, and match its tone, structure and density.
-- `chapters/estimating-integrals/` is the first chapter rewritten toward it, and the source of the procedure below. Every other chapter is still to be rewritten.
+- `chapters/estimating-integrals/` is the first chapter rewritten toward it, and the source of the procedure below.
+- Rewritten and under review, each marked by an "Under construction" callout under its title: `random-numbers`, `probability-review`, `inverse-transform`, `rejection-sampling`, `discrete-distributions`, `other-distributions`, `variance-reduction`, `bootstrap-method`, `stochastic-equations`, `markov-chains`, `metropolis-hastings`, `gibbs-sampling`, `ising-model`, `particle-filters`. Treat them as new-style; a review changes them in place, and the callout comes off once a page is reviewed.
+- Not rewritten: the short introduction pages (`introduction`, `estimation-overview`, `sampling-overview`) and every page in `drafts/`.
 
 ## Readers
 
@@ -133,7 +135,7 @@ Patterns that worked:
 
 ### 5. Check
 
-- `node --test chapters/<slug>/` passes.
+- `node --test chapters/<slug>/method.test.js` passes.
 - Load the page in a headless browser and collect: uncaught errors, `.observablehq--error` cells, the text of every `.vm-stat-row`. Compare the readouts with the numbers from step 3.
 - Screenshot each app and figure and look at them, at desktop width and at 400 px.
 - Dark mode: emulating `prefers-color-scheme` does not switch the site's theme. Call `window.quartoToggleColorScheme()` in the page, then screenshot.
@@ -147,4 +149,4 @@ Patterns that worked:
 - **`statRow` labels truncate** at about 20 characters, and a fifth tile wraps to its own row. Keep labels short, put the definition in `title`, and keep to four tiles.
 - **A safety cap in a study function** (stop the grid at 400 cells per axis) silently cut a curve short in another dimension. Check each slider value's figure, not only the default.
 - **A discrete estimator's lower quantile can be zero**, which a log axis can't show: clamp a band's lower edge to the axis floor.
-- **The analysis-figure helpers are copied per page** (`piFigure`, `intFigure`, the log axis, the error figure). A third chapter that needs them should prompt moving them into mathviz instead of a third copy.
+- **The analysis-figure helpers are copied per page** (`piFigure`, `intFigure`, `mcFigure`, ..., the log axis, the error figure): every rewritten chapter has its own copy. Open TODO: move them into mathviz (a PR there), then replace the copies with calls to it. Until then a new chapter copies the nearest page's helpers.
