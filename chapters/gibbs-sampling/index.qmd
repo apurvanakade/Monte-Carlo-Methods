@@ -5,247 +5,427 @@ execute:
   echo: false
 ---
 
-Gibbs Sampling is a Markov Chain Monte Carlo algorithm that is used to sample from a joint distribution using conditional distributions. For now, we'll focus on sampling in 2D, but the algorithm generalizes to higher dimensions.
+Suppose the only random variables we know how to sample are one-dimensional. Can we still sample a random *pair* $(X, Y)$ whose two coordinates depend on each other? Take, for example, two standard normal variables with correlation $0.99$. In this chapter we build a sampler for such a pair out of nothing but one-dimensional draws, by changing one coordinate at a time. It works, but at a price: its samples are dependent, and at correlation $0.99$ ten thousand of them turn out to be worth only about a hundred independent ones!
 
-::: {.callout-note}
-## Gibbs Sampling Algorithm
+We will see why changing one coordinate at a time produces the right distribution, when it fails to, and where the factor of a hundred comes from.
 
-The Gibbs sampling algorithm for sampling from a joint distribution $f_{X, Y}(x, y)$ is as follows:
-
-1. Start with some initial values $X_0$ and $Y_0$.
-2. For $i = 1, 2, \ldots, N$:
-   a. Sample $X_i \sim f_{X|Y}(\cdot \mid Y_{i-1})$.
-   b. Sample $Y_i \sim f_{Y|X}(\cdot \mid X_i)$.
-3. Return the sequence $(X_0, Y_0), (X_1, Y_1), \ldots, (X_N, Y_N)$.
-:::
-
-The algorithm generates a sample path of length $N$ of the Markov Chain as described in [Markov Chain](#sec-gibbs-markov-chain). If needed, we can discard the initial samples to ensure that the Markov Chain has converged to the stationary distribution.
-
-## Joint Exponential Distribution
-
-Let $X$ and $Y$ be two random variables with the truncated exponential distribution:
-
-$$
-f_{X,Y}(x, y) = c e^{-\lambda xy} \quad \text{for } 0 \leq x \leq D_1, \, 0 \leq y \leq D_2,
-$$
-
-where $c$ is the normalization constant. We want to sample from the joint distribution $f_{X,Y}$.
-
-One can show that the conditionals are:
-
-$$
-\begin{aligned}
-f_{X|Y}(x \mid y_0) &= c_{y_0} e^{-\lambda x y_0} \quad \text{for } 0 \leq x \leq D_1 \\
-f_{Y|X}(y \mid x_0) &= c_{x_0} e^{-\lambda y x_0} \quad \text{for } 0 \leq y \leq D_2,
-\end{aligned}
-$$
-
-where $c_{y_0}$ and $c_{x_0}$ are the normalization constants.
-
-::: {.callout-tip}
-## Key Insight
-Notice that each conditional distribution is simply a truncated exponential distribution with rate parameter that depends on the conditioning variable. This makes sampling straightforward using the inverse transform method.
-:::
-
-We can easily sample from the two conditionals $f_{X|Y}$ and $f_{Y|X}$ using the inverse transform method (even for truncated distributions).
-
-::: {.callout-note}
-## Gibbs Algorithm for Joint Exponential Distribution
-
-1. Start with some initial values $X_0$ and $Y_0$.
-2. For $i = 1, 2, \ldots, N$:
-   a. Sample $X_i \sim \text{Exp}(\lambda Y_{i-1})$ restricted to $[0, D_1]$ using the inverse transform method.
-   b. Sample $Y_i \sim \text{Exp}(\lambda X_i)$ restricted to $[0, D_2]$ using the inverse transform method.
-3. Return the sequence $(X_0, Y_0), (X_1, Y_1), \ldots, (X_N, Y_N)$.
-:::
-
-```{ojs}
-//| output: false
-import {jointExponentialDensity, bivariateNormalDensity, truncatedExponential, densityGrid, gibbsJointExponential, chainSummary, normalContours, staircasePath, gibbsAcfTheory} from "./method.js"
-```
-
-```{ojs}
-//| output: false
-// The figures in this chapter, before the app. VM and chartColors are
-// defined with the app below.
-// The contour plots are square grids at equal scales.
-g2ExpContourPlot = VM.plotting.persistentPlot({aspectRatio: 1})
-g2ExpSurfacePlot = VM.plotting.persistentPlot3d({height: "460px"})
-g2ExpScatterPlot = VM.plotting.persistentPlot({height: "480px"})
-g2ExpPathPlot = VM.plotting.persistentPlot({height: "480px"})
-g2NormContourPlot = VM.plotting.persistentPlot({aspectRatio: 1})
-g2NormSurfacePlot = VM.plotting.persistentPlot3d({height: "460px"})
-g2NormScatterPlot = VM.plotting.persistentPlot({height: "480px"})
-g2NormPathPlot = VM.plotting.persistentPlot({height: "480px"})
-
-// Joint exponential: f(x, y) = c exp(-lambda x y) on [0, D1] x [0, D2].
-g2Lambda = 2
-g2D1 = 5
-g2D2 = 3
-g2N = 10000
-
-// Unnormalized: the contour and surface plots only need the shape.
-function g2ExpDensity(x, y) {
-  return jointExponentialDensity(x, y, g2Lambda, g2D1, g2D2)
-}
-
-// A density on a grid, for Plotly's contour and surface traces.
-function g2Grid(density, lo, hi, count) {
-  return densityGrid(density, lo, hi, count)
-}
-
-function g2Colorscale() {
-  return [[0, VM.plotting.alpha(chartColors.fn, 0.04)], [1, chartColors.fn]]
-}
-
-function g2Contour(plot, grid, title) {
-  return plot([{...grid, type: "contour", colorscale: g2Colorscale(), ncontours: 20, showscale: false,
-    contours: {coloring: "lines"}, line: {width: 1.5}}], {
-    title: {text: title}, margin: {t: 40}, xaxis: {title: "X"}, yaxis: {title: "Y", scaleanchor: "x"}
-  })
-}
-
-function g2Surface(plot, grid, title) {
-  return plot([{...grid, type: "surface", colorscale: g2Colorscale(), showscale: false}], {
-    title: {text: title}, margin: {t: 40}, uirevision: "static",
-    scene: {xaxis: {title: {text: "X"}}, yaxis: {title: {text: "Y"}}, zaxis: {title: {text: "Density"}},
-      camera: {eye: {x: 1.6, y: 1.6, z: 0.8}}}
-  })
-}
-
-function g2Scatter(plot, chain, title) {
-  return plot([{x: chain.x, y: chain.y, type: "scattergl", mode: "markers",
-    marker: {color: VM.plotting.alpha(chartColors.alt, 0.4), size: 3}, hoverinfo: "skip"}], {
-    title: {text: title}, margin: {t: 40}, showlegend: false, xaxis: {title: "X"}, yaxis: {title: "Y"}
-  })
-}
-
-// The first k sweeps as a staircase: a horizontal move to the new X, then a
-// vertical move to the new Y. Later sweeps are drawn more opaque.
-function g2Path(plot, chain, k, title) {
-  const traces = []
-  for (let i = 1; i <= k; i++) {
-    const opacity = Math.log(1 + i / k) / Math.log(2)
-    traces.push({x: [chain.x[i - 1], chain.x[i], chain.x[i]], y: [chain.y[i - 1], chain.y[i - 1], chain.y[i]],
-      type: "scatter", mode: "lines", line: {color: chartColors.fn, width: 1.5}, opacity, showlegend: false, hoverinfo: "skip"})
-  }
-  traces.push({x: chain.x.slice(0, k + 1), y: chain.y.slice(0, k + 1), type: "scatter", mode: "markers",
-    marker: {color: chartColors.alt, size: 5}, name: "Samples"})
-  traces.push({x: [chain.x[0]], y: [chain.y[0]], type: "scatter", mode: "markers",
-    marker: {color: chartColors.ok, size: 12}, name: "Start"})
-  traces.push({x: [chain.x[k]], y: [chain.y[k]], type: "scatter", mode: "markers",
-    marker: {color: chartColors.fn, size: 12}, name: `${k}-th sample`})
-  return VM.plotting.plotWithLegend(plot, traces, {title: {text: title}, margin: {t: 40}, xaxis: {title: "X"}, yaxis: {title: "Y"}})
-}
-```
-
-
-```{ojs}
-g2Contour(g2ExpContourPlot, g2Grid(g2ExpDensity, 0, 3, 120), "Joint exponential: contour plot")
-```
-
-```{ojs}
-g2Surface(g2ExpSurfacePlot, g2Grid(g2ExpDensity, 0, 3, 60), "Joint exponential density")
-```
-
-```{ojs}
-//| output: false
-// Gibbs sampler for the joint exponential, from (X0, Y0) = (1, 1):
-// X_i ~ Exp(lambda Y_{i-1}) on [0, D1], then Y_i ~ Exp(lambda X_i) on [0, D2].
-g2ExpChain = gibbsJointExponential(VM.sampling.seededRandom(0), g2N, g2Lambda, g2D1, g2D2, 1, 1)
-```
-
-```{ojs}
-g2Scatter(g2ExpScatterPlot, g2ExpChain, "Gibbs sampler for the joint exponential")
-```
-
-```{ojs}
-g2Path(g2ExpPathPlot, g2ExpChain, 20, "Gibbs sampler trajectory for the joint exponential")
-```
-
-## Bivariate Normal Distribution
-
-Suppose $(X, Y)$ has a bivariate normal distribution with mean $(0, 0)$ and covariance matrix $\Sigma = \begin{pmatrix} 1 & \rho \\ \rho & 1 \end{pmatrix}$. We want to sample from the joint distribution $f_{X, Y}$.
-
-One can show that the conditional distributions are:
-
-$$
-\begin{aligned}
-(X \mid Y = y_0) &\sim \mathcal{N}(\rho y_0, 1 - \rho^2) \\
-(Y \mid X = x_0) &\sim \mathcal{N}(\rho x_0, 1 - \rho^2).
-\end{aligned}
-$$
-
-::: {.callout-important}
-## Key Property
-Notice that both conditional distributions have the same variance $1 - \rho^2$, which decreases as the correlation $|\rho|$ increases. When $\rho = 0$ (independence), the conditional variance equals the marginal variance.
-:::
-
-We can sample from the two conditionals $f_{X|Y}$ and $f_{Y|X}$ using standard normal sampling methods such as the Box-Muller transform.
-
-::: {.callout-note}
-## Gibbs Algorithm for Bivariate Normal Distribution
-
-1. Start with some initial values $X_0$ and $Y_0$.
-2. For $i = 1, 2, \ldots, N$:
-   a. Sample $X_i \sim \mathcal{N}(\rho Y_{i-1}, 1 - \rho^2)$.
-   b. Sample $Y_i \sim \mathcal{N}(\rho X_i, 1 - \rho^2)$.
-3. Return the sequence $(X_0, Y_0), (X_1, Y_1), \ldots, (X_N, Y_N)$.
-:::
-
-```{ojs}
-//| output: false
-g2Rho = 0.5
-
-// Standard bivariate normal density with correlation g2Rho.
-function g2NormalDensity(x, y) {
-  return bivariateNormalDensity(x, y, g2Rho)
-}
-```
-
-```{ojs}
-g2Contour(g2NormContourPlot, g2Grid(g2NormalDensity, -3, 3, 120), "Bivariate normal: contour plot")
-```
-
-```{ojs}
-g2Surface(g2NormSurfacePlot, g2Grid(g2NormalDensity, -3, 3, 60), "Bivariate normal density")
-```
-
-```{ojs}
-//| output: false
-// X_i ~ N(rho Y_{i-1}, 1 - rho²), then Y_i ~ N(rho X_i, 1 - rho²), from (0, 0).
-g2NormChain = VM.mcmc.gibbsBivariateNormal({
-  rho: g2Rho,
-  n: g2N,
-  start: [0, 0],
-  gaussian: VM.sampling.gaussianRandom(VM.sampling.seededRandom(0))
-})
-```
-
-```{ojs}
-g2Scatter(g2NormScatterPlot, g2NormChain, "Gibbs sampler for the bivariate normal")
-```
-
-```{ojs}
-g2Path(g2NormPathPlot, g2NormChain, 20, "Gibbs sampler trajectory for the bivariate normal")
-```
-
-The app below runs the sampler from $(2.5, -2.5)$. Drag $\rho$ toward $\pm 1$: the ellipses of the target narrow, each conditional step shrinks to a standard deviation of $\sqrt{1 - \rho^2}$, and the chain's axis-parallel staircase can only creep along the diagonal. At $\rho = 0$ the two coordinates are independent and every sweep is an exact, independent draw.
 
 ```{ojs}
 //| output: false
 // VM is the mathviz library, loaded on every page by the mathviz extension.
 // This page uses VM.mcmc.gibbsBivariateNormal, VM.mcmc.autocorrelation,
 // VM.mcmc.effectiveSampleSize, VM.sampling.seededRandom,
-// VM.sampling.gaussianRandom, VM.plotting.persistentPlot, VM.ui.statRow,
-// VM.ui.urlParam and VM.ui.syncUrlParams.
+// VM.sampling.gaussianRandom, VM.plotting.onThemeChange, VM.plotting.colors,
+// VM.plotting.alpha, VM.plotting.persistentPlot, VM.plotting.plotOptions,
+// VM.ui.statRow, VM.ui.staticKey, VM.ui.legendOverlay, VM.ui.urlParam and
+// VM.ui.syncUrlParams.
 VM = window.VM
 
 // vmTheme re-runs every cell that bakes a palette color into a trace when
 // the reader toggles dark mode; chartColors is that palette.
 vmTheme = Generators.observe(notify => VM.plotting.onThemeChange(notify))
 chartColors = VM.plotting.colors(vmTheme)
+
+// The samplers and the error studies live in method.js, where
+// method.test.js checks them against theory.
+import {jointExponentialDensity, densityGrid, gibbsJointExponential, chainSummary, staircasePath,
+  normalContours, gibbsAcfTheory, checkpoints, gibbsNormalMeanErrors, convergenceFit,
+  gibbsTwoSquares, twoSquaresSummary} from "./method.js"
 ```
+
+```{=html}
+<style>
+/* The analysis figures (gibbsFigure): an Observable Plot chart with its title
+   above and its key under, centered in the column. */
+.gibbs-figure { width: fit-content; max-width: 100%; margin-inline: auto; }
+.gibbs-figure-title { font-weight: 600; text-align: center; color: var(--vm-text); }
+/* A key is centered under its chart, in a chart block or not. */
+.gibbs-figure .vm-static-key { justify-content: center; }
+/* The square chart of the two-squares figure, centered over its trace. */
+.gibbs-plane { display: block; margin-inline: auto; }
+</style>
+```
+
+```{ojs}
+//| output: false
+// The analysis figures (traces, autocorrelations, error against sample size)
+// are static Observable Plot charts with a key under them. These functions
+// read chartColors, so every figure built with them redraws on a dark-mode
+// toggle.
+
+// A chart with a key under it (VM.ui.staticKey; none for an empty `key`) and
+// an optional title above.
+// The title is a plain div rather than Plot's own `title` option, which
+// renders an <h2> and so takes the page's section-heading style.
+function gibbsFigure(chart, key, title) {
+  const figure = document.createElement("div")
+  figure.className = "gibbs-figure"
+  if (title) {
+    const heading = document.createElement("div")
+    heading.className = "gibbs-figure-title"
+    heading.textContent = title
+    figure.append(heading)
+  }
+  figure.append(chart)
+  if (key.length > 0) figure.append(VM.ui.staticKey(key))
+  return figure
+}
+
+// "10⁻³" for 0.001: tick labels for a log axis whose ticks are powers of ten.
+function gibbsPowerOfTen(value) {
+  const superscripts = {"-": "⁻", "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹"}
+  let exponent = ""
+  for (const ch of String(Math.round(Math.log10(value)))) exponent += superscripts[ch]
+  return `10${exponent}`
+}
+
+// A log axis over [lo, hi] with a tick at each power of ten inside it.
+function gibbsLogAxis(lo, hi, options) {
+  const ticks = []
+  for (let k = Math.ceil(Math.log10(lo) - 1e-9); k <= Math.floor(Math.log10(hi) + 1e-9); k++) ticks.push(10 ** k)
+  return {type: "log", domain: [lo, hi], ticks, tickFormat: gibbsPowerOfTen, ...options}
+}
+
+// A slider's value once it has paused for 300 ms: for a figure that
+// re-simulates on every change, too much for every tick of a drag.
+function gibbsPaused(input) {
+  return Generators.observe(notify => {
+    let timer = null
+    const onInput = () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => notify(input.value), 300)
+    }
+    notify(input.value)
+    input.addEventListener("input", onInput)
+    return () => {
+      clearTimeout(timer)
+      input.removeEventListener("input", onInput)
+    }
+  })
+}
+```
+
+
+## One coordinate at a time {#sec-gibbs-idea}
+
+So far we have sampled in one dimension: the [inverse transform](../inverse-transform/) turns a uniform random number into a sample from any distribution whose CDF we can invert. A joint density $f(x, y)$ of two variables can sometimes be reduced to this case. Let us write it as
+$$
+f(x, y) = f_X(x)\, f_{Y|X}(y \mid x),
+$$
+where $f_X(x) = \int f(x, y)\,dy$ is the *marginal* density of $X$, and $f_{Y|X}(y \mid x) = f(x, y)/f_X(x)$ is the *conditional* density of $Y$ given $X = x$. If we can sample from both factors, we draw $X$ from $f_X$ first and then $Y$ from $f_{Y|X}(\cdot \mid X)$, and the pair $(X, Y)$ has density $f$.
+
+::: {#exr-gibbs-direct}
+## Two draws make a pair
+Let $(X, Y)$ be standard bivariate normal with correlation $\rho$, where $-1 < \rho < 1$. Its density is
+$$
+f(x, y) = \frac{1}{2\pi\sqrt{1 - \rho^2}}\, \exp\!\left(-\frac{x^2 - 2\rho x y + y^2}{2(1 - \rho^2)}\right).
+$$
+
+a. Complete the square in $y$ to write $f(x, y)$ as the standard normal density in $x$ times a normal density in $y$ whose mean depends on $x$. Read off the marginal distribution of $X$ and the conditional distribution of $Y$ given $X = x$.
+b. Given two independent standard normal variables $Z_1$ and $Z_2$, write a formula for a pair $(X, Y)$ with density $f$.
+c. What happens to the conditional variance of $Y$ as $|\rho| \to 1$? What is it at $\rho = 0$? Interpret both.
+:::
+
+You should find
+$$
+X \sim \mathcal{N}(0, 1), \qquad (Y \mid X = x) \sim \mathcal{N}(\rho x,\; 1 - \rho^2),
+$$
+and, by symmetry, $(X \mid Y = y) \sim \mathcal{N}(\rho y, 1 - \rho^2)$. So two normal draws give an exact sample of the pair. But notice that the method needs the marginal $f_X$, which is an integral, and this integral is not always so friendly. Consider the density
+$$
+f(x, y) = c\, e^{-xy} \qquad \text{for } 0 \le x \le 4,\ 0 \le y \le 4,
+$$
+where $c$ is the constant that makes it integrate to 1 [this is a variant of the example in @casella1992].
+
+::: {#exr-gibbs-marginal}
+## A marginal we cannot invert
+Let $(X, Y)$ have density $f(x, y) = c\,e^{-xy}$ on the square $[0, 4] \times [0, 4]$.
+
+a. Compute the marginal density $f_X(x)$, in terms of $c$.
+b. The inverse transform needs the solution $x$ of $F_X(x) = u$, where $F_X$ is the CDF of $X$. Can you find $F_X$ in closed form?
+c. Compute the conditional density $f_{Y|X}(y \mid x)$ for $x > 0$. Which familiar distribution is it? What is it at $x = 0$?
+d. Solve $F_{Y|X}(y \mid x) = u$ for $y$, to turn a uniform random number $U$ into a sample of $Y$ given $X = x$.
+:::
+
+You should find $f_X(x) = c\,(1 - e^{-4x})/x$, whose integral is not an elementary function. So the first of our two draws is out of reach. The second one, however, is easy: given $X = x$, the variable $Y$ is exponential with rate $x$, truncated to $[0, 4]$, and the inverse transform gives
+$$
+Y = -\frac{1}{x}\,\log\!\big(1 - U\,(1 - e^{-4x})\big).
+$$
+By symmetry, the same formula with the roles of $x$ and $y$ exchanged samples $X$ given $Y = y$.
+
+We are in a curious position. We cannot draw $X$ to get started, but if someone handed us a value of $Y$ we could draw $X$ given it, and from that $X$ a new $Y$, and so on. So let us start from an arbitrary point and alternate. This is the *Gibbs sampler* [@geman1984; @gelfand1990].
+
+::: {#def-gibbs-sampler}
+## The Gibbs sampler
+Let $f(x, y)$ be a joint density with conditional densities $f_{X|Y}$ and $f_{Y|X}$. Start from a point $(X_0, Y_0)$. For $t = 1, 2, \ldots, N$, draw
+$$
+X_t \sim f_{X|Y}(\,\cdot \mid Y_{t-1}), \qquad\text{and then}\qquad Y_t \sim f_{Y|X}(\,\cdot \mid X_t).
+$$
+One pass through both coordinates is called a *sweep*. The samples are $(X_1, Y_1), \ldots, (X_N, Y_N)$.
+:::
+
+Notice that $Y_t$ is drawn given the *new* value $X_t$, not the old value $X_{t-1}$. The idea behind the definition is the principle of this chapter:
+
+::: {.callout-important title="The Gibbs principle"}
+To sample from a joint distribution, keep redrawing one coordinate from its conditional distribution given the current values of the others. Each redraw leaves the joint distribution unchanged.
+:::
+
+Unlike every sampler we have met so far, this one does not produce independent samples: each state is built from the one before it. A random sequence in which the next state depends on the past only through the current state is called a [Markov chain](../markov-chains/), and methods that sample by running one are called *Markov chain Monte Carlo*.
+
+The app below runs the Gibbs sampler for the density $c\,e^{-xy}$, starting from $(2, 2)$. Each sweep is one horizontal move, to the new $X$, followed by one vertical move, to the new $Y$, so the path of the chain is a staircase.
+
+```{ojs}
+//| output: false
+// The target c exp(-lambda x y) on the square [0, gexpSide]^2.
+gexpLambda = 1
+gexpSide = 4
+gexpMaxN = 5000
+gexpStart = [2, 2]
+gexpDefaults = ({seed: 1, n: 50})
+
+gexpTraceOptions = ["Density", "Staircase path", "Samples", "Current state"]
+gexpTraceColors = new Map([
+  ["Density", VM.plotting.alpha(chartColors.fn, 0.5)],
+  ["Staircase path", chartColors.warn],
+  ["Samples", chartColors.ink],
+  ["Current state", chartColors.alt]
+])
+```
+
+<div class="vm-app" id="gexp-app">
+
+<div class="ojs-panel">
+
+```{ojs}
+// Runs a new chain. The first chain (on page load) uses the seed in the URL,
+// so a shared link reproduces the same chain.
+viewof gexpRedraw = {
+  const button = Inputs.button("Run a new chain", {value: 0, reduce: v => v + 1})
+  button.classList.add("ojs-end")
+  return button
+}
+```
+
+</div>
+
+```{ojs}
+//| output: false
+gexpSeed = {
+  if (gexpRedraw === 0) return VM.ui.urlParam("gexp_seed", gexpDefaults.seed)
+  return Math.floor(Math.random() * 1e9)
+}
+```
+
+```{ojs}
+//| output: false
+// gexpChain: all gexpMaxN sweeps, run once per seed. The slider only chooses
+// how many of them to show, so moving it never redraws the sweeps on screen.
+gexpChain = gibbsJointExponential(VM.sampling.seededRandom(gexpSeed), gexpMaxN, gexpLambda, gexpSide, gexpSide, gexpStart[0], gexpStart[1])
+```
+
+```{ojs}
+//| output: false
+// The density on a grid, for the heatmap under the chain.
+gexpGrid = densityGrid((x, y) => jointExponentialDensity(x, y, gexpLambda, gexpSide, gexpSide), 0, gexpSide, 0, gexpSide, 81)
+```
+
+```{ojs}
+//| output: false
+// The samples after sweeps 1..n (the start is not a sample).
+gexpView = chainSummary(gexpChain, gexpN)
+```
+
+```{ojs}
+//| output: false
+// Square: the axes span the square [0, 4]^2 at equal scales.
+gexpPlot = VM.plotting.persistentPlot({aspectRatio: 1})
+```
+
+```{ojs}
+//| output: false
+gexpShow = new Set(gexpTraces)
+```
+
+<div class="ojs-chart-block">
+
+```{ojs}
+{
+  const n = gexpView.n
+  const path = staircasePath(gexpChain, n)
+
+  const data = []
+  if (gexpShow.has("Density")) {
+    data.push({...gexpGrid, type: "heatmap", name: "Density", showscale: false, zmin: 0, zmax: 1, zsmooth: "best", hoverinfo: "skip",
+      colorscale: [[0, VM.plotting.alpha(chartColors.fn, 0)], [1, VM.plotting.alpha(chartColors.fn, 0.6)]]})
+  }
+  // scattergl: up to 5,000 sweeps redrawn on every slider step.
+  if (gexpShow.has("Staircase path")) {
+    data.push({x: path.x, y: path.y, type: "scattergl", mode: "lines", name: "Staircase path", showlegend: false,
+      line: {color: VM.plotting.alpha(chartColors.warn, 0.8), width: 1.5}, hoverinfo: "skip"})
+  }
+  if (gexpShow.has("Samples")) {
+    data.push({x: gexpView.xs, y: gexpView.ys, type: "scattergl", mode: "markers", name: "Samples", showlegend: false,
+      marker: {color: chartColors.ink, size: 4}, hoverinfo: "skip"})
+  }
+  if (gexpShow.has("Current state")) {
+    data.push({x: [gexpChain.x[n]], y: [gexpChain.y[n]], type: "scattergl", mode: "markers", name: "Current state", showlegend: false,
+      marker: {color: chartColors.alt, size: 11, line: {color: chartColors.halo, width: 1.5}}, hoverinfo: "skip"})
+  }
+
+  return gexpPlot(data, {
+    xaxis: {range: [-0.1, gexpSide + 0.1], zeroline: false, title: "x", constrain: "domain"},
+    yaxis: {range: [-0.1, gexpSide + 0.1], zeroline: false, title: "y", scaleanchor: "x", constrain: "domain"},
+    hovermode: false,
+    uirevision: "static",
+    autosize: true
+  })
+}
+```
+
+```{ojs}
+viewof gexpTraces = {
+  const items = []
+  for (const label of gexpTraceOptions) items.push({label, color: gexpTraceColors.get(label)})
+  return VM.ui.legendOverlay(items, {value: gexpTraceOptions, corner: "top-right"})
+}
+```
+
+<div class="ojs-chart-controls">
+
+```{ojs}
+viewof gexpN = {
+  const initial = Math.min(gexpMaxN, Math.max(1, Math.round(VM.ui.urlParam("gexp_n", gexpDefaults.n))))
+  const slider = Inputs.range([1, gexpMaxN], {step: 1, value: initial, label: "Sweeps N"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+</div>
+
+```{ojs}
+VM.ui.statRow([
+  {label: "Mean of X", value: gexpView.mx.toFixed(3), title: "The average of X over sweeps 1 to N"},
+  {label: "Mean of Y", value: gexpView.my.toFixed(3), title: "The average of Y over sweeps 1 to N"}
+])
+```
+
+</div>
+
+</div>
+
+```{ojs}
+//| output: false
+gexpUrlSync = VM.ui.syncUrlParams({
+  gexp_seed: [gexpSeed, gexpDefaults.seed],
+  gexp_n: [gexpN, gexpDefaults.n]
+})
+```
+
+::: {#exr-gibbs-exp-mean}
+## Checking the sampler
+Let $(X, Y)$ have density $c\,e^{-xy}$ on the square $[0, 4] \times [0, 4]$. Its normalizing constant is $c \approx 0.2985$.
+
+a. Use the marginal density of $X$ from @exr-gibbs-marginal to compute $\mathbb{E}[X]$. What is $\mathbb{E}[Y]$?
+b. Set *Sweeps N* to 5000 in [the app](#gexp-app). Do *Mean of X* and *Mean of Y* agree with (a)? Click *Run a new chain* a few times. By how much do they vary?
+c. Set *Sweeps N* to 20 and run a few chains. The chain makes some very long moves and some very short ones. How does the size of a horizontal move depend on the current value of $y$?
+:::
+
+You should find $\mathbb{E}[X] = \mathbb{E}[Y] \approx 1.12$, and the averages in the app land within a few hundredths of it. So the sampler appears to work, even though no single point $(X_t, Y_t)$ was drawn from $f$, and consecutive points are clearly dependent. Why does it work? And is "a few hundredths" the accuracy we should expect from 5000 dependent samples? These two questions take up the rest of the chapter.
+
+
+## Why it works {#sec-gibbs-stationary}
+
+Let us first look at a case small enough to compute by hand. Suppose $X$ and $Y$ each take only the values 0 and 1, so their joint distribution is a table of four probabilities $p(x, y)$. The Gibbs sampler is then a Markov chain on the four states $(0,0)$, $(0,1)$, $(1,0)$, $(1,1)$, and it is described by a $4 \times 4$ *transition matrix* $P$: the entry $P(a, b)$ is the probability that the chain moves from state $a$ to state $b$. Recall that a distribution $\pi$ on the states, written as a row vector, is *stationary* for $P$ if $\pi P = \pi$. In other words, if the current state has distribution $\pi$, then so does the next one.
+
+::: {#exr-gibbs-table}
+## A four-state Gibbs sampler
+Let $X$ and $Y$ take values in $\{0, 1\}$ with joint probabilities
+$$
+p(0,0) = 0.1, \qquad p(0,1) = 0.2, \qquad p(1,0) = 0.3, \qquad p(1,1) = 0.4.
+$$
+Order the four states as $(0,0), (0,1), (1,0), (1,1)$, and write $p = (0.1, 0.2, 0.3, 0.4)$ for the table as a row vector.
+
+a. Compute the conditional distribution of $X$ given $Y = 0$ and given $Y = 1$, and of $Y$ given $X = 0$ and given $X = 1$.
+b. Let $P_X$ be the transition matrix of the first half of a sweep, in which $X$ is redrawn given $Y$ and $Y$ is kept. Write down $P_X$ and check that $p\,P_X = p$.
+c. Do the same for $P_Y$, the second half of a sweep, in which $Y$ is redrawn given $X$.
+d. A full sweep has transition matrix $P = P_X P_Y$. Without computing $P$, explain why $p\,P = p$.
+e. Compute the first row of $P$: the distribution of the state after one sweep from $(0, 0)$.
+:::
+
+You should find that each half of the sweep leaves the table $p$ unchanged, and therefore so does the whole sweep. Nothing in this computation is special to the numbers in the table, or to tables. The next exercise gives the general argument, and it is only one line long.
+
+::: {#exr-gibbs-invariance}
+## One update keeps the distribution
+Let $(X, Y)$ have joint density $f$, with marginal densities $f_X$, $f_Y$ and conditional densities $f_{X|Y}$, $f_{Y|X}$. Draw a new value $X'$ from $f_{X|Y}(\,\cdot \mid Y)$, using the value of $Y$ and nothing else.
+
+a. What is the density of $Y$? Given $Y = y$, what is the density of $X'$?
+b. Conclude that the pair $(X', Y)$ has density $f$.
+c. Is $X'$ independent of $X$? Did you need to know anything about how $X'$ and $X$ are related?
+d. Let $(X_t, Y_t)$ be the Gibbs sampler of @def-gibbs-sampler. Show that if $(X_{t-1}, Y_{t-1})$ has density $f$, then so does $(X_t, Y_t)$.
+:::
+
+The update throws the old $X$ away and draws a fresh one given $Y$. A pair made of a $Y$ with the right marginal and an $X$ with the right conditional has the right joint density, and that is all there is to it. This is exactly the two-draw method of [the first section](#sec-gibbs-idea), except that the first draw, which we could not make, is replaced by a coordinate we already have! In the language of Markov chains, you have shown that $f$ is a stationary distribution of the Gibbs sampler.
+
+### Stationary, but not reversible {#sec-gibbs-reversible}
+
+The [Markov chains](../markov-chains/) appendix checks that a distribution $\pi$ is stationary through the *detailed balance* equations
+$$
+\pi(a)\,P(a, b) = \pi(b)\,P(b, a) \qquad \text{for all states } a, b,
+$$
+which say that the chain, once stationary, looks the same when run backwards. A chain that satisfies them is called *reversible*. Detailed balance implies $\pi P = \pi$, as we see by summing over $a$, but it asks for more. Does a Gibbs sweep satisfy it?
+
+::: {#exr-gibbs-reversible}
+## Is a sweep reversible?
+Take the table $p$ and the matrices $P_X$, $P_Y$ and $P = P_X P_Y$ of @exr-gibbs-table, and the two states $a = (0, 0)$ and $b = (1, 0)$.
+
+a. Check that $p(a)\,P_X(a, b) = p(b)\,P_X(b, a)$. Explain why $P_X$ satisfies detailed balance for every pair of states, and $P_Y$ too.
+b. Compute $P(a, b)$ and $P(b, a)$ for the full sweep, and compare $p(a)\,P(a, b)$ with $p(b)\,P(b, a)$.
+c. Both halves of the sweep satisfy detailed balance. Why does their product not inherit it? Compare with the question of when a product of two symmetric matrices is symmetric.
+d. Suggest an order of updating the coordinates for which the chain is reversible.
+:::
+
+You should find $0.1 \cdot \tfrac{9}{28} \approx 0.032$ on one side and $0.3 \cdot \tfrac{1}{12} = 0.025$ on the other. So each single update is reversible, but the sweep is not! Stationarity is passed on to a composition of updates, whereas reversibility is not, just as a product of symmetric matrices need not be symmetric. Updating in the order $X$, $Y$, $X$, or choosing the coordinate to update at random each time, gives a reversible chain. For sampling this makes no difference, because all we need is stationarity.
+
+### When it fails {#sec-gibbs-fails}
+
+A stationary distribution tells us that a chain *started* from $f$ stays in $f$. But our chain starts from a point that we picked, because we could not sample from $f$ in the first place. Does it ever get to $f$?
+
+::: {#exr-gibbs-stuck}
+## Two squares
+Let $f$ be the uniform density on the union of the two squares $[0, 1] \times [0, 1]$ and $[1, 2] \times [1, 2]$, which touch only at the corner $(1, 1)$.
+
+a. Find the conditional distribution of $X$ given $Y = y$, for $y < 1$ and for $y > 1$. Do the same for $Y$ given $X = x$.
+b. Start the Gibbs sampler at $(X_0, Y_0) = (0.5, 0.5)$. Describe the distribution of $X_1, X_2, \ldots$. Are they independent?
+c. What does the average $\frac{1}{N}\sum_{t=1}^N X_t$ converge to? Compare with $\mathbb{E}[X]$. What is the standard error of the average?
+d. Suppose you did not know the shape of $f$ and saw only the numbers $X_1, \ldots, X_N$. Would anything warn you that the answer is wrong?
+:::
+
+You should find that the chain never leaves the square it starts in. The $X_t$ are independent and uniform on $[0, 1]$, so their average converges to $0.5$ with a standard error of $0.29/\sqrt{N}$, while $\mathbb{E}[X] = 1$. The sampler returns a confident wrong answer, and nothing in its output gives it away. Notice that $f$ is still a stationary distribution, since @exr-gibbs-invariance made no assumption about $f$. But the uniform distribution on the lower square alone is stationary too, and that is the one our chain has found.
+
+The trouble is that moves parallel to the axes cannot get from one square to the other. The following theorem says that when there is no such obstruction, the sampler does converge.
+
+::: {#thm-gibbs-convergence}
+## Convergence of the Gibbs sampler
+Let $f$ be a joint density with marginal densities $f_X$ and $f_Y$, and suppose that $f(x, y) > 0$ whenever $f_X(x) > 0$ and $f_Y(y) > 0$. Then, for almost every starting point in the support of $f$, the distribution of $(X_t, Y_t)$ converges to $f$ as $t \to \infty$, and for every function $h$ with $\mathbb{E}_f|h(X, Y)| < \infty$,
+$$
+\frac{1}{N}\sum_{t=1}^{N} h(X_t, Y_t) \;\longrightarrow\; \mathbb{E}_f[h(X, Y)] \qquad \text{with probability 1.}
+$$
+:::
+
+This is proved in @robert2004 [Chapters 9 and 10]. The hypothesis is called the *positivity condition*. It says that the set where $f$ is positive is a product set, so that no combination of an allowed $x$ with an allowed $y$ is forbidden. The two squares violate it: the point $(0.5, 1.5)$ has $f_X(0.5) > 0$ and $f_Y(1.5) > 0$, but $f(0.5, 1.5) = 0$. The density $c\,e^{-xy}$ on the square and the bivariate normal on the plane both satisfy it. So the averages in [the app](#gexp-app) do converge to $\mathbb{E}[X]$ and $\mathbb{E}[Y]$, which is the Monte Carlo principle again, now with dependent samples.
+
+
+## How fast? {#sec-gibbs-normal}
+
+The theorem promises convergence, but it says nothing about speed. To study the speed we go back to the standard bivariate normal with correlation $\rho$, where we can compute everything. We do not need the Gibbs sampler here, since @exr-gibbs-direct samples the pair exactly. But that is the point: we know the right answer, so we can see how well the sampler does.
+
+In @exr-gibbs-direct we found both conditional distributions, $(X \mid Y = y) \sim \mathcal{N}(\rho y, 1 - \rho^2)$ and $(Y \mid X = x) \sim \mathcal{N}(\rho x, 1 - \rho^2)$. So one sweep of the Gibbs sampler is
+$$
+X_t = \rho\,Y_{t-1} + \sqrt{1 - \rho^2}\;Z_t, \qquad Y_t = \rho\,X_t + \sqrt{1 - \rho^2}\;Z_t',
+$$
+where $Z_1, Z_1', Z_2, Z_2', \ldots$ are independent standard normal variables.
+
+The app below runs this chain from the point $(2.5, -2.5)$, far out in the tail of the distribution. Drag *Correlation ρ* toward $\pm 1$ and watch the ellipses of the target narrow, and the staircase shrink with them.
 
 ```{ojs}
 //| output: false
@@ -319,41 +499,33 @@ gibbsShow = new Set(gibbsTraces)
 ```{ojs}
 {
   const n = gibbsView.n
-  const rho = gibbsRho
-  const c = gibbsChain
-
   // Contours of the target at Mahalanobis radius 1, 2, 3.
-  const contour = normalContours(rho)
-  const contourX = contour.x, contourY = contour.y
-
-  // start -> half step -> end of each sweep, for sweeps 1..n.
-  const path = staircasePath(c, n)
-  const pathX = path.x, pathY = path.y
+  const contour = normalContours(gibbsRho)
+  // start -> corner -> end of each sweep, for sweeps 1..n.
+  const path = staircasePath(gibbsChain, n)
 
   const data = []
   if (gibbsShow.has("Target contours")) {
-    data.push({x: contourX, y: contourY, type: "scatter", mode: "lines", name: "Target contours", showlegend: false,
+    data.push({x: contour.x, y: contour.y, type: "scatter", mode: "lines", name: "Target contours", showlegend: false,
       line: {color: chartColors.muted, width: 1.5}, hoverinfo: "skip"})
   }
   if (gibbsShow.has("Staircase path")) {
-    data.push({x: pathX, y: pathY, type: "scatter", mode: "lines", name: "Staircase path", showlegend: false,
-      line: {color: VM.plotting.alpha("warn", 0.8), width: 1.5}, hoverinfo: "skip"})
+    data.push({x: path.x, y: path.y, type: "scattergl", mode: "lines", name: "Staircase path", showlegend: false,
+      line: {color: VM.plotting.alpha(chartColors.warn, 0.8), width: 1.5}, hoverinfo: "skip"})
   }
   if (gibbsShow.has("Samples")) {
     data.push({x: gibbsView.xs, y: gibbsView.ys, type: "scattergl", mode: "markers", name: "Samples", showlegend: false,
-      marker: {color: chartColors.fn, size: 5},
-      hovertemplate: "(%{x:.3f}, %{y:.3f})<extra></extra>"})
+      marker: {color: chartColors.fn, size: 5}, hoverinfo: "skip"})
   }
   if (gibbsShow.has("Current state")) {
-    data.push({x: [c.x[n]], y: [c.y[n]], type: "scatter", mode: "markers", name: "Current state", showlegend: false,
-      marker: {color: chartColors.alt, size: 11, line: {color: chartColors.halo, width: 1.5}},
-      hovertemplate: `(X<sub>${n}</sub>, Y<sub>${n}</sub>) = (%{x:.3f}, %{y:.3f})<extra></extra>`})
+    data.push({x: [gibbsChain.x[n]], y: [gibbsChain.y[n]], type: "scattergl", mode: "markers", name: "Current state", showlegend: false,
+      marker: {color: chartColors.alt, size: 11, line: {color: chartColors.halo, width: 1.5}}, hoverinfo: "skip"})
   }
 
   return gibbsPlot(data, {
     xaxis: {range: [-4, 4], title: "x", constrain: "domain"},
     yaxis: {range: [-4, 4], title: "y", scaleanchor: "x", constrain: "domain"},
-    hovermode: "closest",
+    hovermode: false,
     uirevision: "static",
     autosize: true
   })
@@ -394,12 +566,14 @@ viewof gibbsN = {
 {
   let corrText = "—"
   if (Number.isFinite(gibbsView.corr)) corrText = gibbsView.corr.toFixed(3)
+  let essText = "—"
+  const ess = VM.mcmc.effectiveSampleSize(gibbsView.xs)
+  if (Number.isFinite(ess)) essText = ess.toFixed(1)
   return VM.ui.statRow([
-    {label: "Sweeps N", value: gibbsView.n.toLocaleString()},
-    {label: "ESS of x", value: VM.mcmc.effectiveSampleSize(gibbsView.xs).toFixed(1), title: "Effective sample size: how many independent draws the correlated chain is worth"},
-    {label: "ESS of y", value: VM.mcmc.effectiveSampleSize(gibbsView.ys).toFixed(1)},
-    {label: "Sample correlation", value: corrText, title: `Target correlation ρ = ${gibbsRho}`},
-    {label: "Mean (target 0, 0)", value: `${gibbsView.mx.toFixed(2)}, ${gibbsView.my.toFixed(2)}`}
+    {label: "Mean of X", value: gibbsView.mx.toFixed(3), title: "The average of X over sweeps 1 to N"},
+    {label: "Mean of Y", value: gibbsView.my.toFixed(3), title: "The average of Y over sweeps 1 to N"},
+    {label: "Correlation", value: corrText, title: "The sample correlation of X and Y over sweeps 1 to N"},
+    {label: "ESS of X", value: essText, title: "The effective sample size of X, estimated from the sample autocorrelations of sweeps 1 to N"}
   ])
 }
 ```
@@ -417,222 +591,439 @@ gibbsUrlSync = VM.ui.syncUrlParams({
 })
 ```
 
-:::: {.callout-note collapse="false" title="Diagnostics for the chain above"}
+### Forgetting the start {#sec-gibbs-burn-in}
 
-Trace plots of the two coordinates and their autocorrelation functions. For $\rho$ near $\pm 1$ the traces wander slowly and the ACF decays like $\rho^{2k}$, so the effective sample size is a small fraction of the number of sweeps.
+The first few points of the chain are clearly not samples of the target: they are still on their way in from $(2.5, -2.5)$. How long does the chain remember where it started? Here is a small trick that answers the question: the $X$ coordinates alone already form a Markov chain, and a very simple one.
 
-```{ojs}
-//| output: false
-gibbsTracePlot = VM.plotting.persistentPlot({height: "320px"})
-gibbsAcfPlot = VM.plotting.persistentPlot({height: "320px"})
-```
+::: {#exr-gibbs-ar1}
+## The chain forgets its start
+Let $(X_t, Y_t)$ be the Gibbs sampler for the standard bivariate normal with correlation $\rho$, so that
+$$
+X_t = \rho\,Y_{t-1} + \sqrt{1 - \rho^2}\;Z_t, \qquad Y_t = \rho\,X_t + \sqrt{1 - \rho^2}\;Z_t',
+$$
+with $Z_t, Z_t'$ independent standard normal variables.
 
-::: {layout-ncol=2}
+a. Substitute the second equation into the first to show that
+$$
+X_{t+1} = \rho^2\,X_t + \sqrt{1 - \rho^4}\;W_t,
+$$
+where $W_t$ is a standard normal variable independent of $X_t$.
+b. Show by induction that, given $Y_0 = y_0$, the variable $X_t$ is normal with mean $\rho^{2t-1}\,y_0$ and variance $1 - \rho^{4t-2}$.
+c. What is the limit of this distribution as $t \to \infty$? Does it depend on $y_0$?
+d. The app starts at $y_0 = -2.5$. How many sweeps does it take until the mean of $X_t$ is within $0.01$ of zero, for $\rho = 0.9$ and for $\rho = 0.99$?
+e. Set $\rho = 0.99$ in [the app](#gibbs-app) and move *Sweeps N* slowly from 1 to 300. Does what you see agree with (d)?
+:::
+
+You should find that $X_t$ converges to $\mathcal{N}(0, 1)$ whatever the starting point. Here we can watch the convergence promised by @thm-gibbs-convergence happen, and even read off its rate: the influence of the start shrinks by a factor of $\rho^2$ with each sweep. At $\rho = 0.9$ it takes 27 sweeps to shrink it to $0.01$, and at $\rho = 0.99$ it takes 276. In practice one throws away the samples from this initial period, which is called the *burn-in*.
+
+### Dependent samples {#sec-gibbs-dependence}
+
+Forgetting the start is only half of the story. Even after the chain has reached the target distribution, consecutive samples remain close to each other. Let us measure this dependence by the *autocorrelation* at lag $k$, the correlation between $X_t$ and $X_{t+k}$.
+
+::: {#exr-gibbs-acf}
+## Autocorrelation
+Suppose the Gibbs sampler for the standard bivariate normal with correlation $\rho$ is started from the target itself, so that every $(X_t, Y_t)$ has the target distribution. By @exr-gibbs-ar1 (a), $X_{t+1} = \rho^2 X_t + \sqrt{1 - \rho^4}\,W_t$ with $W_t$ standard normal and independent of $X_t$.
+
+a. Show that $\text{Corr}(X_t, X_{t+k}) = \rho^{2k}$. Can it be negative?
+b. For $\rho = 0.9$, compute the autocorrelation at lag 5. From which lag on is it below $0.05$?
+c. Set $\rho = 0.9$ and *Sweeps N* to 1000 in [the app](#gibbs-app), and compare your answer to (b) with the *Autocorrelation* panel of @fig-gibbs-diagnostics.
+:::
+
+@fig-gibbs-diagnostics shows the $X$ coordinates of the chain in the app. The first panel plots them against the sweep number, and the second plots their sample autocorrelations against the formula of @exr-gibbs-acf. For $\rho$ near $\pm 1$ the trace wanders slowly, because each point is nearly a copy of the one before it.
+
+:::: {#fig-gibbs-diagnostics}
 
 ```{ojs}
 {
-  const steps = []
-  for (let t = 1; t <= gibbsView.n; t++) steps.push(t)
-  return gibbsTracePlot([
-    {x: steps, y: gibbsView.xs, type: "scatter", mode: "lines", name: "x", line: {color: chartColors.accent2, width: 1.5}},
-    {x: steps, y: gibbsView.ys, type: "scatter", mode: "lines", name: "y", line: {color: chartColors.accent3, width: 1.5}}
-  ], {
-    title: {text: "Trace plots", font: {size: 14}},
-    margin: {t: 40},
-    xaxis: {title: "sweep"},
-    yaxis: {title: "value", range: [-4, 4]},
-    showlegend: true,
-    legend: {orientation: "h", y: -0.25},
-    uirevision: "static"
-  })
+  const rows = []
+  for (let t = 1; t <= gibbsView.n; t++) rows.push({t, x: gibbsView.xs[t - 1]})
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: 220, marginLeft: 46, marginBottom: 40,
+    x: {label: "Sweep t", labelAnchor: "center", domain: [0, Math.max(gibbsView.n, 10)]},
+    y: {label: "X", domain: [-4, 4]},
+    marks: [
+      Plot.ruleY([0], {stroke: chartColors.muted, strokeWidth: 1}),
+      Plot.line(rows, {x: "t", y: "x", stroke: chartColors.fn, strokeWidth: 1.2, clip: true})
+    ]
+  }))
+  return gibbsFigure(chart, [], `Trace of X, ρ = ${gibbsRho}`)
 }
 ```
 
 ```{ojs}
 {
   const maxLag = Math.min(40, gibbsView.n - 1)
-  const acfX = VM.mcmc.autocorrelation(gibbsView.xs, maxLag)
-  const acfY = VM.mcmc.autocorrelation(gibbsView.ys, maxLag)
-  const lags = []
-  for (let k = 0; k < acfX.length; k++) lags.push(k)
-  const theory = gibbsAcfTheory(gibbsRho, acfX.length - 1)
-  return gibbsAcfPlot([
-    {x: lags, y: acfX, type: "scatter", mode: "lines+markers", name: "x", line: {color: chartColors.accent2, width: 2}, marker: {size: 4}},
-    {x: lags, y: acfY, type: "scatter", mode: "lines+markers", name: "y", line: {color: chartColors.accent3, width: 2}, marker: {size: 4}},
-    {x: lags, y: theory, type: "scatter", mode: "lines", name: "ρ²ᵏ", line: {color: chartColors.ink, width: 1, dash: "dash"}}
-  ], {
-    title: {text: "Autocorrelation", font: {size: 14}},
-    margin: {t: 40},
-    xaxis: {title: "lag", range: [0, 40]},
-    yaxis: {title: "ACF", range: [-0.3, 1.05]},
-    showlegend: true,
-    legend: {orientation: "h", y: -0.25},
-    uirevision: "static"
-  })
+  const acf = VM.mcmc.autocorrelation(gibbsView.xs, maxLag)
+  const theory = gibbsAcfTheory(gibbsRho, 40)
+  const rows = [], curve = []
+  for (let k = 0; k < acf.length; k++) rows.push({lag: k, acf: acf[k]})
+  for (let k = 0; k <= 40; k++) curve.push({lag: k, acf: theory[k]})
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: 220, marginLeft: 46, marginBottom: 40,
+    x: {label: "Lag k", labelAnchor: "center", domain: [-0.5, 40.5]},
+    y: {label: "Autocorrelation", domain: [-0.4, 1.05]},
+    marks: [
+      Plot.ruleY([0], {stroke: chartColors.muted, strokeWidth: 1}),
+      Plot.ruleX(rows, {x: "lag", y1: 0, y2: "acf", stroke: chartColors.fn, strokeWidth: 2, clip: true}),
+      Plot.dot(rows, {x: "lag", y: "acf", fill: chartColors.fn, r: 2.5, clip: true}),
+      Plot.line(curve, {x: "lag", y: "acf", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4"})
+    ]
+  }))
+  return gibbsFigure(chart, [
+    {label: "Sample autocorrelation", marks: [
+      {mark: "line", stroke: chartColors.fn, strokeWidth: 2},
+      {mark: "dot", fill: chartColors.fn, r: 2.5}
+    ]},
+    {label: "ρ²ᵏ", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4"}
+  ], `Autocorrelation of X, ρ = ${gibbsRho}`)
 }
 ```
 
-:::
+The $X$ coordinates of the chain in [the app](#gibbs-app), and their autocorrelations.
 
 ::::
 
-## Markov Chain {#sec-gibbs-markov-chain}
+Why should we care about the autocorrelation? Because we want the samples in order to average them, and the accuracy of an average depends on it. Let us estimate $\mathbb{E}[X] = 0$ by the sample mean $\bar X_N = \frac{1}{N}\sum_{t=1}^N X_t$. For independent samples, $\text{Var}(\bar X_N) = 1/N$. For dependent samples the variance of the sum also contains all the covariances.
 
-The Gibbs sampling algorithm generates a Markov Chain whose state space is the product space of the state spaces of the individual variables $\Omega = \Omega_X \times \Omega_Y$. In the above examples, the state space is $[0, D_1] \times [0, D_2]$ for the exponential distribution and $\mathbb{R}^2$ for the bivariate normal distribution.
+::: {#exr-gibbs-ess}
+## The price of dependence
+Let $X_1, \ldots, X_N$ be consecutive $X$ coordinates of the Gibbs sampler for the standard bivariate normal with correlation $\rho$, started from the target. Then $\text{Var}(X_t) = 1$ and $\text{Cov}(X_s, X_t) = r^{|s - t|}$ with $r = \rho^2$. Let $\bar X_N = \frac{1}{N}\sum_{t=1}^N X_t$.
 
-The transition matrix of the Markov Chain in the discrete case is given by:
-
+a. Expand $\text{Var}\big(\sum_t X_t\big)$ as a double sum of covariances, and count the pairs $(s, t)$ with $|s - t| = k$, to show
 $$
-P \left( \begin{bmatrix} x \\ y \end{bmatrix}, \begin{bmatrix} x' \\ y' \end{bmatrix} \right) = \mathbb{P}(X_{i+1} = x' \mid Y_i = y) \mathbb{P}(Y_{i+1} = y' \mid X_{i+1} = x').
+\text{Var}(\bar X_N) = \frac{1}{N}\left(1 + 2\sum_{k=1}^{N-1}\Big(1 - \frac{k}{N}\Big)\,r^k\right).
 $$
-
-In the continuous case, the transition *kernel* is given by:
-
+b. For large $N$ the factors $1 - k/N$ can be replaced by 1. Why? Sum the resulting geometric series to get
 $$
-K \left( \begin{bmatrix} x \\ y \end{bmatrix}, \begin{bmatrix} x' \\ y' \end{bmatrix} \right)
-= f_{X|Y}(x' \mid y) f_{Y|X}(y' \mid x').
+\text{Var}(\bar X_N) \approx \frac{\tau}{N}, \qquad \tau = \frac{1 + \rho^2}{1 - \rho^2}.
 $$
-
-::: {.callout-warning}
-## Important Detail
-Note that in the transition kernel, we condition $Y_{i+1}$ on the *newly sampled* value $X_{i+1} = x'$, not on the previous value $X_i = x$. This reflects the sequential nature of the Gibbs sampler.
+c. How does the standard error of $\bar X_N$ change with $N$? What has the dependence changed, compared with independent samples?
+d. The *effective sample size* $N_{\text{eff}} = N/\tau$ is the number of independent samples whose average has the same variance. Evaluate $\tau$ for $\rho = 0.5$, $0.9$ and $0.99$. How many independent samples are 10,000 sweeps at $\rho = 0.99$ worth?
+e. Each conditional draw has standard deviation $\sqrt{1 - \rho^2}$, while the target has standard deviation 1. A random walk with steps of size $s$ needs about $1/s^2$ steps to travel a distance 1. Compare this with $\tau$ as $\rho \to 1$.
+f. Predict the *ESS of X* readout in [the app](#gibbs-app) at $\rho = 0.9$ and $N = 1000$. Run a few chains. Is your prediction about right?
 :::
 
-::: {#thm-Gibbs-Markov-Chain}
-## Theorem: Gibbs Chain Stationarity
+Part (c) is the main fact about averages along a Markov chain:
 
-The Gibbs sampling algorithm generates a Markov Chain with the transition kernel $K$ as described above. The joint distribution $f_{X, Y}$ is a stationary distribution of the Markov Chain. Hence, if the Markov Chain converges to the stationary distribution, the samples generated by the Gibbs algorithm will be distributed according to $f_{X, Y}$.
+::: {.callout-important title="The price of dependence"}
+The average of $N$ dependent samples from a Markov chain still has a standard error of order $N^{-1/2}$. Dependence changes only the constant: the variance is multiplied by $\tau = 1 + 2\sum_{k \ge 1} \rho_k$, where $\rho_k$ is the autocorrelation at lag $k$, provided this sum is finite.
 :::
 
-<!--
-::: {.proof}
-To show that $f_{X,Y}$ is a stationary distribution, we need to verify that if $(X_i, Y_i) \sim f_{X,Y}$, then $(X_{i+1}, Y_{i+1}) \sim f_{X,Y}$ as well.
+The number $\tau$ is called the *integrated autocorrelation time*, and the [Markov chains](../markov-chains/) appendix states the central limit theorem behind this. So [the $N^{-1/2}$ rate](../estimating-pi/#sec-pi-uncertainty) of the very first chapter survives, and once again all the difficulty is in the constant. You should find $\tau \approx 1.67$, $9.53$ and $99.5$ for the three correlations. At $\rho = 0.99$, ten thousand sweeps are worth about a hundred independent samples, which is the number we promised in the introduction. The *ESS of X* readout estimates $N/\tau$ from the sample autocorrelations of the chain, so it is itself a noisy number, especially when it is small.
 
-Let $(X_i, Y_i)$ be distributed according to $f_{X,Y}$. We want to show that $(X_{i+1}, Y_{i+1})$ obtained through one step of the Gibbs sampler also follows $f_{X,Y}$.
+### Conditioning, again {#sec-gibbs-conditioning}
 
-The Gibbs sampler performs the following operations:
+In [Estimating integrals](../estimating-integrals/#sec-int-compare) we met a general way to improve an estimator: conditioning reduces variance. Replacing a random variable by its conditional expectation keeps the mean and lowers the variance. The Gibbs sampler hands us conditional distributions for free. We do not have to average the draws $X_t$ themselves; we can average their conditional means $\mathbb{E}[X_t \mid Y_{t-1}] = \rho\,Y_{t-1}$ instead [@gelfand1990]. How much do we gain?
 
-1. Sample $X_{i+1} \sim f_{X|Y}(\cdot \mid Y_i).$
-2. Sample $Y_{i+1} \sim f_{Y|X}(\cdot \mid X_{i+1}).$
-
-We need to compute the joint density of $(X_{i+1}, Y_{i+1})$. Using the law of total probability and the conditional sampling steps:
-
+::: {#exr-gibbs-rao-blackwell}
+## Averaging conditional means
+Let $(X_t, Y_t)$ be the Gibbs sampler for the standard bivariate normal with correlation $\rho$, started from the target. Compare two estimators of $\mathbb{E}[X] = 0$:
 $$
-f_{X_{i+1}, Y_{i+1}}(x', y') = \int_{\Omega_Y} f_{X_{i+1}, Y_{i+1} \mid Y_i}(x', y' \mid y) f_{Y_i}(y) \, dy
+\bar X_N = \frac{1}{N}\sum_{t=1}^{N} X_t \qquad\text{and}\qquad \tilde X_N = \frac{1}{N}\sum_{t=1}^{N} \rho\,Y_{t-1}.
 $$
 
-Given $Y_i = y$, the Gibbs steps give us:
-
-- $X_{i+1} \mid Y_i = y \sim f_{X|Y}(\cdot \mid y).$
-- $Y_{i+1} \mid X_{i+1} = x', Y_i = y \sim f_{Y|X}(\cdot \mid x').$
-
-Note that $Y_{i+1}$ depends only on $X_{i+1}$, not directly on $Y_i$. Therefore:
-
-$$
-f_{X_{i+1}, Y_{i+1} \mid Y_i}(x', y' \mid y) = f_{X|Y}(x' \mid y) f_{Y|X}(y' \mid x')
-$$
-
-Substituting back:
-
-$$
-\begin{aligned}
-f_{X_{i+1}, Y_{i+1}}(x', y') &= \int_{\Omega_Y} f_{X|Y}(x' \mid y) f_{Y|X}(y' \mid x') f_{Y}(y) \, dy \\
-&= f_{Y|X}(y' \mid x') \int_{\Omega_Y} f_{X|Y}(x' \mid y) f_{Y}(y) \, dy
-\end{aligned}
-$$
-
-Using the definition of marginal density:
-$$
-f_X(x') = \int_{\Omega_Y} f_{X,Y}(x', y) \, dy = \int_{\Omega_Y} f_{X|Y}(x' \mid y) f_Y(y) \, dy
-$$
-
-Therefore:
-$$
-f_{X_{i+1}, Y_{i+1}}(x', y') = f_{Y|X}(y' \mid x') f_X(x') = f_{X,Y}(x', y')
-$$
-
-where the last equality follows from the fundamental relationship $f_{X,Y}(x,y) = f_{Y|X}(y \mid x) f_X(x)$.
-
-Thus, $(X_{i+1}, Y_{i+1}) \sim f_{X,Y}$, proving that $f_{X,Y}$ is a stationary distribution of the Gibbs Markov Chain.
-$\blacksquare$
-:::
--->
-
-::: {.proof}
-For simplicity, we assume $f$ represents a discrete distribution, though the proof extends naturally to the continuous case.
-
-We establish stationarity by verifying detailed balance for each component of the Gibbs sampler separately.
-
-**Part I: Detailed Balance for the Odd Step (Update $X$)**
-
-The odd step updates only the $X$ component, keeping $Y$ fixed. The transition probabilities are:
-$$
-P_{\text{odd}}[(x',y') , (x,y)] = \begin{cases}
-f_{X|Y}(x \mid y') & \text{if } y' = y \\
-0 & \text{if } y' \neq y
-\end{cases}
-$$
-
-For states with $y' = y$, we verify:
-$$f_{X,Y}(x',y) \cdot f_{X|Y}(x \mid y) = f_{X,Y}(x,y) \cdot f_{X|Y}(x' \mid y)$$
-
-Using $f_{X,Y}(a,b) = f_{X|Y}(a \mid b) f_Y(b)$:
-\begin{align}
-\text{LHS} &= f_{X|Y}(x' \mid y) \cdot f_Y(y) \cdot f_{X|Y}(x \mid y) \\
-\text{RHS} &= f_{X|Y}(x \mid y) \cdot f_Y(y) \cdot f_{X|Y}(x' \mid y)
-\end{align}
-
-Clearly, LHS = RHS. For states with $y' \neq y$, both sides equal zero since the transition probability is zero.
-
-**Part II: Detailed Balance for the Even Step (Update $Y$)**
-
-The even step updates only the $Y$ component, keeping $X$ fixed. The transition probabilities are:
-$$
-P_{\text{even}}[(x',y') , (x,y)] = \begin{cases}
-f_{Y|X}(y \mid x') & \text{if } x' = x \\
-0 & \text{if } x' \neq x
-\end{cases}
-$$
-
-For states with $x' = x$, we verify:
-$$f_{X,Y}(x,y') \cdot f_{Y|X}(y \mid x) = f_{X,Y}(x,y) \cdot f_{Y|X}(y' \mid x)$$
-
-Using $f_{X,Y}(a,b) = f_{Y|X}(b \mid a) f_X(a)$:
-\begin{align}
-\text{LHS} &= f_{Y|X}(y' \mid x) \cdot f_X(x) \cdot f_{Y|X}(y \mid x) \\
-\text{RHS} &= f_{Y|X}(y \mid x) \cdot f_X(x) \cdot f_{Y|X}(y' \mid x)
-\end{align}
-
-Again, LHS = RHS. For states with $x' \neq x$, both sides equal zero.
-
-**Conclusion**
-
-Since both $P_{\text{odd}}$ and $P_{\text{even}}$ satisfy detailed balance with $f_{X,Y}$, and the complete Gibbs transition is $P = P_{\text{even}} P_{\text{odd}}$, the distribution $f_{X,Y}$ is stationary under the full Gibbs sampler.
+a. Show that $\tilde X_N$ is unbiased.
+b. Suppose first that the pairs were *independent* samples of the target. Compare $\text{Var}(\rho\,Y)$ with $\text{Var}(X)$. By what factor does conditioning reduce the variance of the average? Evaluate the factor at $\rho = 0.1$ and at $\rho = 0.99$.
+c. Now take the Gibbs chain. By symmetry, the $Y$ coordinates have the same autocorrelations as the $X$ coordinates. Find $\text{Var}(\tilde X_N)/\text{Var}(\bar X_N)$.
+d. For which values of $\rho$ is the Gibbs sampler slow? For which values does conditioning help?
 :::
 
+You should find that conditioning multiplies the variance by $\rho^2$, and so the standard error by $\rho$, for independent samples and for the Gibbs chain alike. For small $\rho$ this is spectacular: at $\rho = 0.1$ it is worth a hundred times as many samples. But for small $\rho$ the Gibbs sampler was nearly as good as independent sampling anyway. For $\rho$ close to 1, where we need help, conditioning gains almost nothing! It removes the noise of the last draw, but the slow wandering of the chain is still there in the $Y_t$.
 
-## Concluding Remarks
+@fig-gibbs-error shows all of this at once. It runs the chain many times and plots the error of both estimators against the number of sweeps. The dashed line is the standard error $1/\sqrt{N}$ of $N$ independent samples.
 
-We have introduced the Gibbs sampling algorithm as a powerful MCMC method for sampling from joint distributions when the conditional distributions are known and easy to sample from. The key insights from our analysis are:
+<div class="ojs-panel ojs-grid">
 
-1. **Algorithmic Simplicity**: Gibbs sampling reduces the complex problem of sampling from a joint distribution to the simpler task of iteratively sampling from conditional distributions.
+```{ojs}
+viewof gibbsErrRho = {
+  const slider = Inputs.range([0.1, 0.95], {step: 0.05, value: 0.9, label: "Correlation ρ"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
 
-2. **Theoretical Foundation**: We proved that the joint distribution $f_{X,Y}$ is a stationary distribution of the Markov Chain generated by the Gibbs sampler, ensuring that our samples will asymptotically follow the target distribution.
+</div>
 
-3. **Practical Examples**: Through the joint exponential and bivariate normal distributions, we demonstrated how the algorithm adapts to different types of conditional distributions—from truncated exponentials to Gaussians.
+```{ojs}
+//| output: false
+gibbsErrRhoPaused = gibbsPaused(viewof gibbsErrRho)
+```
 
-The examples we studied involved continuous random variables with relatively simple conditional forms. However, the true power of Gibbs sampling becomes apparent when dealing with high-dimensional discrete systems where direct sampling from the joint distribution is computationally intractable.
+```{ojs}
+//| output: false
+// Fixed seed, so the same correlation always draws the same picture: 200
+// chains of 10,000 sweeps, each started from the target.
+gibbsErrCounts = checkpoints(10000)
+gibbsErrors = gibbsNormalMeanErrors(VM.sampling.seededRandom(31), gibbsErrRhoPaused, gibbsErrCounts, 200)
+```
 
-::: {.callout-note}
-## Looking Ahead: The Ising Model
-In our next topic, we will apply Gibbs sampling to the **Ising model**—a fundamental model in statistical physics that describes magnetic systems. The Ising model presents several new challenges:
+:::: {#fig-gibbs-error}
 
-- **Discrete state space**: Each site takes values in $\{-1, +1\}$ rather than continuous values
-- **High dimensionality**: We'll work with lattices containing hundreds or thousands of sites
-- **Complex dependencies**: Each site's conditional distribution depends on all its neighbors
-- **Phase transitions**: The model exhibits different behavior at different temperatures
+<div class="ojs-chart-block ojs-svg-block">
 
-The Ising model will demonstrate how Gibbs sampling can tackle problems where the joint distribution is known up to a normalization constant, but direct sampling is impossible due to the combinatorial explosion of possible configurations.
+```{ojs}
+{
+  // Fixed axes, so moving the slider changes only the curves. A band's lower
+  // edge is clamped to the axis floor.
+  const xDomain = [10, 10000], yDomain = [1e-4, 10]
+  const series = [
+    {label: "Average of the samples", color: chartColors.fn, points: gibbsErrors.plain},
+    {label: "Average of the conditional means", color: chartColors.warn, points: gibbsErrors.conditional}
+  ]
+  const marks = [], key = []
+  for (const s of series) {
+    const band = []
+    for (const p of s.points) band.push({n: p.n, lo: Math.max(p.lo, yDomain[0]), hi: p.hi})
+    const bandColor = VM.plotting.alpha(s.color, 0.15)
+    marks.push(Plot.areaY(band, {x: "n", y1: "lo", y2: "hi", fill: bandColor, clip: true}))
+    marks.push(Plot.line(s.points, {x: "n", y: "error", stroke: s.color, strokeWidth: 2, clip: true}))
+    marks.push(Plot.dot(s.points, {x: "n", y: "error", fill: s.color, r: 2, clip: true}))
+    key.push({label: s.label, marks: [
+      {mark: "area", fill: bandColor},
+      {mark: "line", stroke: s.color, strokeWidth: 2},
+      {mark: "dot", fill: s.color, r: 2}
+    ]})
+  }
+  const independent = []
+  for (const n of gibbsErrCounts) independent.push({n, error: 1 / Math.sqrt(n)})
+  marks.push(Plot.line(independent, {x: "n", y: "error", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4", clip: true}))
+  key.push({label: "Independent samples, 1/√N", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4"})
+
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: 320, marginLeft: 50, marginBottom: 40,
+    x: gibbsLogAxis(xDomain[0], xDomain[1], {label: "Sweeps (N)", labelAnchor: "center"}),
+    y: gibbsLogAxis(yDomain[0], yDomain[1], {label: "|estimate|"}),
+    marks
+  }))
+  return gibbsFigure(chart, key, `Error of two estimates of E[X] = 0, ρ = ${gibbsErrRhoPaused}`)
+}
+```
+
+```{ojs}
+{
+  const last = gibbsErrCounts.length - 1
+  const n = gibbsErrCounts[last]
+  const order = points => {
+    const fit = convergenceFit(points)
+    if (!fit) return "—"
+    return `order ≈ ${fit.order.toFixed(2)}`
+  }
+  const fitTitle = "minus the slope of the least-squares line through the log-log points with N ≥ 100"
+  return VM.ui.statRow([
+    {label: "Samples", value: order(gibbsErrors.plain), title: fitTitle},
+    {label: "Conditional means", value: order(gibbsErrors.conditional), title: fitTitle},
+    {label: "Error × √N", value: (gibbsErrors.plain[last].error * Math.sqrt(n)).toFixed(2),
+      title: "RMS error of the average of the samples divided by 1/√N, the standard error of N independent samples, at N = 10,000"},
+    {label: "Error ratio", value: (gibbsErrors.conditional[last].error / gibbsErrors.plain[last].error).toFixed(2),
+      title: "RMS error of the average of the conditional means divided by that of the average of the samples, at N = 10,000"}
+  ])
+}
+```
+
+</div>
+
+Two estimators of $\mathbb{E}[X] = 0$ from the Gibbs chain: the RMS error over 200 runs, and the band holding the middle 80% of runs.
+
+::::
+
+::: {#exr-gibbs-error-figure}
+## Reading the constants
+In @fig-gibbs-error, the readout *Error × √N* is the error of the average $\bar X_N$ of the Gibbs samples divided by $1/\sqrt{N}$, the standard error of $N$ independent samples, and *Error ratio* is the error of the average $\tilde X_N$ of the conditional means $\rho\,Y_{t-1}$ divided by the error of $\bar X_N$, both at $N = 10{,}000$.
+
+a. Use @exr-gibbs-ess and @exr-gibbs-rao-blackwell to predict both readouts at $\rho = 0.9$, and compare.
+b. Do the same at $\rho = 0.5$ and $\rho = 0.1$.
+c. What should the two fitted orders be, at every $\rho$?
 :::
 
-The techniques we've developed here—understanding the Markov chain structure, working with conditional distributions, and ensuring proper convergence—will be essential tools as we move to this more complex and practically important application.
+### A better pair of coordinates {#sec-gibbs-coordinates}
+
+If conditioning cannot repair a slow Gibbs sampler, what can? Look again at [the app](#gibbs-app) for $\rho$ close to 1. The target is a thin ellipse along the diagonal, and the sampler is only allowed to move parallel to the axes. What if we let it move along the ellipse instead?
+
+::: {#exr-gibbs-rotate}
+## Rotating the axes
+Let $(X, Y)$ be standard bivariate normal with correlation $\rho$, and let
+$$
+U = \frac{X + Y}{\sqrt 2}, \qquad V = \frac{X - Y}{\sqrt 2}.
+$$
+
+a. Show that $U$ and $V$ are uncorrelated, with variances $1 + \rho$ and $1 - \rho$. They are jointly normal, so they are independent.
+b. What are the conditional distributions of $U$ given $V$ and of $V$ given $U$? Describe the Gibbs sampler in the coordinates $(U, V)$. What is its integrated autocorrelation time $\tau$?
+c. Explain with a picture why moves parallel to the $x$ and $y$ axes are slow for $\rho$ near 1, while moves parallel to the $u$ and $v$ axes are not.
+:::
+
+You should find that in the rotated coordinates a single sweep produces an exact, independent sample, for every $\rho$. So the slowness was never a property of the distribution. It is a property of the coordinates we chose to update: the Gibbs sampler is fast when the coordinates are nearly independent, and slow when they are strongly dependent. Of course, for a distribution we do not understand, we will not know the good coordinates in advance.
+
+::: {#rem-gibbs-gauss-seidel .remark}
+## Gibbs sampling and Gauss–Seidel
+For a normal target in any dimension, with density proportional to $\exp(-\tfrac12 x^T Q x)$, the conditional mean of $x_i$ given the other coordinates is $-\frac{1}{Q_{ii}}\sum_{j \ne i} Q_{ij} x_j$. This is exactly the update of the Gauss–Seidel iteration for the linear system $Qx = 0$. So the *mean* of the Gibbs chain follows the Gauss–Seidel iteration, and the chain forgets its start at the Gauss–Seidel convergence rate, which in two dimensions is the factor $\rho^2$ of @exr-gibbs-ar1; see @roberts1997 for much more on this connection. A slow linear solver and a slow sampler are the same phenomenon.
+:::
+
+### A bottleneck {#sec-gibbs-bottleneck}
+
+Strong correlation is one way for the Gibbs sampler to be slow. The two squares of @exr-gibbs-stuck suggest another. Let us slide the upper square toward the lower one by a distance $\delta$, so that the two overlap in a small square of side $\delta$, and let $f$ be uniform on the union of
+$$
+[0, 1] \times [0, 1] \qquad\text{and}\qquad [1 - \delta,\, 2 - \delta] \times [1 - \delta,\, 2 - \delta].
+$$
+The chain can now cross from one square to the other, but only through the overlap. @fig-gibbs-squares runs it for 2000 sweeps from $(0.5, 0.5)$.
+
+<div class="ojs-panel ojs-grid">
+
+```{ojs}
+viewof gsqDelta = {
+  const slider = Inputs.range([0, 0.5], {step: 0.01, value: 0.1, label: "Overlap δ"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+</div>
+
+```{ojs}
+//| output: false
+gsqDeltaPaused = gibbsPaused(viewof gsqDelta)
+```
+
+```{ojs}
+//| output: false
+// Fixed seed, and one uniform per coordinate update, so the same uniforms
+// drive the chain at every overlap and only delta's effect changes it.
+gsqN = 2000
+gsqChain = gibbsTwoSquares(VM.sampling.seededRandom(5), gsqN, gsqDeltaPaused, 0.5, 0.5)
+gsqSummary = twoSquaresSummary(gsqChain, gsqN, gsqDeltaPaused)
+```
+
+:::: {#fig-gibbs-squares}
+
+<div class="ojs-chart-block ojs-svg-block">
+
+```{ojs}
+{
+  const delta = gsqDeltaPaused
+  const points = []
+  for (let t = 1; t <= gsqN; t++) points.push({t, x: gsqChain.x[t], y: gsqChain.y[t]})
+  const squares = [
+    {x1: 0, x2: 1, y1: 0, y2: 1},
+    {x1: 1 - delta, x2: 2 - delta, y1: 1 - delta, y2: 2 - delta}
+  ]
+  const dotColor = VM.plotting.alpha(chartColors.fn, 0.6)
+  const squareFill = VM.plotting.alpha(chartColors.muted, 0.15)
+  const overlapFill = VM.plotting.alpha(chartColors.warn, 0.3)
+
+  // The plane: a square chart at equal scales, no wider than 360px.
+  const side = Math.min(width, 360)
+  const plane = Plot.plot(VM.plotting.plotOptions({
+    width: side, height: side, marginLeft: 40, marginBottom: 40,
+    x: {label: "x", labelAnchor: "center", domain: [0, 2], ticks: [0, 1, 2]},
+    y: {label: "y", domain: [0, 2], ticks: [0, 1, 2]},
+    marks: [
+      Plot.rect(squares, {x1: "x1", x2: "x2", y1: "y1", y2: "y2", fill: squareFill, stroke: chartColors.muted}),
+      Plot.rect([{x1: 1 - delta, x2: 1, y1: 1 - delta, y2: 1}], {x1: "x1", x2: "x2", y1: "y1", y2: "y2", fill: overlapFill}),
+      Plot.dot(points, {x: "x", y: "y", fill: dotColor, r: 1.5})
+    ]
+  }))
+
+  // The trace of X against the sweep number, with the overlap's strip.
+  const trace = Plot.plot(VM.plotting.plotOptions({
+    width, height: 220, marginLeft: 40, marginBottom: 40,
+    x: {label: "Sweep t", labelAnchor: "center", domain: [0, gsqN]},
+    y: {label: "X", domain: [0, 2], ticks: [0, 1, 2]},
+    marks: [
+      Plot.rect([{x1: 0, x2: gsqN, y1: 1 - delta, y2: 1}], {x1: "x1", x2: "x2", y1: "y1", y2: "y2", fill: overlapFill}),
+      Plot.dot(points, {x: "t", y: "x", fill: dotColor, r: 1.5}),
+      Plot.ruleY([1 - delta / 2], {stroke: chartColors.alt, strokeWidth: 1.5, strokeDasharray: "6,4"})
+    ]
+  }))
+
+  const figure = gibbsFigure(plane, [
+    {label: "Samples", mark: "dot", fill: dotColor, r: 2.5},
+    {label: "The two squares", mark: "area", fill: squareFill, stroke: chartColors.muted},
+    {label: "Overlap", mark: "area", fill: overlapFill},
+    {label: "E[X]", stroke: chartColors.alt, strokeWidth: 1.5, strokeDasharray: "6,4"}
+  ], `Samples and the trace of X, δ = ${delta}`)
+  // The plane is narrower than the trace under it: center it (.gibbs-plane).
+  plane.classList.add("gibbs-plane")
+  // Stack: title, plane, trace, key.
+  figure.insertBefore(trace, figure.lastChild)
+  return figure
+}
+```
+
+```{ojs}
+{
+  let essText = "—"
+  const ess = VM.mcmc.effectiveSampleSize(gsqChain.x.slice(1))
+  if (Number.isFinite(ess)) essText = Math.round(ess).toLocaleString()
+  return VM.ui.statRow([
+    {label: "Mean of X", value: gsqSummary.meanX.toFixed(3), title: "The average of X over the 2000 sweeps"},
+    {label: "Crossings", value: gsqSummary.crossings.toLocaleString(), title: "How many times Y moved from below the overlap to above it, or back"},
+    {label: "ESS of X", value: essText, title: "The effective sample size of X, estimated from the sample autocorrelations of the 2000 sweeps"}
+  ])
+}
+```
+
+</div>
+
+The Gibbs sampler for the uniform distribution on two overlapping squares.
+
+::::
+
+Because the conditional distributions are uniform, we can again compute how fast the chain forgets its start.
+
+::: {#exr-gibbs-bottleneck}
+## Crossing the overlap
+Let $0 < \delta < 1$, and let $f$ be uniform on the union of the squares $[0, 1]^2$ and $[1 - \delta, 2 - \delta]^2$. Call a number $v$ *low* if $v < 1 - \delta$, *middle* if $1 - \delta \le v \le 1$ and *high* if $v > 1$, and set $s(v) = -1$, $0$ or $1$ accordingly. Let $(X_t, Y_t)$ be the Gibbs sampler for $f$.
+
+a. Find the conditional distribution of $X$ given $Y = y$ when $y$ is low, middle and high. In each case, find the probabilities that $X$ is low, middle and high.
+b. By (a) and symmetry, whether a newly drawn coordinate is low, middle or high depends on the other coordinate only through whether *it* is low, middle or high. So the levels of $Y_0, X_1, Y_1, X_2, \ldots$ form a Markov chain with three states. Write down its transition matrix $K$, with the states in the order low, middle, high.
+c. Check that the vector $s = (-1, 0, 1)^T$ satisfies $K s = (1 - \delta)\,s$, and conclude that $\mathbb{E}[s(Y_t) \mid Y_0 \text{ low}] = -(1 - \delta)^{2t}$.
+d. How many sweeps does it take until this expectation is above $-0.01$, for $\delta = 0.1$ and for $\delta = 0.01$?
+e. Compare with @exr-gibbs-ar1. Which quantity plays the role of $\rho$ here? What do you expect for the integrated autocorrelation time $\tau$ of $s(Y_t)$, and for the effective sample size of 2000 sweeps at $\delta = 0.01$?
+f. By symmetry, $\mathbb{E}[X] = 1 - \delta/2$. Set *Overlap δ* to $0.01$ in @fig-gibbs-squares, and then to $0$. What do the readouts show? Which of them warns you at $\delta = 0$?
+:::
+
+You should find
+$$
+K = \begin{pmatrix} 1 - \delta & \delta & 0 \\[2pt] \dfrac{1 - \delta}{2 - \delta} & \dfrac{\delta}{2 - \delta} & \dfrac{1 - \delta}{2 - \delta} \\[8pt] 0 & \delta & 1 - \delta \end{pmatrix},
+$$
+and that the chain forgets which square it started in at the rate $(1 - \delta)^2$ per sweep. This is the bivariate normal's $\rho^2$ with $1 - \delta$ in place of $\rho$, so $\tau \approx 1/\delta$ for small $\delta$: at $\delta = 0.01$ it takes 230 sweeps to forget the start, and 2000 sweeps are worth only about 20 independent samples. As $\delta \to 0$ the autocorrelation time grows without bound, and at $\delta = 0$ we are back at the chain that never crosses. So the failure of @exr-gibbs-stuck is the limit of slower and slower convergence. At $\delta = 0$ the readouts are at their most reassuring: the samples look perfectly independent, and the mean is wrong by $0.5$!
+
+Notice also that these overlapping squares violate the positivity condition of @thm-gibbs-convergence for every $\delta < 1$, and yet the chain converges for every $\delta > 0$. The condition is sufficient, not necessary.
+
+
+## More than two coordinates {#sec-gibbs-many}
+
+Nothing so far was really about two coordinates. Let $f(x_1, \ldots, x_d)$ be a density in $d$ dimensions. The *full conditional* of the coordinate $x_i$ is its conditional density given all the other coordinates,
+$$
+f(x_i \mid x_1, \ldots, x_{i-1}, x_{i+1}, \ldots, x_d) = \frac{f(x_1, \ldots, x_d)}{\int f(x_1, \ldots, x_d)\,dx_i}.
+$$
+A sweep of the Gibbs sampler redraws $x_1$, then $x_2$, and so on up to $x_d$, each from its full conditional given the current values of all the others. The argument of @exr-gibbs-invariance applies word for word, with $Y$ standing for all the coordinates that are not being redrawn, so $f$ is again stationary.
+
+In many dimensions the Gibbs sampler has one more advantage, which is the reason it is used so widely. Densities in high dimensions are often known only up to their normalizing constant.
+
+::: {#exr-gibbs-constant}
+## The constant cancels
+Let $f(x) = g(x)/Z$ be a distribution on $d$ coordinates, where $g$ is a function we can evaluate and $Z$ is the normalizing constant.
+
+a. Show that the full conditional of $x_i$ can be computed from $g$ alone, without knowing $Z$.
+b. Suppose each coordinate takes only the two values $-1$ and $+1$, so that $Z$ is a sum of $g$ over all states. For $d = 100$, how many terms does this sum have?
+c. In the setting of (b), how many evaluations of $g$ does it take to redraw one coordinate? How many for a full sweep?
+:::
+
+You should find that $Z$ is a sum of $2^{100} \approx 10^{30}$ terms, which we will never compute, while a sweep of the Gibbs sampler needs only 200 evaluations of $g$. This is how Gibbs sampling is used in the [Ising model](../ising-model/), a model of a magnet with one coordinate for every atom, and models of this kind are where @geman1984 gave the method its name.
+
+What if a full conditional is not a distribution we know how to sample? Then we cannot redraw the coordinate exactly. But we can propose a new value and then decide at random whether to accept it, in such a way that $f$ is still stationary. This is the idea of the next chapter.
+
+
+## Summary
+
+- In [One coordinate at a time](#sec-gibbs-idea) we saw that a joint density can be sampled exactly when its marginal can, and met a density whose marginal cannot be inverted but whose conditionals are easy. The Gibbs sampler alternates between the conditionals, and its samples form a Markov chain.
+- In [Why it works](#sec-gibbs-stationary) we showed that redrawing one coordinate from its conditional leaves the joint distribution unchanged, so the target is stationary. A sweep is [stationary but not reversible](#sec-gibbs-reversible). Stationarity is not convergence: on [two squares](#sec-gibbs-fails) that touch at a corner the sampler returns a confident wrong answer, and the positivity condition rules this out.
+- In [How fast?](#sec-gibbs-normal) we computed everything for the bivariate normal. The chain [forgets its start](#sec-gibbs-burn-in) at the rate $\rho^2$ per sweep, and the average of [dependent samples](#sec-gibbs-dependence) still has error of order $N^{-1/2}$, with the variance multiplied by $\tau = (1 + \rho^2)/(1 - \rho^2)$. [Conditioning](#sec-gibbs-conditioning) multiplies the standard error by $\rho$, which does not help where the sampler is slow, whereas [rotating the coordinates](#sec-gibbs-coordinates) makes the samples independent. A [bottleneck](#sec-gibbs-bottleneck) between two regions slows the sampler in the same way as a strong correlation.
+- In [More than two coordinates](#sec-gibbs-many) we saw that the sampler works in any dimension, and that it never needs the normalizing constant of the target.
+
+The next chapter, [Metropolis–Hastings](../metropolis-hastings/), builds Markov chains for targets whose conditional distributions we cannot sample.
+
+## References
+
+::: {#refs}
+:::
