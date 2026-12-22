@@ -5,6 +5,10 @@ execute:
   echo: false
 ---
 
+::: {.callout-warning title="Under construction"}
+This chapter is being rewritten in a question-first format and is currently being reviewed.
+:::
+
 How would you draw a point uniformly at random from the unit ball in twenty dimensions? [Rejection sampling](../rejection-sampling/) has a ready answer: draw a uniform point from the cube $[-1, 1]^{20}$ around the ball, and keep it if it lands inside. But we saw in [the ball in the cube](../estimating-integrals/#exr-int-ball) that the ball fills only $2.5 \times 10^{-8}$ of that cube, so this takes about 40 million proposals for every point we keep! In this chapter we give up on fresh darts. Instead we take a point that is already in the ball and nudge it a little, over and over, refusing any nudge that would leave the ball. The points this walk visits are no longer independent, but about sixty of its steps are worth one independent sample, and that is several hundred thousand times cheaper.
 
 The walk is the simplest case of an idea due to Metropolis and his coauthors [@metropolis1953], later generalized by Hastings [@hastings1970]:
@@ -968,7 +972,7 @@ You should find that $h$ is largest at $\ell \approx 2.4$, where the acceptance 
 
 ::: {#thm-mh-scaling}
 ## Optimal scaling of random-walk Metropolis
-Let the target on $\mathbb{R}^d$ be a product $p(x) = \prod_{i=1}^d f(x_i)$ of $d$ copies of a smooth density $f$, and let $I = \mathbb{E}_f\big[\big((\log f)'(X)\big)^2\big]$. Run random-walk Metropolis with the proposal $Y = x + (\ell/\sqrt d)\,Z$, started from a draw of $p$. As $d \to \infty$, the acceptance rate converges to $2\,\Phi(-\ell\sqrt I/2)$, and the first coordinate of the chain, watched once every $d$ steps, converges to a diffusion that moves at a speed proportional to $\ell^2 \cdot 2\,\Phi(-\ell\sqrt I/2)$. The speed is largest at $\ell = 2.38/\sqrt I$, where the acceptance rate is $0.234$ [@roberts1997].
+Let the target on $\mathbb{R}^d$ be a product $p(x) = \prod_{i=1}^d f(x_i)$ of $d$ copies of a smooth density $f$, and let $I = \mathbb{E}_f\big[\big((\log f)'(X)\big)^2\big]$. Run random-walk Metropolis with the proposal $Y = x + (\ell/\sqrt d)\,Z$, started from a draw of $p$. As $d \to \infty$, the acceptance rate converges to $2\,\Phi(-\ell\sqrt I/2)$, and the first coordinate of the chain, watched once every $d$ steps, converges to a diffusion that moves at a speed proportional to $\ell^2 \cdot 2\,\Phi(-\ell\sqrt I/2)$. The speed is largest at $\ell = 2.38/\sqrt I$, where the acceptance rate is $0.234$ [@roberts1997scaling].
 :::
 
 For the standard normal, $I = 1$, and the theorem is our calculation. Two practical rules follow from it. First, the best step is not a number to be remembered but an acceptance rate to aim for: adjust $\sigma$ until roughly a quarter of the proposals are accepted in many dimensions, or a little under a half in one. Second, the chain needs a number of steps proportional to $d$ to forget its past, because the mean squared jump of each coordinate is $1.33/d$ at best. This is the same $1/d$ that we met for [the ball](#sec-mh-ess), and it is the price of making local moves.
