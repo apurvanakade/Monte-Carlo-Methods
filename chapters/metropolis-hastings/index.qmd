@@ -44,52 +44,8 @@ import {makeRegions, regionWalk, regionView, rejectedPoints, ballEfficiency, dim
   multiplicativeWalk} from "./method.js"
 ```
 
-```{=html}
-<style>
-/* The analysis figures (mhFigure): an Observable Plot chart with its title
-   above and its key under, centered in the column. */
-.mh-figure { width: fit-content; max-width: 100%; margin-inline: auto; }
-.mh-figure-title { font-weight: 600; text-align: center; color: var(--vm-text); }
-</style>
-```
-
 ```{ojs}
 //| output: false
-// The analysis figures are static Observable Plot charts with a key under
-// them. These functions read chartColors, so every figure built with them
-// redraws on a dark-mode toggle.
-
-// A chart with a key under it (VM.ui.staticKey) and an optional title above.
-// The title is a plain div rather than Plot's own `title` option, which
-// renders an <h2> and so takes the page's section-heading style.
-function mhFigure(chart, key, title) {
-  const figure = document.createElement("div")
-  figure.className = "mh-figure"
-  if (title) {
-    const heading = document.createElement("div")
-    heading.className = "mh-figure-title"
-    heading.textContent = title
-    figure.append(heading)
-  }
-  figure.append(chart, VM.ui.staticKey(key))
-  return figure
-}
-
-// "10⁻³" for 0.001: tick labels for a log axis whose ticks are powers of ten.
-function mhPowerOfTen(value) {
-  const superscripts = {"-": "⁻", "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹"}
-  let exponent = ""
-  for (const ch of String(Math.round(Math.log10(value)))) exponent += superscripts[ch]
-  return `10${exponent}`
-}
-
-// A log axis over [lo, hi] with a tick at every `step`-th power of ten.
-function mhLogAxis(lo, hi, step, options) {
-  const ticks = []
-  for (let k = Math.ceil(Math.log10(lo) - 1e-9); k <= Math.floor(Math.log10(hi) + 1e-9); k += step) ticks.push(10 ** k)
-  return {type: "log", domain: [lo, hi], ticks, tickFormat: mhPowerOfTen, ...options}
-}
-
 // A slider's value once it has paused for 300 ms: for a figure that
 // re-simulates on every change, too much for every tick of a drag.
 function mhPaused(input) {
@@ -459,7 +415,7 @@ mhBallRows = ballEfficiency(VM.sampling.seededRandom(12), mhBallDims, 20000)
   const chart = Plot.plot(VM.plotting.plotOptions({
     width, height: 320, marginLeft: 50, marginBottom: 40,
     x: {domain: [1, 21], ticks: mhBallDims, label: "dimension d", labelAnchor: "center"},
-    y: mhLogAxis(1e-8, 1, 2, {label: "independent samples per proposal"}),
+    y: VM.plotting.logAxis(1e-8, 1, {label: "independent samples per proposal", every: 2}),
     marks: [
       Plot.line(mhBallRows, {x: "d", y: "fraction", stroke: chartColors.warn, strokeWidth: 2}),
       Plot.dot(mhBallRows, {x: "d", y: "fraction", fill: chartColors.warn, r: 2.5}),
@@ -467,7 +423,7 @@ mhBallRows = ballEfficiency(VM.sampling.seededRandom(12), mhBallDims, 20000)
       Plot.dot(mhBallRows, {x: "d", y: "efficiency", fill: chartColors.fn, r: 2.5})
     ]
   }))
-  return mhFigure(chart, [
+  return VM.ui.staticFigure(chart, {key: [
     {label: "Rejection sampling from the cube", marks: [
       {mark: "line", stroke: chartColors.warn, strokeWidth: 2},
       {mark: "dot", fill: chartColors.warn, r: 2.5}
@@ -476,7 +432,7 @@ mhBallRows = ballEfficiency(VM.sampling.seededRandom(12), mhBallDims, 20000)
       {mark: "line", stroke: chartColors.fn, strokeWidth: 2},
       {mark: "dot", fill: chartColors.fn, r: 2.5}
     ]}
-  ])
+  ]})
 }
 ```
 
@@ -916,13 +872,13 @@ mhTuneLimit = limitCurve(0.05, 14, 280)
       Plot.dot(mhTuneRows, {x: "acceptance", y: "jump", fill: chartColors.fn, r: 2.5, clip: true})
     ]
   }))
-  return mhFigure(chart, [
+  return VM.ui.staticFigure(chart, {key: [
     {label: `Simulated, d = ${mhTuneDim}`, marks: [
       {mark: "line", stroke: chartColors.fn, strokeWidth: 2},
       {mark: "dot", fill: chartColors.fn, r: 2.5}
     ]},
     {label: "Limit as d → ∞", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4"}
-  ])
+  ]})
 }
 ```
 
@@ -1058,12 +1014,12 @@ mhMultWrong = multiplicativeWalk(20000, 1, false, VM.sampling.seededRandom(5))
       Plot.line(curves, {x: "x", y: "target", stroke: chartColors.fn, strokeWidth: 2, clip: true})
     ]
   }))
-  return mhFigure(chart, [
+  return VM.ui.staticFigure(chart, {key: [
     {label: "Samples, with the Hastings ratio", mark: "area", fill: rightFill},
     {label: "Samples, without it", mark: "area", fill: wrongFill},
     {label: "x e⁻ˣ", stroke: chartColors.fn, strokeWidth: 2},
     {label: "e⁻ˣ", stroke: chartColors.alt, strokeWidth: 2, strokeDasharray: "6,4"}
-  ])
+  ]})
 }
 ```
 

@@ -34,16 +34,6 @@ import {dropPoints, circleEstimate, runningCircleEstimates, dropNeedles, needleC
   checkpoints, randomCircleErrors, runningBuffonEstimates, randomBuffonErrors, haltonCircleErrors, latticeErrors, convergenceFit, convergenceOrder} from "./method.js"
 ```
 
-```{=html}
-<style>
-/* The analysis figures (piFigure): an Observable Plot chart with its title
-   above and its key under, centered in the column. */
-.pi-figure { width: fit-content; max-width: 100%; margin-inline: auto; }
-.pi-figure-title { font-weight: 600; text-align: center; color: var(--vm-text); }
-</style>
-```
-
-
 ## The circle estimator {#sec-circle-estimator}
 
 Inscribe the unit circle in the square $[-1, 1] \times [-1, 1]$. A point chosen uniformly from the square lands inside the circle with probability equal to the ratio of the two areas,
@@ -289,49 +279,6 @@ piErrors = randomCircleErrors(VM.sampling.seededRandom(43), checkpoints(10000), 
 // These functions read chartColors, so every figure built with them
 // redraws on a dark-mode toggle.
 
-// A chart with a key under it (VM.ui.staticKey, whose swatches are drawn
-// like their marks: a dashed line dashed, a band shaded), and an optional
-// title above. `key` is staticKey's items, in order. The title is a plain div
-// rather than Plot's own `title` option, which renders an <h2> and so takes
-// the page's section-heading style. Its look is the .pi-figure rules in this
-// page's <style> block.
-function piFigure(chart, key, title) {
-  const figure = document.createElement("div")
-  figure.className = "pi-figure"
-  if (title) {
-    const heading = document.createElement("div")
-    heading.className = "pi-figure-title"
-    heading.textContent = title
-    figure.append(heading)
-  }
-  figure.append(chart, VM.ui.staticKey(key))
-  return figure
-}
-
-// "10⁻³" for 0.001: tick labels for a log axis whose ticks are powers of ten.
-function piPowerOfTen(value) {
-  const superscripts = {"-": "⁻", "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹"}
-  let exponent = ""
-  for (const ch of String(Math.round(Math.log10(value)))) exponent += superscripts[ch]
-  return `10${exponent}`
-}
-
-// Every power of ten from `lo` to `hi`.
-function piDecades(lo, hi) {
-  const ticks = []
-  for (let k = Math.ceil(Math.log10(lo) - 1e-9); k <= Math.floor(Math.log10(hi) + 1e-9); k++) ticks.push(10 ** k)
-  return ticks
-}
-
-// A log axis over [lo / pad, hi * pad] with a tick at each power of ten
-// inside it, and none outside, where Plot would draw them past the frame.
-// Only decades are ticked, so the x axis reads like the y axis instead of
-// carrying every minor tick.
-function piLogAxis(lo, hi, options, pad = 1) {
-  const domain = [lo / pad, hi * pad]
-  return {type: "log", domain, ticks: piDecades(domain[0], domain[1]), tickFormat: piPowerOfTen, ...options}
-}
-
 // The analysis figures stack, each the column's full width and a short,
 // wide 240px tall. OJS's `width` follows the column, so the charts redraw to
 // fill it when the window resizes.
@@ -359,17 +306,17 @@ function piRunsFigure({counts, runs, title, xLabel, yDomain, from = 0, chartWidt
   const runColor = VM.plotting.alpha(chartColors.fn, 0.6)
   const chart = Plot.plot(VM.plotting.plotOptions({
     width: chartWidth, height: piFigureHeight, marginLeft: 46, marginBottom: 40,
-    x: piLogAxis(Math.max(from, counts[0]), counts[counts.length - 1], {label: xLabel, labelAnchor: "center", tickFormat: "~s"}),
+    x: VM.plotting.logAxis(Math.max(from, counts[0]), counts[counts.length - 1], {label: xLabel, labelAnchor: "center", tickFormat: "~s"}),
     y: {domain, label: "π estimate"},
     marks: [
       Plot.line(rows, {x: "n", y: "estimate", z: "run", stroke: runColor, strokeWidth: 1.5, clip: true}),
       Plot.ruleY([Math.PI], {stroke: chartColors.alt, strokeWidth: 2, strokeDasharray: "6,4"})
     ]
   }))
-  return piFigure(chart, [
+  return VM.ui.staticFigure(chart, {key: [
     {label: "Independent runs", stroke: runColor, strokeWidth: 1.5},
     {label: "π", stroke: chartColors.alt, strokeWidth: 2, strokeDasharray: "6,4"}
-  ], title)
+  ], title})
 }
 
 // Error decay: the RMS error over many runs, the band holding the middle 80%
@@ -390,8 +337,8 @@ function piErrorFigure({errors, title, xLabel, yDomain, from = 0, chartWidth = w
   const bandColor = VM.plotting.alpha(chartColors.fn, 0.15)
   const chart = Plot.plot(VM.plotting.plotOptions({
     width: chartWidth, height: piFigureHeight, marginLeft: 46, marginBottom: 40,
-    x: piLogAxis(Math.max(from, errors[0].n), last.n, {label: xLabel, labelAnchor: "center", tickFormat: "~s"}),
-    y: yDomain ? piLogAxis(yDomain[0], yDomain[1], {label: "|estimate − π|"}) : piLogAxis(lo, hi, {label: "|estimate − π|"}, 1.25),
+    x: VM.plotting.logAxis(Math.max(from, errors[0].n), last.n, {label: xLabel, labelAnchor: "center", tickFormat: "~s"}),
+    y: yDomain ? VM.plotting.logAxis(yDomain[0], yDomain[1], {label: "|estimate − π|"}) : VM.plotting.logAxis(lo, hi, {label: "|estimate − π|", pad: 1.25}),
     marks: [
       Plot.areaY(rows, {x: "n", y1: "lo", y2: "hi", fill: bandColor, clip: true}),
       Plot.line(rows, {x: "n", y: "reference", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4", clip: true}),
@@ -399,14 +346,14 @@ function piErrorFigure({errors, title, xLabel, yDomain, from = 0, chartWidth = w
       Plot.dot(rows, {x: "n", y: "error", fill: chartColors.fn, r: 2, clip: true})
     ]
   }))
-  return piFigure(chart, [
+  return VM.ui.staticFigure(chart, {key: [
     {label: "RMS error", marks: [
       {mark: "line", stroke: chartColors.fn, strokeWidth: 2},
       {mark: "dot", fill: chartColors.fn, r: 2}
     ]},
     {label: "Middle 80% of runs", mark: "area", fill: bandColor},
     {label: "Slope −1/2", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4"}
-  ], title)
+  ], title})
 }
 ```
 
@@ -1397,11 +1344,11 @@ a statRow under its chart (and keeps it there in fullscreen). -->
   }
   const chart = Plot.plot(VM.plotting.plotOptions({
     width, height: 420, marginLeft: 50, marginRight: 40, marginBottom: 40,
-    x: piLogAxis(xLo, cmpMaxN, {label: "work: points N, or loop steps 2r + 1 for Gauss", labelAnchor: "center", tickFormat: "~s"}),
-    y: piLogAxis(lo, hi, {label: "|estimate − π|"}, 1.25),
+    x: VM.plotting.logAxis(xLo, cmpMaxN, {label: "work: points N, or loop steps 2r + 1 for Gauss", labelAnchor: "center", tickFormat: "~s"}),
+    y: VM.plotting.logAxis(lo, hi, {label: "|estimate − π|", pad: 1.25}),
     marks
   }))
-  return piFigure(chart, key)
+  return VM.ui.staticFigure(chart, {key})
 }
 ```
 

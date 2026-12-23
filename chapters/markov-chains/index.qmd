@@ -43,50 +43,8 @@ import {transitionMatrix, twoStateChain, walkMixing, worstCaseMixing, makeWalkGr
   checkpoints, cycleAverageErrors, independentAverageErrors, convergenceFit, autoregressiveLaw} from "./method.js"
 ```
 
-```{=html}
-<style>
-/* The analysis figures (mcFigure): an Observable Plot chart with its title
-   above and its key under, centered in the column. */
-.mc-figure { width: fit-content; max-width: 100%; margin-inline: auto; }
-.mc-figure-title { font-weight: 600; text-align: center; color: var(--vm-text); }
-</style>
-```
-
 ```{ojs}
 //| output: false
-// The analysis figures are static Observable Plot charts with a key under
-// them (VM.ui.staticKey) and an optional title above. The title is a plain
-// div rather than Plot's own `title` option, which renders an <h2> and so
-// takes the page's section-heading style.
-function mcFigure(chart, key, title) {
-  const figure = document.createElement("div")
-  figure.className = "mc-figure"
-  if (title) {
-    const heading = document.createElement("div")
-    heading.className = "mc-figure-title"
-    heading.textContent = title
-    figure.append(heading)
-  }
-  figure.append(chart)
-  if (key) figure.append(VM.ui.staticKey(key))
-  return figure
-}
-
-// "10⁻³" for 0.001: tick labels for a log axis whose ticks are powers of ten.
-function mcPowerOfTen(value) {
-  const superscripts = {"-": "⁻", "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹"}
-  let exponent = ""
-  for (const ch of String(Math.round(Math.log10(value)))) exponent += superscripts[ch]
-  return `10${exponent}`
-}
-
-// A log axis over [lo, hi] with a tick at each power of ten inside it.
-function mcLogAxis(lo, hi, options) {
-  const ticks = []
-  for (let k = Math.ceil(Math.log10(lo) - 1e-9); k <= Math.floor(Math.log10(hi) + 1e-9); k++) ticks.push(10 ** k)
-  return {type: "log", domain: [lo, hi], ticks, tickFormat: mcPowerOfTen, ...options}
-}
-
 mcFigureHeight = 260
 ```
 
@@ -256,7 +214,7 @@ viewof mcStart = Inputs.select(mcStates, {label: "Start vertex", value: "A"})
     y: {label: "Probability", domain: [0, 1]},
     marks
   }))
-  return mcFigure(chart, key)
+  return VM.ui.staticFigure(chart, {key})
 }
 ```
 
@@ -462,7 +420,7 @@ viewof twoB = {
       Plot.dot(rows, {x: "n", y: "p", fill: chartColors.fn, r: 3})
     ]
   }))
-  return mcFigure(chart, null, `a = ${twoA}, b = ${twoB}`)
+  return VM.ui.staticFigure(chart, {title: `a = ${twoA}, b = ${twoB}`})
 }
 ```
 
@@ -1331,11 +1289,11 @@ mcRateSeries = [
   }
   const chart = Plot.plot(VM.plotting.plotOptions({
     width, height: 380, marginLeft: 50, marginBottom: 40,
-    x: mcLogAxis(10, 10000, {label: "Steps or samples (n)", labelAnchor: "center", tickFormat: "~s"}),
-    y: mcLogAxis(lo / 2, hi * 1.25, {label: "|average − mean|"}),
+    x: VM.plotting.logAxis(10, 10000, {label: "Steps or samples (n)", labelAnchor: "center", tickFormat: "~s"}),
+    y: VM.plotting.logAxis(lo / 2, hi * 1.25, {label: "|average − mean|"}),
     marks
   }))
-  return mcFigure(chart, key)
+  return VM.ui.staticFigure(chart, {key})
 }
 ```
 
@@ -1489,11 +1447,11 @@ viewof arRho = {
     y: {label: "Density", domain: [0, yHi]},
     marks
   }))
-  return mcFigure(chart, [
+  return VM.ui.staticFigure(chart, {key: [
     {label: "Density of Xₙ", stroke: chartColors.fn, strokeWidth: 1.5},
     {label: "Standard normal", stroke: chartColors.alt, strokeWidth: 2, strokeDasharray: "6,4"},
     {label: "Start", stroke: chartColors.muted, strokeDasharray: "2,3"}
-  ], `ρ = ${arRho}`)
+  ], title: `ρ = ${arRho}`})
 }
 ```
 

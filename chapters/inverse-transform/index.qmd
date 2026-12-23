@@ -30,34 +30,6 @@ import {distributions, inverseTransformSample, sampleSummary, histogram, mixedQu
   poissonCounts, countSummary, countFrequencies, knuthMeans} from "./method.js"
 ```
 
-```{=html}
-<style>
-/* The static figures (itFigure): Observable Plot charts with their key
-   under them, centered in the column. A pair of charts sits side by side
-   where the column has room, and stacks where it has not. */
-.it-figure { width: fit-content; max-width: 100%; margin-inline: auto; }
-.it-pair { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 16px; }
-</style>
-```
-
-```{ojs}
-//| output: false
-// A static figure: one or more Observable Plot charts with a key under them
-// (VM.ui.staticKey, whose swatches are drawn like their marks). This function
-// is called from cells that read chartColors, so every figure built with it
-// redraws on a dark-mode toggle.
-function itFigure(charts, key) {
-  const figure = document.createElement("div")
-  figure.className = "it-figure"
-  const row = document.createElement("div")
-  row.className = "it-pair"
-  for (const chart of charts) row.append(chart)
-  figure.append(row, VM.ui.staticKey(key))
-  return figure
-}
-```
-
-
 ## Functions of a uniform {#sec-it-functions}
 
 Our raw material is a stream of independent random numbers $U_1, U_2, \ldots$, each uniform on $(0, 1)$, as produced by the generators of [Random numbers](../random-numbers/). To sample from some other distribution, we have to find a function $g$ for which $g(U)$ has that distribution. In [Discrete distributions](../discrete-distributions/) the function $g$ cut the interval $(0, 1)$ into pieces, one for each outcome. What should $g$ be for a continuous distribution?
@@ -466,11 +438,11 @@ The minimum exists because a CDF is continuous from the right: at a jump, $F$ ta
       Plot.dot(ends, {x: "x", y: "y", fill: chartColors.fn, r: 4})
     ]
   }))
-  return itFigure([chart], [
+  return VM.ui.staticFigure([chart], {key: [
     {label: "CDF F(x)", stroke: chartColors.ink, strokeWidth: 2.5},
     {label: "Uniforms u", mark: "dot", fill: chartColors.warn, r: 4},
     {label: "Samples F⁻¹(u)", mark: "dot", fill: chartColors.fn, r: 4}
-  ])
+  ]})
 }
 ```
 
@@ -578,14 +550,14 @@ The inverse transform does much better. Let us translate the event back to $U$ o
       Plot.dot(ends, {x: "x", y: "y", fill: chartColors.fn, r: 3.5})
     ]
   }))
-  return itFigure([chart], [
+  return VM.ui.staticFigure([chart], {key: [
     {label: "CDF Φ(x)", stroke: chartColors.ink, strokeWidth: 2.5},
     {label: "Heights between Φ(1) and Φ(2)", marks: [
       {mark: "area", fill: sliceFill},
       {mark: "dot", fill: chartColors.warn, r: 3.5}
     ]},
     {label: "Samples", mark: "dot", fill: chartColors.fn, r: 3.5}
-  ])
+  ]})
 }
 ```
 
@@ -707,12 +679,12 @@ itBoxMuller = boxMullerSample(VM.sampling.seededRandom(2), 1500)
     y: {domain: [-4, 4], label: "Y"},
     marks: [Plot.dot(points, {x: "x", y: "y", fill: "color", r: 1.5, clip: true})]
   }))
-  return itFigure([square, plane], [
+  return VM.ui.staticFigure([square, plane], {key: [
     {label: "U₁ < ¼", mark: "dot", fill: colors[0], r: 3},
     {label: "¼ ≤ U₁ < ½", mark: "dot", fill: colors[1], r: 3},
     {label: "½ ≤ U₁ < ¾", mark: "dot", fill: colors[2], r: 3},
     {label: "U₁ ≥ ¾", mark: "dot", fill: colors[3], r: 3}
-  ])
+  ]})
 }
 ```
 
@@ -1009,14 +981,14 @@ itKnuth = {
       Plot.dot(itKnuth, {x: "rate", y: "mean", fill: chartColors.fn, r: 2.5})
     ]
   }))
-  return itFigure([chart], [
+  return VM.ui.staticFigure([chart], {key: [
     {label: "Mean of 40 counts", marks: [
       {mark: "line", stroke: chartColors.fn, strokeWidth: 2},
       {mark: "dot", fill: chartColors.fn, r: 2.5}
     ]},
     {label: "Middle 80% of counts", mark: "area", fill: bandColor},
     {label: "True mean λ", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4"}
-  ])
+  ]})
 }
 ```
 

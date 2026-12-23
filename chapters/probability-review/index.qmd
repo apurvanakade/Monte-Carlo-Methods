@@ -35,57 +35,11 @@ import {twoDice, matchCounts, distributions, runningSums, averagesSummary, stand
   pluginVarianceCurve, chainAverageVariance, chainAverageErrors, convergenceFit} from "./method.js"
 ```
 
-```{=html}
-<style>
-/* The analysis figures (prFigure): an Observable Plot chart with its title
-   above and its key under, centered in the column. */
-.pr-figure { width: fit-content; max-width: 100%; margin-inline: auto; }
-.pr-figure-title { font-weight: 600; text-align: center; color: var(--vm-text); }
-</style>
-```
-
-
 ```{ojs}
 //| output: false
 // The analysis figures are static Observable Plot charts with a key under
 // them. These functions read chartColors, so every figure built with them
 // redraws on a dark-mode toggle.
-
-// A chart with a key under it (VM.ui.staticKey) and an optional title above.
-// The title is a plain div rather than Plot's own `title` option, which
-// renders an <h2> and so takes the page's section-heading style.
-function prFigure(chart, key, title) {
-  const figure = document.createElement("div")
-  figure.className = "pr-figure"
-  if (title) {
-    const heading = document.createElement("div")
-    heading.className = "pr-figure-title"
-    heading.textContent = title
-    figure.append(heading)
-  }
-  figure.append(chart, VM.ui.staticKey(key))
-  return figure
-}
-
-// "10⁻³" for 0.001: tick labels for a log axis whose ticks are powers of ten.
-function prPowerOfTen(value) {
-  const superscripts = {"-": "⁻", "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹"}
-  let exponent = ""
-  for (const ch of String(Math.round(Math.log10(value)))) exponent += superscripts[ch]
-  return `10${exponent}`
-}
-
-// Every power of ten from `lo` to `hi`.
-function prDecades(lo, hi) {
-  const ticks = []
-  for (let k = Math.ceil(Math.log10(lo) - 1e-9); k <= Math.floor(Math.log10(hi) + 1e-9); k++) ticks.push(10 ** k)
-  return ticks
-}
-
-// A log axis over [lo, hi] with a tick at each power of ten inside it.
-function prLogAxis(lo, hi, options) {
-  return {type: "log", domain: [lo, hi], ticks: prDecades(lo, hi), tickFormat: prPowerOfTen, ...options}
-}
 
 // Error against sample size for several series, on log-log axes. Each of
 // `series` is {label, token, points, key, kind}: `points` is a list of rows
@@ -143,11 +97,11 @@ function prRateFigure({series, references = [], xDomain, yDomain, xLabel, yLabel
   }
   const chart = Plot.plot(VM.plotting.plotOptions({
     width: chartWidth, height, marginLeft: 50, marginRight: 44, marginBottom: 40,
-    x: prLogAxis(xDomain[0], xDomain[1], {label: xLabel, labelAnchor: "center"}),
-    y: prLogAxis(yDomain[0], yDomain[1], {label: yLabel}),
+    x: VM.plotting.logAxis(xDomain[0], xDomain[1], {label: xLabel, labelAnchor: "center"}),
+    y: VM.plotting.logAxis(yDomain[0], yDomain[1], {label: yLabel}),
     marks
   }))
-  return prFigure(chart, key, title)
+  return VM.ui.staticFigure(chart, {key, title})
 }
 
 // "order ≈ 0.50": the fitted order of convergence of the rows' `key` field,
@@ -350,13 +304,13 @@ prMatches = matchCounts(VM.sampling.seededRandom(11), prDeckPaused, 10000)
       Plot.dot(bars, {x: "m", y: "poisson", fill: chartColors.alt, r: 4})
     ]
   }))
-  return prFigure(chart, [
+  return VM.ui.staticFigure(chart, {key: [
     {label: "10,000 shuffles", marks: [
       {mark: "area", fill},
       {mark: "line", stroke: chartColors.fn, strokeWidth: 1}
     ]},
     {label: "Poisson(1)", mark: "dot", fill: chartColors.alt, r: 4}
-  ], `A deck of ${prMatches.n} cards`)
+  ], title: `A deck of ${prMatches.n} cards`})
 }
 ```
 
@@ -445,14 +399,14 @@ prDicePanels = [
       Plot.dot(means, {fx: "panel", x: "d1", y: "mean", fill: chartColors.alt, r: 3})
     ]
   }))
-  return prFigure(chart, [
+  return VM.ui.staticFigure(chart, {key: [
     {label: "The 36 outcomes (a larger dot is several)", mark: "dot", fill: outcomeFill, r: 4},
     {label: "Conditional mean given D₁", marks: [
       {mark: "line", stroke: chartColors.alt, strokeWidth: 2},
       {mark: "dot", fill: chartColors.alt, r: 3}
     ]},
     {label: "Mean", stroke: chartColors.muted, strokeWidth: 1.5, strokeDasharray: "6,4"}
-  ])
+  ]})
 }
 ```
 

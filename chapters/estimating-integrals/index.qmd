@@ -34,57 +34,11 @@ import {integrands, hitMissSample, sampleMeanSample, sortedSample, hitMissEstima
   convergenceFit} from "./method.js"
 ```
 
-```{=html}
-<style>
-/* The analysis figures (intFigure): an Observable Plot chart with its title
-   above and its key under, centered in the column. */
-.int-figure { width: fit-content; max-width: 100%; margin-inline: auto; }
-.int-figure-title { font-weight: 600; text-align: center; color: var(--vm-text); }
-</style>
-```
-
-
 ```{ojs}
 //| output: false
 // The analysis figures (error against work, on log-log axes) are static
 // Observable Plot charts with a key under them. These functions read
 // chartColors, so every figure built with them redraws on a dark-mode toggle.
-
-// A chart with a key under it (VM.ui.staticKey) and an optional title above.
-// The title is a plain div rather than Plot's own `title` option, which
-// renders an <h2> and so takes the page's section-heading style.
-function intFigure(chart, key, title) {
-  const figure = document.createElement("div")
-  figure.className = "int-figure"
-  if (title) {
-    const heading = document.createElement("div")
-    heading.className = "int-figure-title"
-    heading.textContent = title
-    figure.append(heading)
-  }
-  figure.append(chart, VM.ui.staticKey(key))
-  return figure
-}
-
-// "10⁻³" for 0.001: tick labels for a log axis whose ticks are powers of ten.
-function intPowerOfTen(value) {
-  const superscripts = {"-": "⁻", "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹"}
-  let exponent = ""
-  for (const ch of String(Math.round(Math.log10(value)))) exponent += superscripts[ch]
-  return `10${exponent}`
-}
-
-// Every power of ten from `lo` to `hi`.
-function intDecades(lo, hi) {
-  const ticks = []
-  for (let k = Math.ceil(Math.log10(lo) - 1e-9); k <= Math.floor(Math.log10(hi) + 1e-9); k++) ticks.push(10 ** k)
-  return ticks
-}
-
-// A log axis over [lo, hi] with a tick at each power of ten inside it.
-function intLogAxis(lo, hi, options) {
-  return {type: "log", domain: [lo, hi], ticks: intDecades(lo, hi), tickFormat: intPowerOfTen, ...options}
-}
 
 // Error against work for several methods. Each of `series` is
 // {label, token, points, kind}, with points [{n, error, ...}] and kind:
@@ -151,11 +105,11 @@ function intRateFigure({series, references = [], xDomain, yDomain, xLabel, yLabe
   }
   const chart = Plot.plot(VM.plotting.plotOptions({
     width: chartWidth, height, marginLeft: 50, marginRight: 44, marginBottom: 40,
-    x: intLogAxis(xDomain[0], xDomain[1], {label: xLabel, labelAnchor: "center"}),
-    y: intLogAxis(yDomain[0], yDomain[1], {label: yLabel}),
+    x: VM.plotting.logAxis(xDomain[0], xDomain[1], {label: xLabel, labelAnchor: "center"}),
+    y: VM.plotting.logAxis(yDomain[0], yDomain[1], {label: yLabel}),
     marks
   }))
-  return intFigure(chart, key, title)
+  return VM.ui.staticFigure(chart, {key, title})
 }
 
 // One readout per series: the fitted order of convergence, minus the slope of
@@ -246,14 +200,14 @@ intRiemannCells = 6
       Plot.dot(cells, {x: "center", y: "height", fill: chartColors.fn, r: 3.5})
     ]
   }))
-  return intFigure(chart, [
+  return VM.ui.staticFigure(chart, {key: [
     {label: "sin x", stroke: chartColors.ink, strokeWidth: 2.5},
     {label: "Midpoint rectangles", marks: [
       {mark: "area", fill},
       {mark: "line", stroke: chartColors.fn, strokeWidth: 1.5},
       {mark: "dot", fill: chartColors.fn, r: 3.5}
     ]}
-  ])
+  ]})
 }
 ```
 
@@ -323,14 +277,14 @@ c. Using (b), write the error of the midpoint rule as a power of $N$. By what fa
       Plot.dot([cell], {x: "center", y: "height", fill: chartColors.fn, r: 3.5})
     ]
   }))
-  return intFigure(chart, [
+  return VM.ui.staticFigure(chart, {key: [
     {label: "sin x", stroke: chartColors.ink, strokeWidth: 2.5},
     {label: "Midpoint rectangle", stroke: chartColors.fn, strokeWidth: 2, strokeDasharray: "6,4"},
     {label: "Tangent at the center and the trapezoid under it", marks: [
       {mark: "area", fill: trapezoidFill},
       {mark: "line", stroke: tangentStroke, strokeWidth: 2.5}
     ]}
-  ])
+  ]})
 }
 ```
 
@@ -766,7 +720,7 @@ intSampleSorted = sortedSample(sampleMeanSample(VM.sampling.seededRandom(intSamp
       Plot.dot(bars, {x: "x", y: "height", fill: chartColors.alt, r: 3.5})
     ]
   }))
-  return intFigure(chart, [
+  return VM.ui.staticFigure(chart, {key: [
     {label: "sin x", stroke: chartColors.ink, strokeWidth: 2.5},
     {label: "Bars of width (b − a)/N", marks: [
       {mark: "area", fill},
@@ -776,7 +730,7 @@ intSampleSorted = sortedSample(sampleMeanSample(VM.sampling.seededRandom(intSamp
       {mark: "line", stroke: chartColors.alt, strokeWidth: 1.5, strokeDasharray: "3,3"},
       {mark: "dot", fill: chartColors.alt, r: 3.5}
     ]}
-  ])
+  ]})
 }
 ```
 

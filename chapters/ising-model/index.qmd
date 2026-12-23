@@ -30,15 +30,6 @@ import {isingTc, isingSpontaneous, isingLattice, isingRows, isingExactLevels, is
   isingTransitionStudy, isingAutocorrelationStudy, isingSlowingStudy, isingWolffSlowingStudy, isingPowerFit} from "./method.js"
 ```
 
-```{=html}
-<style>
-/* The analysis figures (isingFigure): an Observable Plot chart with its title
-   above and its key under, centered in the column. */
-.ising-figure { width: fit-content; max-width: 100%; margin-inline: auto; }
-.ising-figure-title { font-weight: 600; text-align: center; color: var(--vm-text); }
-</style>
-```
-
 ```{ojs}
 //| output: false
 // A lattice as a Plotly heatmap: up spins in the palette's main color, down
@@ -70,23 +61,6 @@ function isingLatticeLayout(L) {
 
 // The fixed charts have nothing to zoom or pan, so no modebar.
 isingStaticConfig = ({...VM.plotting.config(), displayModeBar: false})
-
-// A chart with a key under it (VM.ui.staticKey) and an optional title above.
-// The title is a plain div rather than Plot's own `title` option, which
-// renders an <h2> and so takes the page's section-heading style.
-function isingFigure(chart, key, title) {
-  const figure = document.createElement("div")
-  figure.className = "ising-figure"
-  if (title) {
-    const heading = document.createElement("div")
-    heading.className = "ising-figure-title"
-    heading.textContent = title
-    figure.append(heading)
-  }
-  figure.append(chart)
-  if (key) figure.append(VM.ui.staticKey(key))
-  return figure
-}
 
 // The autocorrelation time against the lattice side, on log-log axes. Each of
 // `series` is {label, token, points, fit}, points a list of {L, tau}: dots,
@@ -122,7 +96,7 @@ function isingSlowingFigure(series) {
     y: {type: "log", domain: [1, 1000], ticks: [1, 10, 100, 1000], tickFormat: d => String(d), label: "τ (sweeps)"},
     marks
   }))
-  return isingFigure(chart, key)
+  return VM.ui.staticFigure(chart, {key})
 }
 ```
 
@@ -312,7 +286,7 @@ isingDist = isingExactAverages(isingExact4, isingDistT)
       Plot.ruleY([0], {stroke: chartColors.muted})
     ]
   }))
-  return isingFigure(chart, null, `T = ${isingDistT.toFixed(1)}`)
+  return VM.ui.staticFigure(chart, {title: `T = ${isingDistT.toFixed(1)}`})
 }
 ```
 
@@ -731,7 +705,7 @@ isingTransitionTokens = ["warn", "ok", "fn"]
     y: {domain: [0, 1.08], label: "E|M|"},
     marks
   }))
-  return isingFigure(chart, key)
+  return VM.ui.staticFigure(chart, {key})
 }
 ```
 
@@ -832,7 +806,7 @@ isingAcfLabels = ["T = 2", "T = 2.27", "T = 3"]
     y: {domain: [-0.2, 1], label: "autocorrelation"},
     marks
   }))
-  return isingFigure(chart, key)
+  return VM.ui.staticFigure(chart, {key})
 }
 ```
 

@@ -39,57 +39,11 @@ function sdeGaussian(seed) {
 }
 ```
 
-```{=html}
-<style>
-/* The analysis figures (sdeFigure): an Observable Plot chart with its title
-   above and its key under, centered in the column. */
-.sde-figure { width: fit-content; max-width: 100%; margin-inline: auto; }
-.sde-figure-title { font-weight: 600; text-align: center; color: var(--vm-text); }
-</style>
-```
-
-
 ```{ojs}
 //| output: false
 // The analysis figures are static Observable Plot charts with a key under
 // them. These functions read chartColors, so every figure built with them
 // redraws on a dark-mode toggle.
-
-// A chart with a key under it (VM.ui.staticKey) and an optional title above.
-// The title is a plain div rather than Plot's own `title` option, which
-// renders an <h2> and so takes the page's section-heading style.
-function sdeFigure(chart, key, title) {
-  const figure = document.createElement("div")
-  figure.className = "sde-figure"
-  if (title) {
-    const heading = document.createElement("div")
-    heading.className = "sde-figure-title"
-    heading.textContent = title
-    figure.append(heading)
-  }
-  figure.append(chart, VM.ui.staticKey(key))
-  return figure
-}
-
-// "10⁻³" for 0.001: tick labels for a log axis whose ticks are powers of ten.
-function sdePowerOfTen(value) {
-  const superscripts = {"-": "⁻", "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹"}
-  let exponent = ""
-  for (const ch of String(Math.round(Math.log10(value)))) exponent += superscripts[ch]
-  return `10${exponent}`
-}
-
-// Every power of ten from `lo` to `hi`.
-function sdeDecades(lo, hi) {
-  const ticks = []
-  for (let k = Math.ceil(Math.log10(lo) - 1e-9); k <= Math.floor(Math.log10(hi) + 1e-9); k++) ticks.push(10 ** k)
-  return ticks
-}
-
-// A log axis over [lo, hi] with a tick at each power of ten inside it.
-function sdeLogAxis(lo, hi, options) {
-  return {type: "log", domain: [lo, hi], ticks: sdeDecades(lo, hi), tickFormat: sdePowerOfTen, ...options}
-}
 
 // Error against the number of steps for several series. Each of `series` is
 // {label, token, points, kind}, with points [{n, error, ...}] and kind:
@@ -152,11 +106,11 @@ function sdeRateFigure({series, references = [], xDomain, yDomain, xLabel, yLabe
   }
   const chart = Plot.plot(VM.plotting.plotOptions({
     width: chartWidth, height, marginLeft: 50, marginRight: 44, marginBottom: 40,
-    x: sdeLogAxis(xDomain[0], xDomain[1], {label: xLabel, labelAnchor: "center"}),
-    y: sdeLogAxis(yDomain[0], yDomain[1], {label: yLabel}),
+    x: VM.plotting.logAxis(xDomain[0], xDomain[1], {label: xLabel, labelAnchor: "center"}),
+    y: VM.plotting.logAxis(yDomain[0], yDomain[1], {label: yLabel}),
     marks
   }))
-  return sdeFigure(chart, key, title)
+  return VM.ui.staticFigure(chart, {key, title})
 }
 
 // A readout of a series' fitted order of convergence: minus the slope of the
@@ -572,10 +526,10 @@ sdeQvStats = pathVariation(coarsen(sdeQvWalk.path, sdeQvFine / sdeQvN))
       Plot.line(rows, {x: "t", y: "q", stroke: chartColors.fn, strokeWidth: 2, clip: true})
     ]
   }))
-  return sdeFigure(chart, [
+  return VM.ui.staticFigure(chart, {key: [
     {label: "Running sum of (ΔW)²", stroke: chartColors.fn, strokeWidth: 2},
     {label: "t", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4"}
-  ])
+  ]})
 }
 ```
 
@@ -1461,19 +1415,19 @@ sdeBudgetCurve = {
 {
   const chart = Plot.plot(VM.plotting.plotOptions({
     width, height: 300, marginLeft: 50, marginRight: 20, marginBottom: 40,
-    x: sdeLogAxis(2, 4096, {label: "Steps (N), with M = K / N paths", labelAnchor: "center"}),
-    y: sdeLogAxis(1e-4, 10, {label: "error of the estimate of E[X(1)]"}),
+    x: VM.plotting.logAxis(2, 4096, {label: "Steps (N), with M = K / N paths", labelAnchor: "center"}),
+    y: VM.plotting.logAxis(1e-4, 10, {label: "error of the estimate of E[X(1)]"}),
     marks: [
       Plot.line(sdeBudgetCurve, {x: "n", y: "bias", stroke: chartColors.warn, strokeWidth: 1.5, strokeDasharray: "6,4", clip: true}),
       Plot.line(sdeBudgetCurve, {x: "n", y: "sd", stroke: chartColors.fn, strokeWidth: 1.5, strokeDasharray: "2,3", clip: true}),
       Plot.line(sdeBudgetCurve, {x: "n", y: "rmse", stroke: chartColors.ink, strokeWidth: 2.5, clip: true})
     ]
   }))
-  return sdeFigure(chart, [
+  return VM.ui.staticFigure(chart, {key: [
     {label: "RMS error", stroke: chartColors.ink, strokeWidth: 2.5},
     {label: "Bias", stroke: chartColors.warn, strokeWidth: 1.5, strokeDasharray: "6,4"},
     {label: "Standard deviation", stroke: chartColors.fn, strokeWidth: 1.5, strokeDasharray: "2,3"}
-  ], `Budget K = ${sdeBudget.toLocaleString()}`)
+  ], title: `Budget K = ${sdeBudget.toLocaleString()}`})
 }
 ```
 

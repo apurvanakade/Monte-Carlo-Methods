@@ -45,15 +45,6 @@ bsData = lifetimes()
 bsN = bsData.length
 ```
 
-```{=html}
-<style>
-/* The analysis figures (bsFigure): an Observable Plot chart with its title
-   above and its key under, centered in the column. */
-.bs-figure { width: fit-content; max-width: 100%; margin-inline: auto; }
-.bs-figure-title { font-weight: 600; text-align: center; color: var(--vm-text); }
-</style>
-```
-
 ## A standard error without a formula {#sec-bs-problem}
 
 Let us first say precisely what we are after. We think of the data $x_1, \ldots, x_n$ as the observed values of independent random variables $X_1, \ldots, X_n$ with a common distribution $F$, which we do not know. From the data we compute a *statistic* $\hat\theta = T(x_1, \ldots, x_n)$, such as the mean or the median, as an estimate of some feature $\theta$ of $F$. Had we been handed a different sample of $n$ values from $F$, we would have computed a different $\hat\theta$. The *standard error* of $\hat\theta$ is the standard deviation of $\hat\theta$ over all the samples we might have been handed,
@@ -603,37 +594,6 @@ which is $1/\sqrt{2B}$ when the replicates are roughly normal. So $B = 200$ resa
 // functions read chartColors, so every figure built with them redraws on a
 // dark-mode toggle.
 
-// A chart with a key under it (VM.ui.staticKey) and an optional title above.
-// The title is a plain div rather than Plot's own `title` option, which
-// renders an <h2> and so takes the page's section-heading style.
-function bsFigure(chart, key, title) {
-  const figure = document.createElement("div")
-  figure.className = "bs-figure"
-  if (title) {
-    const heading = document.createElement("div")
-    heading.className = "bs-figure-title"
-    heading.textContent = title
-    figure.append(heading)
-  }
-  figure.append(chart, VM.ui.staticKey(key))
-  return figure
-}
-
-// "10⁻³" for 0.001: tick labels for a log axis whose ticks are powers of ten.
-function bsPowerOfTen(value) {
-  const superscripts = {"-": "⁻", "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹"}
-  let exponent = ""
-  for (const ch of String(Math.round(Math.log10(value)))) exponent += superscripts[ch]
-  return `10${exponent}`
-}
-
-// A log axis over [lo, hi] with a tick at each power of ten inside it.
-function bsLogAxis(lo, hi, options) {
-  const ticks = []
-  for (let k = Math.ceil(Math.log10(lo) - 1e-9); k <= Math.floor(Math.log10(hi) + 1e-9); k++) ticks.push(10 ** k)
-  return {type: "log", domain: [lo, hi], ticks, tickFormat: bsPowerOfTen, ...options}
-}
-
 bsFigureHeight = 240
 
 // Running values: one line per run against the count, and a horizontal rule
@@ -652,11 +612,11 @@ function bsRunsFigure({counts, runs, rules, title, xLabel, yLabel, yDomain}) {
   }
   const chart = Plot.plot(VM.plotting.plotOptions({
     width, height: bsFigureHeight, marginLeft: 50, marginBottom: 40,
-    x: bsLogAxis(counts[0], counts[counts.length - 1], {label: xLabel, labelAnchor: "center", tickFormat: "~s"}),
+    x: VM.plotting.logAxis(counts[0], counts[counts.length - 1], {label: xLabel, labelAnchor: "center", tickFormat: "~s"}),
     y: {domain: yDomain, label: yLabel},
     marks
   }))
-  return bsFigure(chart, key, title)
+  return VM.ui.staticFigure(chart, {key, title})
 }
 
 // Error against a count on log-log axes. Each of `series` is {label, token,
@@ -693,11 +653,11 @@ function bsRateFigure({series, references, xDomain, yDomain, xLabel, yLabel, tit
   }
   const chart = Plot.plot(VM.plotting.plotOptions({
     width, height, marginLeft: 50, marginRight: 44, marginBottom: 40,
-    x: bsLogAxis(xDomain[0], xDomain[1], {label: xLabel, labelAnchor: "center", tickFormat: "~s"}),
-    y: bsLogAxis(yDomain[0], yDomain[1], {label: yLabel}),
+    x: VM.plotting.logAxis(xDomain[0], xDomain[1], {label: xLabel, labelAnchor: "center", tickFormat: "~s"}),
+    y: VM.plotting.logAxis(yDomain[0], yDomain[1], {label: yLabel}),
     marks
   }))
-  return bsFigure(chart, key, title)
+  return VM.ui.staticFigure(chart, {key, title})
 }
 ```
 
@@ -976,7 +936,7 @@ function bsMaxFigure(parametric) {
     y: {domain: [0, 1], label: "P(gap ≤ t)"},
     marks
   }))
-  return bsFigure(chart, key)
+  return VM.ui.staticFigure(chart, {key})
 }
 ```
 
