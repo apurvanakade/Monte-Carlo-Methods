@@ -31,49 +31,11 @@ import {effectiveSampleSize, resampleMultinomial, resampleSystematic, offspringC
   filterErrors, convergenceFit, decayFactor, proposalStudy, benchmarkModel, simulateModel} from "./method.js"
 ```
 
-```{=html}
-<style>
-/* The analysis figures (pfFigure): an Observable Plot chart with its title
-   above and its key under, centered in the column. */
-.pf-figure { width: fit-content; max-width: 100%; margin-inline: auto; }
-.pf-figure-title { font-weight: 600; text-align: center; color: var(--vm-text); }
-</style>
-```
-
 ```{ojs}
 //| output: false
 // The analysis figures are static Observable Plot charts with a key under
 // them. These functions read chartColors, so every figure built with them
 // redraws on a dark-mode toggle.
-
-// A chart with a key under it (VM.ui.staticKey) and an optional title above.
-function pfFigure(chart, key, title) {
-  const figure = document.createElement("div")
-  figure.className = "pf-figure"
-  if (title) {
-    const heading = document.createElement("div")
-    heading.className = "pf-figure-title"
-    heading.textContent = title
-    figure.append(heading)
-  }
-  figure.append(chart, VM.ui.staticKey(key))
-  return figure
-}
-
-// "10⁻³" for 0.001: tick labels for a log axis whose ticks are powers of ten.
-function pfPowerOfTen(value) {
-  const superscripts = {"-": "⁻", "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹"}
-  let exponent = ""
-  for (const ch of String(Math.round(Math.log10(value)))) exponent += superscripts[ch]
-  return `10${exponent}`
-}
-
-// A log axis over [lo, hi] with a tick at each power of ten inside it.
-function pfLogAxis(lo, hi, options) {
-  const ticks = []
-  for (let k = Math.ceil(Math.log10(lo) - 1e-9); k <= Math.floor(Math.log10(hi) + 1e-9); k++) ticks.push(10 ** k)
-  return {type: "log", domain: [lo, hi], ticks, tickFormat: pfPowerOfTen, ...options}
-}
 
 // Every figure and app follows the state for 50 steps.
 pfT = 50
@@ -214,14 +176,14 @@ You should find $P_\infty = \tfrac12\big(\sqrt{q^2 + 4qr} - q\big)$, which is ab
       Plot.dot(rows, {x: "t", y: "reading", fill: chartColors.warn, r: 2.5})
     ]
   }))
-  return pfFigure(chart, [
+  return VM.ui.staticFigure(chart, {key: [
     {label: "True state", stroke: chartColors.ink, strokeWidth: 2},
     {label: "Readings", mark: "dot", fill: chartColors.warn, r: 2.5},
     {label: "Kalman filter: mean and 95% band", marks: [
       {mark: "area", fill: band},
       {mark: "line", stroke: chartColors.fn, strokeWidth: 2}
     ]}
-  ])
+  ]})
 }
 ```
 
@@ -335,20 +297,20 @@ pfSisLimit = sisEssFraction(pfDemo.ys, 1, 1)
   const chart = Plot.plot(VM.plotting.plotOptions({
     width, height: 300, marginLeft: 46, marginBottom: 40,
     x: {domain: [0, pfT], label: "time t", labelAnchor: "center"},
-    y: pfLogAxis(0.7, 1000, {label: "effective sample size"}),
+    y: VM.plotting.logAxis(0.7, 1000, {label: "effective sample size"}),
     marks: [
       Plot.line(rows, {x: "t", y: "limit", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4", clip: true}),
       Plot.line(rows, {x: "t", y: "ess", stroke: chartColors.fn, strokeWidth: 2, clip: true}),
       Plot.dot(rows, {x: "t", y: "ess", fill: chartColors.fn, r: 2, clip: true})
     ]
   }))
-  return pfFigure(chart, [
+  return VM.ui.staticFigure(chart, {key: [
     {label: "1000 paths", marks: [
       {mark: "line", stroke: chartColors.fn, strokeWidth: 2},
       {mark: "dot", fill: chartColors.fn, r: 2}
     ]},
     {label: "1000 × the limit of ESS / N", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4"}
-  ])
+  ]})
 }
 ```
 
@@ -574,10 +536,10 @@ rsSummary = {
       Plot.ruleY([0], {stroke: chartColors.muted})
     ]
   }))
-  return pfFigure(chart, [
+  return VM.ui.staticFigure(chart, {key: [
     {label: "Multinomial", mark: "area", fill: chartColors.warn},
     {label: "Systematic", mark: "area", fill: chartColors.fn}
-  ])
+  ]})
 }
 ```
 
@@ -961,11 +923,11 @@ pfRateSeries = [
   marks.push(Plot.text([reference[1]], {x: "n", y: "error", text: () => "N⁻¹ᐟ²", textAnchor: "start", dx: 4, fill: chartColors.muted}))
   const chart = Plot.plot(VM.plotting.plotOptions({
     width, height: 300, marginLeft: 50, marginRight: 44, marginBottom: 40,
-    x: pfLogAxis(xDomain[0], xDomain[1], {label: "Particles (N)", labelAnchor: "center"}),
-    y: pfLogAxis(yDomain[0], yDomain[1], {label: "RMS to exact"}),
+    x: VM.plotting.logAxis(xDomain[0], xDomain[1], {label: "Particles (N)", labelAnchor: "center"}),
+    y: VM.plotting.logAxis(yDomain[0], yDomain[1], {label: "RMS to exact"}),
     marks
   }))
-  return pfFigure(chart, key)
+  return VM.ui.staticFigure(chart, {key})
 }
 ```
 
@@ -1156,7 +1118,7 @@ propStudy = proposalStudy(VM.sampling.seededRandom(21), propSds, 1, 400, 150)
       Plot.dot(propStudy, {x: "sd", y: "optimal", fill: chartColors.fn, r: 3.5})
     ]
   }))
-  return pfFigure(chart, [
+  return VM.ui.staticFigure(chart, {key: [
     {label: "Bootstrap proposal", marks: [
       {mark: "line", stroke: chartColors.warn, strokeWidth: 2},
       {mark: "dot", fill: chartColors.warn, r: 3.5}
@@ -1165,7 +1127,7 @@ propStudy = proposalStudy(VM.sampling.seededRandom(21), propSds, 1, 400, 150)
       {mark: "line", stroke: chartColors.fn, strokeWidth: 2},
       {mark: "dot", fill: chartColors.fn, r: 3.5}
     ]}
-  ])
+  ]})
 }
 ```
 

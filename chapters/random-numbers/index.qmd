@@ -282,26 +282,8 @@ import {lcgOrbit, lineSpacing, lcgBits, smallLcg, generators, drawSample, consec
   testBattery, ksStatistic, blockPValues} from "./method.js"
 ```
 
-```{=html}
-<style>
-/* The static figures (rngFigure): an Observable Plot chart with its key
-   under it, centered in the column. */
-.rng-figure { width: fit-content; max-width: 100%; margin-inline: auto; }
-</style>
-```
-
 ```{ojs}
 //| output: false
-// A static Observable Plot chart with a key under it (VM.ui.staticKey, whose
-// swatches are drawn like their marks). `key` is staticKey's items, in order.
-// Its look is the .rng-figure rule in this page's <style> block.
-function rngFigure(chart, key) {
-  const figure = document.createElement("div")
-  figure.className = "rng-figure"
-  figure.append(chart, VM.ui.staticKey(key))
-  return figure
-}
-
 // The integer a field's text names, or null when it isn't one between lo and
 // hi -- empty, mid-typing, a fraction, out of range. The text may be an
 // expression such as 2^10.
@@ -941,11 +923,11 @@ ksFigStat = ksStatistic(ksFigSample)
       Plot.ruleX([ksFigStat], {x: "at", y1: "below", y2: "above", stroke: chartColors.alt, strokeWidth: 3})
     ]
   }))
-  return rngFigure(chart, [
+  return VM.ui.staticFigure(chart, {key: [
     {label: "Empirical distribution function", stroke: chartColors.fn, strokeWidth: 2},
     {label: "F(x) = x", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4"},
     {label: "Largest gap", stroke: chartColors.alt, strokeWidth: 3}
-  ])
+  ]})
 }
 ```
 
@@ -1052,10 +1034,10 @@ pvValues = blockPValues(pvGenerator, 1, pvBlockSize, testBins, pvBlocks)
       Plot.ruleY([expected], {stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4"})
     ]
   }))
-  return rngFigure(chart, [
+  return VM.ui.staticFigure(chart, {key: [
     {label: "Blocks with a p-value in each interval", mark: "area", fill: VM.plotting.alpha(chartColors.fn, 0.6)},
     {label: "Expected", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4"}
-  ])
+  ]})
 }
 ```
 

@@ -40,36 +40,11 @@ import {betaMoments, orderStatisticSamples, underflowStudy, halfIntegerBetaSampl
   compositionSample, stackedHistogram, sampleMoments} from "./method.js"
 ```
 
-```{=html}
-<style>
-/* The analysis figures (odFigure): an Observable Plot chart with its title
-   above and its key under, centered in the column. */
-.od-figure { width: fit-content; max-width: 100%; margin-inline: auto; }
-.od-figure-title { font-weight: 600; text-align: center; color: var(--vm-text); }
-</style>
-```
-
 ```{ojs}
 //| output: false
 // The static figures are Observable Plot charts with a key under them. These
 // functions read chartColors, so every figure built with them redraws on a
 // dark-mode toggle.
-
-// A chart with a key under it (VM.ui.staticKey) and an optional title above.
-// The title is a plain div rather than Plot's own `title` option, which
-// renders an <h2> and so takes the page's section-heading style.
-function odFigure(chart, key, title) {
-  const figure = document.createElement("div")
-  figure.className = "od-figure"
-  if (title) {
-    const heading = document.createElement("div")
-    heading.className = "od-figure-title"
-    heading.textContent = title
-    figure.append(heading)
-  }
-  figure.append(chart, VM.ui.staticKey(key))
-  return figure
-}
 
 // A histogram of samples under the curves they should follow. `hist` is
 // stackedHistogram's output; part k of each bar is filled with the palette
@@ -105,7 +80,7 @@ function odHistogramFigure({hist, tokens, labels, curves, xDomain, yDomain, titl
     y: {domain: yDomain, label: "density"},
     marks
   }))
-  return odFigure(chart, key, title)
+  return VM.ui.staticFigure(chart, {key, title})
 }
 
 // The points {x, y} of f at steps + 1 evenly spaced x in [lo, hi].
@@ -640,10 +615,10 @@ ufPoints = underflowStudy(VM.sampling.seededRandom(6), ufSizes, ufCount)
       Plot.dot(ufPoints, {x: "n", y: "rate", fill: chartColors.fn, r: 3})
     ]
   }))
-  return odFigure(chart, [
+  return VM.ui.staticFigure(chart, {key: [
     {label: "Products that are 0", mark: "dot", fill: chartColors.fn, r: 3},
     {label: "P(Gamma(n) > 745)", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4"}
-  ])
+  ]})
 }
 ```
 
@@ -916,13 +891,13 @@ sumCurves = twoNormalCurves(0.7, 4, -6, 6, 480)
       Plot.line(weightedSum, {x: "x", y: "y", stroke: chartColors.alt, strokeWidth: 2, strokeDasharray: "6,4"})
     ]
   }))
-  return odFigure(chart, [
+  return VM.ui.staticFigure(chart, {key: [
     {label: "Mixture of X₁ and X₂", marks: [
       {mark: "area", fill},
       {mark: "line", stroke: chartColors.fn, strokeWidth: 2}
     ]},
     {label: "Weighted sum 0.7 X₁ + 0.3 X₂", stroke: chartColors.alt, strokeWidth: 2, strokeDasharray: "6,4"}
-  ])
+  ]})
 }
 ```
 

@@ -33,14 +33,6 @@ import {targets, boxProposals, acceptedStats, acceptedValues, normalDensity, lap
   dimensionStudy, tangentEnvelope, envelopeLog, adaptiveRejection} from "./method.js"
 ```
 
-```{=html}
-<style>
-/* The analysis figures (rejFigure): an Observable Plot chart with its key
-   under it, centered in the column. */
-.rej-figure { width: fit-content; max-width: 100%; margin-inline: auto; }
-</style>
-```
-
 ```{ojs}
 //| output: false
 // Helpers shared by the two apps and the figures. They read chartColors, so
@@ -93,13 +85,6 @@ function rejFormat(value, digits) {
   return value.toFixed(digits)
 }
 
-// An Observable Plot chart with its key (VM.ui.staticKey) under it.
-function rejFigure(chart, key) {
-  const figure = document.createElement("div")
-  figure.className = "rej-figure"
-  figure.append(chart, VM.ui.staticKey(key))
-  return figure
-}
 ```
 
 
@@ -822,7 +807,7 @@ dimSeries = {
     y: {type: "log", domain: [0.002, 1], ticks: [0.01, 0.1, 1], tickFormat: "~%", label: "acceptance rate"},
     marks
   }))
-  return rejFigure(chart, key)
+  return VM.ui.staticFigure(chart, {key})
 }
 ```
 
@@ -918,14 +903,14 @@ arsEnvelope = tangentEnvelope(arsPoints, arsLog, arsSlope)
       Plot.dot(touches, {x: "x", y: "f", fill: chartColors.alt, r: 3.5})
     ]
   }))
-  return rejFigure(chart, [
+  return VM.ui.staticFigure(chart, {key: [
     {label: "exp(−x²/2)", stroke: chartColors.ink, strokeWidth: 2.5},
     {label: "Envelope, and where proposals are rejected", marks: [
       {mark: "area", fill: gap},
       {mark: "line", stroke: chartColors.warn, strokeWidth: 2}
     ]},
     {label: "Points of tangency", mark: "dot", fill: chartColors.alt, r: 3.5}
-  ])
+  ]})
 }
 ```
 

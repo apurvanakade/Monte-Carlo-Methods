@@ -35,15 +35,6 @@ chartColors = VM.plotting.colors(vmTheme)
 import {examples, inversionSample, largestFrequencyError, aliasTable, aliasSample, sizes, zipfSearchCosts, binomialCosts, growthFit} from "./method.js"
 ```
 
-```{=html}
-<style>
-/* The analysis figures (discFigure): an Observable Plot chart with its title
-   above and its key under, centered in the column. */
-.disc-figure { width: fit-content; max-width: 100%; margin-inline: auto; }
-.disc-figure-title { font-weight: 600; text-align: center; color: var(--vm-text); }
-</style>
-```
-
 ```{ojs}
 //| output: false
 // One palette color per outcome, shared by the two apps, so outcome 3 has
@@ -58,37 +49,6 @@ function discOutcomeColor(k) {
 // The analysis figures (cost against size, on log-log axes) are static
 // Observable Plot charts with a key under them. These functions read
 // chartColors, so every figure built with them redraws on a dark-mode toggle.
-
-// A chart with a key under it (VM.ui.staticKey) and an optional title above.
-// The title is a plain div rather than Plot's own `title` option, which
-// renders an <h2> and so takes the page's section-heading style.
-function discFigure(chart, key, title) {
-  const figure = document.createElement("div")
-  figure.className = "disc-figure"
-  if (title) {
-    const heading = document.createElement("div")
-    heading.className = "disc-figure-title"
-    heading.textContent = title
-    figure.append(heading)
-  }
-  figure.append(chart, VM.ui.staticKey(key))
-  return figure
-}
-
-// "10³" for 1000: tick labels for a log axis whose ticks are powers of ten.
-function discPowerOfTen(value) {
-  const superscripts = {"-": "⁻", "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹"}
-  let exponent = ""
-  for (const ch of String(Math.round(Math.log10(value)))) exponent += superscripts[ch]
-  return `10${exponent}`
-}
-
-// A log axis over [lo, hi] with a tick at each power of ten inside it.
-function discLogAxis(lo, hi, options) {
-  const ticks = []
-  for (let k = Math.ceil(Math.log10(lo) - 1e-9); k <= Math.floor(Math.log10(hi) + 1e-9); k++) ticks.push(10 ** k)
-  return {type: "log", domain: [lo, hi], ticks, tickFormat: discPowerOfTen, ...options}
-}
 
 // The mean cost of a sample against the size of the problem, for several
 // methods. Each of `series` is {label, token, dots, line, fit}:
@@ -119,11 +79,11 @@ function discCostFigure({series, xDomain, yDomain, xLabel, yLabel, title, height
   }
   const chart = Plot.plot(VM.plotting.plotOptions({
     width: chartWidth, height, marginLeft: 50, marginRight: 20, marginBottom: 40,
-    x: discLogAxis(xDomain[0], xDomain[1], {label: xLabel, labelAnchor: "center"}),
-    y: discLogAxis(yDomain[0], yDomain[1], {label: yLabel}),
+    x: VM.plotting.logAxis(xDomain[0], xDomain[1], {label: xLabel, labelAnchor: "center"}),
+    y: VM.plotting.logAxis(yDomain[0], yDomain[1], {label: yLabel}),
     marks
   }))
-  return discFigure(chart, key, title)
+  return VM.ui.staticFigure(chart, {key, title})
 }
 
 // A slider's value once it has paused for 300 ms: for a figure that

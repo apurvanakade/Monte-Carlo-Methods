@@ -39,12 +39,8 @@ import {jointExponentialDensity, densityGrid, gibbsJointExponential, chainSummar
 
 ```{=html}
 <style>
-/* The analysis figures (gibbsFigure): an Observable Plot chart with its title
-   above and its key under, centered in the column. */
-.gibbs-figure { width: fit-content; max-width: 100%; margin-inline: auto; }
-.gibbs-figure-title { font-weight: 600; text-align: center; color: var(--vm-text); }
 /* A key is centered under its chart, in a chart block or not. */
-.gibbs-figure .vm-static-key { justify-content: center; }
+.vm-static-figure .vm-static-key { justify-content: center; }
 /* The square chart of the two-squares figure, centered over its trace. */
 .gibbs-plane { display: block; margin-inline: auto; }
 </style>
@@ -56,39 +52,6 @@ import {jointExponentialDensity, densityGrid, gibbsJointExponential, chainSummar
 // are static Observable Plot charts with a key under them. These functions
 // read chartColors, so every figure built with them redraws on a dark-mode
 // toggle.
-
-// A chart with a key under it (VM.ui.staticKey; none for an empty `key`) and
-// an optional title above.
-// The title is a plain div rather than Plot's own `title` option, which
-// renders an <h2> and so takes the page's section-heading style.
-function gibbsFigure(chart, key, title) {
-  const figure = document.createElement("div")
-  figure.className = "gibbs-figure"
-  if (title) {
-    const heading = document.createElement("div")
-    heading.className = "gibbs-figure-title"
-    heading.textContent = title
-    figure.append(heading)
-  }
-  figure.append(chart)
-  if (key.length > 0) figure.append(VM.ui.staticKey(key))
-  return figure
-}
-
-// "10⁻³" for 0.001: tick labels for a log axis whose ticks are powers of ten.
-function gibbsPowerOfTen(value) {
-  const superscripts = {"-": "⁻", "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹"}
-  let exponent = ""
-  for (const ch of String(Math.round(Math.log10(value)))) exponent += superscripts[ch]
-  return `10${exponent}`
-}
-
-// A log axis over [lo, hi] with a tick at each power of ten inside it.
-function gibbsLogAxis(lo, hi, options) {
-  const ticks = []
-  for (let k = Math.ceil(Math.log10(lo) - 1e-9); k <= Math.floor(Math.log10(hi) + 1e-9); k++) ticks.push(10 ** k)
-  return {type: "log", domain: [lo, hi], ticks, tickFormat: gibbsPowerOfTen, ...options}
-}
 
 // A slider's value once it has paused for 300 ms: for a figure that
 // re-simulates on every change, too much for every tick of a drag.
@@ -650,7 +613,7 @@ c. Set $\rho = 0.9$ and *Sweeps N* to 1000 in [the app](#gibbs-app), and compare
       Plot.line(rows, {x: "t", y: "x", stroke: chartColors.fn, strokeWidth: 1.2, clip: true})
     ]
   }))
-  return gibbsFigure(chart, [], `Trace of X, ρ = ${gibbsRho}`)
+  return VM.ui.staticFigure(chart, {title: `Trace of X, ρ = ${gibbsRho}`})
 }
 ```
 
@@ -673,13 +636,13 @@ c. Set $\rho = 0.9$ and *Sweeps N* to 1000 in [the app](#gibbs-app), and compare
       Plot.line(curve, {x: "lag", y: "acf", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4"})
     ]
   }))
-  return gibbsFigure(chart, [
+  return VM.ui.staticFigure(chart, {key: [
     {label: "Sample autocorrelation", marks: [
       {mark: "line", stroke: chartColors.fn, strokeWidth: 2},
       {mark: "dot", fill: chartColors.fn, r: 2.5}
     ]},
     {label: "ρ²ᵏ", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4"}
-  ], `Autocorrelation of X, ρ = ${gibbsRho}`)
+  ], title: `Autocorrelation of X, ρ = ${gibbsRho}`})
 }
 ```
 
@@ -795,11 +758,11 @@ gibbsErrors = gibbsNormalMeanErrors(VM.sampling.seededRandom(31), gibbsErrRhoPau
 
   const chart = Plot.plot(VM.plotting.plotOptions({
     width, height: 320, marginLeft: 50, marginBottom: 40,
-    x: gibbsLogAxis(xDomain[0], xDomain[1], {label: "Sweeps (N)", labelAnchor: "center"}),
-    y: gibbsLogAxis(yDomain[0], yDomain[1], {label: "|estimate|"}),
+    x: VM.plotting.logAxis(xDomain[0], xDomain[1], {label: "Sweeps (N)", labelAnchor: "center"}),
+    y: VM.plotting.logAxis(yDomain[0], yDomain[1], {label: "|estimate|"}),
     marks
   }))
-  return gibbsFigure(chart, key, `Error of two estimates of E[X] = 0, ρ = ${gibbsErrRhoPaused}`)
+  return VM.ui.staticFigure(chart, {key, title: `Error of two estimates of E[X] = 0, ρ = ${gibbsErrRhoPaused}`})
 }
 ```
 
@@ -938,12 +901,12 @@ gsqSummary = twoSquaresSummary(gsqChain, gsqN, gsqDeltaPaused)
     ]
   }))
 
-  const figure = gibbsFigure(plane, [
+  const figure = VM.ui.staticFigure(plane, {key: [
     {label: "Samples", mark: "dot", fill: dotColor, r: 2.5},
     {label: "The two squares", mark: "area", fill: squareFill, stroke: chartColors.muted},
     {label: "Overlap", mark: "area", fill: overlapFill},
     {label: "E[X]", stroke: chartColors.alt, strokeWidth: 1.5, strokeDasharray: "6,4"}
-  ], `Samples and the trace of X, δ = ${delta}`)
+  ], title: `Samples and the trace of X, δ = ${delta}`})
   // The plane is narrower than the trace under it: center it (.gibbs-plane).
   plane.classList.add("gibbs-plane")
   // Stack: title, plane, trace, key.
