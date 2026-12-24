@@ -13,9 +13,13 @@ import { loadVM } from '../../scripts/load-vm.mjs'
 import { transitionMatrix, twoStateChain, walkMixing, worstCaseMixing, makeWalkGraphs, symmetrizedWalkMatrix, bottleneckRatio,
   stayProbability, cycleWalk, cycleMatrix, cycleEigenvalue, cycleMode, vertexIndicator, valuesAlong, stationaryMoments,
   exactAutocorrelation, autocorrelationTime, geometricTime, thinnedTime, startBias, chainAverage, checkpoints,
-  cycleAverageErrors, independentAverageErrors, convergenceFit, autoregressiveLaw } from './method.js'
+  cycleAverageErrors, independentAverageErrors, autoregressiveLaw } from './method.js'
 
 const VM = loadVM()
+
+// The fitted order of convergence, as the page computes it: minus the slope
+// of the least-squares line through the points (log10 n, log10 error) with n >= 100.
+const fittedOrder = (points) => VM.numerical.orderFromErrorsVsN(points, 0, 'error', { from: 100 }).order
 
 const states = ['A', 'B', 'C', 'D']
 const edges = [['A', 'B', 1], ['B', 'C', 1 / 3], ['B', 'A', 1 / 3], ['B', 'D', 1 / 3],
@@ -334,17 +338,8 @@ test('error studies: N^(-1/2) with the constant sigma sqrt(tau), for the chain a
     close(last.error / (sigma * Math.sqrt(study.time / 10000)), 1, 0.15, study.name)
     assert.ok(last.lo <= last.error && last.error <= last.hi * 2)
     // The slope of the log-log fit is the Monte Carlo rate 1/2.
-    close(convergenceFit(study.errors).order, 0.5, 0.05, study.name)
+    close(fittedOrder(study.errors), 0.5, 0.05, study.name)
   }
-})
-
-test('convergenceFit: recovers the order and constant of an exact power law', () => {
-  const points = []
-  for (const n of [10, 100, 1000, 10000]) points.push({n, error: 3 / n})
-  const fit = convergenceFit(points)
-  close(fit.order, 1, 1e-9)
-  close(10 ** fit.intercept, 3, 1e-9)
-  assert.equal(convergenceFit([{n: 100, error: 1}]), null)
 })
 
 test('autoregressiveLaw: follows the one-step recursion and tends to N(0, 1)', () => {

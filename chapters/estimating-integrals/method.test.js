@@ -12,9 +12,13 @@ import assert from 'node:assert/strict'
 import { loadVM } from '../../scripts/load-vm.mjs'
 import { integrands, hitMissSample, sampleMeanSample, sortedSample, sampleMeanEstimate, hitMissEstimate, midpointRule, midpointErrors, checkpoints,
   integrandErrors, gaussianCubeExact, gaussianCubeSd, gaussianCubeRandomErrors, gaussianCubeGridErrors, primes,
-  vanDerCorput, gaussianCubeHaltonErrors, convergenceFit } from './method.js'
+  vanDerCorput, gaussianCubeHaltonErrors } from './method.js'
 
 const VM = loadVM()
+
+// The fitted order of convergence, as the page computes it: minus the slope
+// of the least-squares line through the points (log10 n, log10 error) with n >= 100.
+const fittedOrder = (points) => VM.numerical.orderFromErrorsVsN(points, 0, 'error', { from: 100 }).order
 
 test('integrands: each stated integral matches a fine midpoint rule, and 0 <= f <= max', () => {
   for (const key of Object.keys(integrands)) {
@@ -140,8 +144,8 @@ test('integrandErrors: both estimators fall like N^(-1/2), and hit-or-miss is ab
   // The RMS of 200 runs estimates the standard error to about 5% (1 / sqrt(2 * 200)).
   for (const p of e.sampleMean) assert.ok(Math.abs(p.error * Math.sqrt(p.n) / meanSd - 1) < 0.25, `sample mean n ${p.n}`)
   for (const p of e.hitMiss) assert.ok(Math.abs(p.error * Math.sqrt(p.n) / hitSd - 1) < 0.25, `hit or miss n ${p.n}`)
-  assert.ok(Math.abs(convergenceFit(e.sampleMean).order - 0.5) < 0.05)
-  assert.ok(Math.abs(convergenceFit(e.hitMiss).order - 0.5) < 0.05)
+  assert.ok(Math.abs(fittedOrder(e.sampleMean) - 0.5) < 0.05)
+  assert.ok(Math.abs(fittedOrder(e.hitMiss) - 0.5) < 0.05)
 })
 
 test('gaussianCubeExact, gaussianCubeSd: match the one-dimensional integrals', () => {
@@ -170,7 +174,7 @@ test('gaussianCubeGridErrors: N = m^d points, and the error falls like N^(-2/d)'
     const points = gaussianCubeGridErrors(d, 1e6)
     for (const p of points) assert.equal(p.n, Math.pow(p.m, d))
     // The midpoint rule is second order per axis, so the order in N is 2/d.
-    assert.ok(Math.abs(convergenceFit(points).order - 2 / d) < 0.05, `d ${d}`)
+    assert.ok(Math.abs(fittedOrder(points) - 2 / d) < 0.05, `d ${d}`)
   }
   // In ten dimensions only m = 1, 2, 3 fit under a million points.
   assert.equal(gaussianCubeGridErrors(10, 1e6).length, 3)
@@ -196,15 +200,6 @@ test('gaussianCubeHaltonErrors: Halton points beat the Monte Carlo standard erro
     const monteCarlo = gaussianCubeSd(d) / gaussianCubeExact(d) / Math.sqrt(last.n)
     assert.ok(last.error < monteCarlo / 3, `d ${d}, error ${last.error}, MC ${monteCarlo}`)
     // The fitted order is near 1, far from Monte Carlo's 1/2.
-    assert.ok(convergenceFit(errors).order > 0.75, `d ${d}`)
+    assert.ok(fittedOrder(errors) > 0.75, `d ${d}`)
   }
-})
-
-test('convergenceFit: recovers the order and constant of an exact power law', () => {
-  const points = []
-  for (const n of [10, 100, 1000, 10000]) points.push({n, error: 3 * Math.pow(n, -1.5)})
-  const fit = convergenceFit(points)
-  assert.ok(Math.abs(fit.order - 1.5) < 1e-9)
-  assert.ok(Math.abs(10 ** fit.intercept - 3) < 1e-9)
-  assert.equal(convergenceFit([{n: 1000, error: 0.1}]), null)
 })

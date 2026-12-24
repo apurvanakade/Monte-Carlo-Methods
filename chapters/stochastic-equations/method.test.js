@@ -12,9 +12,14 @@ import assert from 'node:assert/strict'
 import { loadVM } from '../../scripts/load-vm.mjs'
 import { brownianPaths, brownianEndpoints, coarsen, increments, endpointSummary, pathVariation, endpointSums,
   gbmValue, gbmPath, gbmTheory, sampleSummary, eulerMaruyama, milstein, gbmStrongErrors,
-  emMean, emSecondMoment, emStrongRms, milsteinStrongRms, emWeakErrors, strongRmsPoints, budgetCurve, convergenceFit } from './method.js'
+  emMean, emSecondMoment, emStrongRms, milsteinStrongRms, emWeakErrors, strongRmsPoints, budgetCurve } from './method.js'
 
 const VM = loadVM()
+
+// The fitted order of convergence, as the page computes it: minus the slope
+// of the least-squares line through the points (log10 n, log10 error) with n >= 16.
+const fittedOrder = (points) => VM.numerical.orderFromErrorsVsN(points, 0, 'error', { from: 16 }).order
+
 const gaussianFor = seed => VM.sampling.gaussianRandom(VM.sampling.seededRandom(seed))
 
 // Every power of two from 2^lo to 2^hi.
@@ -292,16 +297,16 @@ test('emStrongRms and milsteinStrongRms: the closed forms, against simulation an
 test('orders: Euler-Maruyama is strong 1/2 and weak 1, Milstein strong 1', () => {
   const counts = powersOfTwo(2, 10)
   // From the closed forms.
-  assert.ok(Math.abs(convergenceFit(strongRmsPoints('em', 1, 1, 1, counts)).order - 0.5) < 0.05)
-  assert.ok(Math.abs(convergenceFit(strongRmsPoints('milstein', 1, 1, 1, counts)).order - 1) < 0.05)
-  assert.ok(Math.abs(convergenceFit(emWeakErrors(1, 1, counts)).order - 1) < 0.05)
+  assert.ok(Math.abs(fittedOrder(strongRmsPoints('em', 1, 1, 1, counts)) - 0.5) < 0.05)
+  assert.ok(Math.abs(fittedOrder(strongRmsPoints('milstein', 1, 1, 1, counts)) - 1) < 0.05)
+  assert.ok(Math.abs(fittedOrder(emWeakErrors(1, 1, counts)) - 1) < 0.05)
   // Without noise Euler-Maruyama is Euler's method: order 1.
-  assert.ok(Math.abs(convergenceFit(strongRmsPoints('em', 1, 0, 1, counts)).order - 1) < 0.05)
+  assert.ok(Math.abs(fittedOrder(strongRmsPoints('em', 1, 0, 1, counts)) - 1) < 0.05)
   // From simulation, as the page's figure runs it: seed 5, 1000 paths.
   const {paths} = brownianPaths(gaussianFor(5), 1, 1024, 1000)
   const r = gbmStrongErrors(paths, 1, 1, 1, counts)
-  assert.ok(Math.abs(convergenceFit(r.em).order - 0.5) < 0.1, `em ${convergenceFit(r.em).order}`)
-  assert.ok(Math.abs(convergenceFit(r.milstein).order - 1) < 0.1, `milstein ${convergenceFit(r.milstein).order}`)
+  assert.ok(Math.abs(fittedOrder(r.em) - 0.5) < 0.1, `em ${fittedOrder(r.em)}`)
+  assert.ok(Math.abs(fittedOrder(r.milstein) - 1) < 0.1, `milstein ${fittedOrder(r.milstein)}`)
   for (const p of r.em) assert.ok(p.lo <= p.hi)
 })
 

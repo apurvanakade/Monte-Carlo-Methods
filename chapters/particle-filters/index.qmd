@@ -28,7 +28,7 @@ chartColors = VM.plotting.colors(vmTheme)
 // against exact answers.
 import {effectiveSampleSize, resampleMultinomial, resampleSystematic, offspringCounts, oneStepWeights, linearModel, standardNoise,
   linearData, exactFilter, steadyVariance, meanEssFraction, sisEssFraction, particleFilter, signSummary, checkpoints, rmsDistance,
-  filterErrors, convergenceFit, decayFactor, proposalStudy, benchmarkModel, simulateModel} from "./method.js"
+  filterErrors, decayFactor, proposalStudy, benchmarkModel, simulateModel} from "./method.js"
 ```
 
 ```{ojs}
@@ -883,11 +883,17 @@ This is proved in @crisan2002; see also @delmoral2004 and @chopin2020. The const
 // The filter's error against the Kalman means on the shared data, over 20
 // runs at each N, with the adaptive rule and with no resampling.
 pfRateCounts = checkpoints(1000)
+pfRateErrors = ({
+  bootstrap: filterErrors(VM.sampling.seededRandom(11), pfDemo.ys, linearModel(1, 1), pfDemoExact.means, pfRateCounts, 20),
+  never: filterErrors(VM.sampling.seededRandom(12), pfDemo.ys, linearModel(1, 1), pfDemoExact.means, pfRateCounts, 20, {resample: "never"})
+})
+```
+
+```{ojs}
+//| output: false
 pfRateSeries = [
-  {label: "Bootstrap filter", token: "fn",
-    points: filterErrors(VM.sampling.seededRandom(11), pfDemo.ys, linearModel(1, 1), pfDemoExact.means, pfRateCounts, 20)},
-  {label: "No resampling", token: "warn",
-    points: filterErrors(VM.sampling.seededRandom(12), pfDemo.ys, linearModel(1, 1), pfDemoExact.means, pfRateCounts, 20, {resample: "never"})}
+  {label: "Bootstrap filter", color: chartColors.fn, kind: "band", points: pfRateErrors.bootstrap},
+  {label: "No resampling", color: chartColors.warn, kind: "band", points: pfRateErrors.never}
 ]
 ```
 
@@ -896,42 +902,17 @@ pfRateSeries = [
 <div class="ojs-chart-block ojs-svg-block">
 
 ```{ojs}
-{
-  const xDomain = [10, 1000]
-  const yDomain = [0.01, 10]
-  const marks = []
-  const key = []
-  for (const s of pfRateSeries) {
-    const color = chartColors[s.token]
-    const bandColor = VM.plotting.alpha(color, 0.15)
-    marks.push(Plot.areaY(s.points, {x: "n", y1: "lo", y2: "hi", fill: bandColor, clip: true}))
-    marks.push(Plot.line(s.points, {x: "n", y: "error", stroke: color, strokeWidth: 2, clip: true}))
-    marks.push(Plot.dot(s.points, {x: "n", y: "error", fill: color, r: 2, clip: true}))
-    key.push({label: s.label, marks: [
-      {mark: "area", fill: bandColor},
-      {mark: "line", stroke: color, strokeWidth: 2},
-      {mark: "dot", fill: color, r: 2}
-    ]})
-  }
-  // A slope −1/2 to compare with, labelled at its right end.
-  const reference = [{n: xDomain[0], error: 1.2}, {n: xDomain[1], error: 1.2 * Math.sqrt(xDomain[0] / xDomain[1])}]
-  marks.push(Plot.line(reference, {x: "n", y: "error", stroke: chartColors.muted, strokeWidth: 1, strokeDasharray: "2,3"}))
-  marks.push(Plot.text([reference[1]], {x: "n", y: "error", text: () => "N⁻¹ᐟ²", textAnchor: "start", dx: 4, fill: chartColors.muted}))
-  const chart = Plot.plot(VM.plotting.plotOptions({
-    width, height: 300, marginLeft: 50, marginRight: 44, marginBottom: 40,
-    x: VM.plotting.logAxis(xDomain[0], xDomain[1], {label: "Particles (N)", labelAnchor: "center"}),
-    y: VM.plotting.logAxis(yDomain[0], yDomain[1], {label: "RMS to exact"}),
-    marks
-  }))
-  return VM.ui.staticFigure(chart, {key})
-}
+// With a slope −1/2 to compare with.
+VM.plotting.convergencePlot(Plot, {series: pfRateSeries, references: [{label: "N⁻¹ᐟ²", order: 0.5, at: 1.2}], width,
+  x: {domain: [10, 1000], label: "Particles (N)"}, y: {domain: [0.01, 10], label: "RMS to exact"}})
 ```
 
 ```{ojs}
 {
   const stats = []
   for (const s of pfRateSeries) {
-    stats.push({label: s.label, value: `order ≈ ${convergenceFit(s.points).order.toFixed(2)}`,
+    const order = VM.numerical.orderFromErrorsVsN(s.points, 0, "error", {from: 0}).order
+    stats.push({label: s.label, value: `order ≈ ${order.toFixed(2)}`,
       title: "minus the slope of the least-squares line through the log-log points"})
   }
   const last = pfRateCounts.length - 1

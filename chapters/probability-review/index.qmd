@@ -32,85 +32,27 @@ chartColors = VM.plotting.colors(vmTheme)
 // The simulations themselves live in method.js, where method.test.js checks
 // them against theory.
 import {twoDice, matchCounts, distributions, runningSums, averagesSummary, standardizedHistogram, checkpoints, averageErrors, rollDie, powerSample,
-  pluginVarianceCurve, chainAverageVariance, chainAverageErrors, convergenceFit} from "./method.js"
+  pluginVarianceCurve, chainAverageVariance, chainAverageErrors} from "./method.js"
 ```
 
 ```{ojs}
 //| output: false
-// The analysis figures are static Observable Plot charts with a key under
-// them. These functions read chartColors, so every figure built with them
-// redraws on a dark-mode toggle.
-
-// Error against sample size for several series, on log-log axes. Each of
-// `series` is {label, token, points, key, kind}: `points` is a list of rows
-// with a sample size `n`, `key` names the field of a row to plot, and kind is
+// The analysis figures (error against sample size, on log-log axes) are drawn
+// by VM.plotting.convergencePlot. Each series is {label, color, kind, points,
+// yKey}: `points` is a list of rows with a sample size `n`, `yKey` names the
+// field of a row to plot, and kind is
 //   "band"   a simulation: the field as a line with dots, over the band
 //            between the rows' lo and hi (the middle 80% of runs);
-//   "exact"  an exact computation: a line with dots;
-//   "line"   a formula to compare with: a dashed line.
-// `references` are slopes to compare with, {label, order, at}: a muted line
-// of slope -order starting at height `at` on the left edge, labelled at its
-// right end. The axes are xDomain and yDomain; anything outside is clipped.
-function prRateFigure({series, references = [], xDomain, yDomain, xLabel, yLabel, title, height = 300, chartWidth = width}) {
-  const marks = []
-  const key = []
-  for (const s of series) {
-    const color = chartColors[s.token]
-    // A value of exactly zero can't be shown on a log axis.
-    const rows = []
-    for (const p of s.points) {
-      if (p[s.key] > 0 && p.n >= xDomain[0] && p.n <= xDomain[1]) rows.push({n: p.n, value: p[s.key], lo: p.lo, hi: p.hi})
-    }
-    if (s.kind === "band") {
-      // A discrete estimator's lower quantile can be zero: clamp the band's
-      // lower edge to the axis floor.
-      const band = []
-      for (const p of rows) band.push({n: p.n, lo: Math.max(p.lo, yDomain[0]), hi: p.hi})
-      const bandColor = VM.plotting.alpha(color, 0.15)
-      marks.push(Plot.areaY(band, {x: "n", y1: "lo", y2: "hi", fill: bandColor, clip: true}))
-      marks.push(Plot.line(rows, {x: "n", y: "value", stroke: color, strokeWidth: 2, clip: true}))
-      marks.push(Plot.dot(rows, {x: "n", y: "value", fill: color, r: 2, clip: true}))
-      key.push({label: s.label, marks: [
-        {mark: "area", fill: bandColor},
-        {mark: "line", stroke: color, strokeWidth: 2},
-        {mark: "dot", fill: color, r: 2}
-      ]})
-    } else if (s.kind === "exact") {
-      marks.push(Plot.line(rows, {x: "n", y: "value", stroke: color, strokeWidth: 2, clip: true}))
-      marks.push(Plot.dot(rows, {x: "n", y: "value", fill: color, r: 2, clip: true}))
-      key.push({label: s.label, marks: [
-        {mark: "line", stroke: color, strokeWidth: 2},
-        {mark: "dot", fill: color, r: 2}
-      ]})
-    } else {
-      marks.push(Plot.line(rows, {x: "n", y: "value", stroke: color, strokeWidth: 1.5, strokeDasharray: "6,4", clip: true}))
-      key.push({label: s.label, stroke: color, strokeWidth: 1.5, strokeDasharray: "6,4"})
-    }
-  }
-  for (const ref of references) {
-    const ends = [
-      {n: xDomain[0], value: ref.at},
-      {n: xDomain[1], value: ref.at * (xDomain[1] / xDomain[0]) ** -ref.order}
-    ]
-    marks.push(Plot.line(ends, {x: "n", y: "value", stroke: chartColors.muted, strokeWidth: 1, strokeDasharray: "2,3", clip: true}))
-    marks.push(Plot.text([ends[1]], {x: "n", y: "value", text: () => ref.label, textAnchor: "start", dx: 4, fill: chartColors.muted}))
-  }
-  const chart = Plot.plot(VM.plotting.plotOptions({
-    width: chartWidth, height, marginLeft: 50, marginRight: 44, marginBottom: 40,
-    x: VM.plotting.logAxis(xDomain[0], xDomain[1], {label: xLabel, labelAnchor: "center"}),
-    y: VM.plotting.logAxis(yDomain[0], yDomain[1], {label: yLabel}),
-    marks
-  }))
-  return VM.ui.staticFigure(chart, {key, title})
-}
+//   "curve"  an exact computation: a line with dots;
+//   "dashed" a formula to compare with: a dashed line.
 
 // "order ≈ 0.50": the fitted order of convergence of the rows' `key` field,
 // minus the slope of the least-squares line through the log-log points with
 // N ≥ 100.
 function prOrder(points, key) {
-  const fit = convergenceFit(points, key)
-  if (!fit) return "—"
-  return `order ≈ ${fit.order.toFixed(2)}`
+  const order = VM.numerical.orderFromErrorsVsN(points, 0, key, {from: 100}).order
+  if (!Number.isFinite(order)) return "—"
+  return `order ≈ ${order.toFixed(2)}`
 }
 prOrderTitle = "minus the slope of the least-squares line through the log-log points with N ≥ 100"
 
@@ -547,8 +489,8 @@ prDieSeries = {
   const formula = []
   for (const n of prCounts) formula.push({n, value: Math.sqrt(35 / 12 / n)})
   return [
-    {label: "RMS error and middle 80% of runs", token: "fn", points: prDieErrors.points, key: "rms", kind: "band"},
-    {label: "σ / √N", token: "ink", points: formula, key: "value", kind: "line"}
+    {label: "RMS error and middle 80% of runs", color: chartColors.fn, kind: "band", points: prDieErrors.points, yKey: "rms"},
+    {label: "σ / √N", color: chartColors.ink, kind: "dashed", points: formula, yKey: "value"}
   ]
 }
 ```
@@ -558,7 +500,8 @@ prDieSeries = {
 <div class="ojs-chart-block ojs-svg-block">
 
 ```{ojs}
-prRateFigure({series: prDieSeries, xDomain: [10, 10000], yDomain: [0.001, 1], xLabel: "Rolls (N)", yLabel: "|average − 3.5|"})
+VM.plotting.convergencePlot(Plot, {series: prDieSeries, width,
+  x: {domain: [10, 10000], label: "Rolls (N)"}, y: {domain: [0.001, 1], label: "|average − 3.5|"}})
 ```
 
 ```{ojs}
@@ -920,8 +863,8 @@ You should find that the variance is finite only for $a < 1/2$. For $a = 2/3$ th
 prLightErrors = averageErrors(VM.sampling.seededRandom(52), powerSample(1 / 3), 1.5, prCounts, 200)
 prHeavyErrors = averageErrors(VM.sampling.seededRandom(62), powerSample(2 / 3), 3, prCounts, 200)
 prHeavySeries = [
-  {label: "a = 2/3: infinite variance", token: "alt", points: prHeavyErrors.points, key: "median", kind: "band"},
-  {label: "a = 1/3: finite variance", token: "fn", points: prLightErrors.points, key: "median", kind: "band"}
+  {label: "a = 2/3: infinite variance", color: chartColors.alt, kind: "band", points: prHeavyErrors.points, yKey: "median"},
+  {label: "a = 1/3: finite variance", color: chartColors.fn, kind: "band", points: prLightErrors.points, yKey: "median"}
 ]
 ```
 
@@ -930,9 +873,9 @@ prHeavySeries = [
 <div class="ojs-chart-block ojs-svg-block">
 
 ```{ojs}
-prRateFigure({series: prHeavySeries,
-  references: [{label: "N⁻¹ᐟ³", order: 1 / 3, at: 4}, {label: "N⁻¹ᐟ²", order: 0.5, at: 0.05}],
-  xDomain: [10, 10000], yDomain: [0.001, 10], xLabel: "Samples (N)", yLabel: "|average − mean|"})
+VM.plotting.convergencePlot(Plot, {series: prHeavySeries,
+  references: [{label: "N⁻¹ᐟ³", order: 1 / 3, at: 4}, {label: "N⁻¹ᐟ²", order: 0.5, at: 0.05}], width,
+  x: {domain: [10, 10000], label: "Samples (N)"}, y: {domain: [0.001, 10], label: "|average − mean|"}})
 ```
 
 ```{ojs}
@@ -1029,9 +972,9 @@ prCoinPaused = prPaused(viewof prCoin)
 // Exact sums over the binomial distribution: nothing here is simulated.
 prPlugin = pluginVarianceCurve(prCoinPaused, prCounts)
 prPluginSeries = [
-  {label: "Standard error", token: "fn", points: prPlugin, key: "stdError", kind: "exact"},
-  {label: "Delta method", token: "ink", points: prPlugin, key: "delta", kind: "line"},
-  {label: "|Bias|", token: "alt", points: prPlugin, key: "bias", kind: "exact"}
+  {label: "Standard error", color: chartColors.fn, kind: "curve", points: prPlugin, yKey: "stdError"},
+  {label: "Delta method", color: chartColors.ink, kind: "dashed", points: prPlugin, yKey: "delta"},
+  {label: "|Bias|", color: chartColors.alt, kind: "curve", points: prPlugin, yKey: "bias"}
 ]
 ```
 
@@ -1040,9 +983,9 @@ prPluginSeries = [
 <div class="ojs-chart-block ojs-svg-block">
 
 ```{ojs}
-prRateFigure({series: prPluginSeries,
-  references: [{label: "N⁻¹ᐟ²", order: 0.5, at: 0.3}, {label: "N⁻¹", order: 1, at: 0.003}],
-  xDomain: [10, 10000], yDomain: [1e-6, 1], xLabel: "Flips (N)", yLabel: "bias and standard error",
+VM.plotting.convergencePlot(Plot, {series: prPluginSeries,
+  references: [{label: "N⁻¹ᐟ²", order: 0.5, at: 0.3}, {label: "N⁻¹", order: 1, at: 0.003}], width,
+  x: {domain: [10, 10000], label: "Flips (N)"}, y: {domain: [1e-6, 1], label: "bias and standard error"},
   title: `The plug-in estimator at p = ${prCoinPaused}`})
 ```
 
@@ -1137,9 +1080,9 @@ prChainSeries = {
     independent.push({n, value: 1 / Math.sqrt(n)})
   }
   return [
-    {label: "Chain: RMS error and middle 80% of runs", token: "fn", points: prChain.points, key: "rms", kind: "band"},
-    {label: "Chain: exact standard error", token: "alt", points: exact, key: "value", kind: "line"},
-    {label: "Independent samples: 1 / √N", token: "ink", points: independent, key: "value", kind: "line"}
+    {label: "Chain: RMS error and middle 80% of runs", color: chartColors.fn, kind: "band", points: prChain.points, yKey: "rms"},
+    {label: "Chain: exact standard error", color: chartColors.alt, kind: "dashed", points: exact, yKey: "value"},
+    {label: "Independent samples: 1 / √N", color: chartColors.ink, kind: "dashed", points: independent, yKey: "value"}
   ]
 }
 ```
@@ -1149,7 +1092,8 @@ prChainSeries = {
 <div class="ojs-chart-block ojs-svg-block">
 
 ```{ojs}
-prRateFigure({series: prChainSeries, xDomain: [10, 10000], yDomain: [1e-4, 10], xLabel: "Chain length (N)", yLabel: "|average|",
+VM.plotting.convergencePlot(Plot, {series: prChainSeries, width,
+  x: {domain: [10, 10000], label: "Chain length (N)"}, y: {domain: [1e-4, 10], label: "|average|"},
   title: `The average of a chain with ρ = ${prRhoPaused}`})
 ```
 

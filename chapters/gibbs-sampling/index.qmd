@@ -33,7 +33,7 @@ chartColors = VM.plotting.colors(vmTheme)
 // The samplers and the error studies live in method.js, where
 // method.test.js checks them against theory.
 import {jointExponentialDensity, densityGrid, gibbsJointExponential, chainSummary, staircasePath,
-  normalContours, gibbsAcfTheory, checkpoints, gibbsNormalMeanErrors, convergenceFit,
+  normalContours, gibbsAcfTheory, checkpoints, gibbsNormalMeanErrors,
   gibbsTwoSquares, twoSquaresSummary} from "./method.js"
 ```
 
@@ -725,39 +725,19 @@ gibbsErrors = gibbsNormalMeanErrors(VM.sampling.seededRandom(31), gibbsErrRhoPau
 
 ```{ojs}
 {
-  // Fixed axes, so moving the slider changes only the curves. A band's lower
-  // edge is clamped to the axis floor.
-  const xDomain = [10, 10000], yDomain = [1e-4, 10]
-  const series = [
-    {label: "Average of the samples", color: chartColors.fn, points: gibbsErrors.plain},
-    {label: "Average of the conditional means", color: chartColors.warn, points: gibbsErrors.conditional}
-  ]
-  const marks = [], key = []
-  for (const s of series) {
-    const band = []
-    for (const p of s.points) band.push({n: p.n, lo: Math.max(p.lo, yDomain[0]), hi: p.hi})
-    const bandColor = VM.plotting.alpha(s.color, 0.15)
-    marks.push(Plot.areaY(band, {x: "n", y1: "lo", y2: "hi", fill: bandColor, clip: true}))
-    marks.push(Plot.line(s.points, {x: "n", y: "error", stroke: s.color, strokeWidth: 2, clip: true}))
-    marks.push(Plot.dot(s.points, {x: "n", y: "error", fill: s.color, r: 2, clip: true}))
-    key.push({label: s.label, marks: [
-      {mark: "area", fill: bandColor},
-      {mark: "line", stroke: s.color, strokeWidth: 2},
-      {mark: "dot", fill: s.color, r: 2}
-    ]})
-  }
   const independent = []
   for (const n of gibbsErrCounts) independent.push({n, error: 1 / Math.sqrt(n)})
-  marks.push(Plot.line(independent, {x: "n", y: "error", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4", clip: true}))
-  key.push({label: "Independent samples, 1/√N", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4"})
-
-  const chart = Plot.plot(VM.plotting.plotOptions({
-    width, height: 320, marginLeft: 50, marginBottom: 40,
-    x: VM.plotting.logAxis(xDomain[0], xDomain[1], {label: "Sweeps (N)", labelAnchor: "center"}),
-    y: VM.plotting.logAxis(yDomain[0], yDomain[1], {label: "|estimate|"}),
-    marks
-  }))
-  return VM.ui.staticFigure(chart, {key, title: `Error of two estimates of E[X] = 0, ρ = ${gibbsErrRhoPaused}`})
+  // Fixed axes, so moving the slider changes only the curves.
+  return VM.plotting.convergencePlot(Plot, {
+    series: [
+      {label: "Average of the samples", color: chartColors.fn, kind: "band", points: gibbsErrors.plain},
+      {label: "Average of the conditional means", color: chartColors.warn, kind: "band", points: gibbsErrors.conditional},
+      {label: "Independent samples, 1/√N", color: chartColors.ink, kind: "dashed", points: independent}
+    ],
+    width, height: 320, marginRight: 20,
+    x: {domain: [10, 10000], label: "Sweeps (N)"}, y: {domain: [1e-4, 10], label: "|estimate|"},
+    title: `Error of two estimates of E[X] = 0, ρ = ${gibbsErrRhoPaused}`
+  })
 }
 ```
 
@@ -766,9 +746,9 @@ gibbsErrors = gibbsNormalMeanErrors(VM.sampling.seededRandom(31), gibbsErrRhoPau
   const last = gibbsErrCounts.length - 1
   const n = gibbsErrCounts[last]
   const order = points => {
-    const fit = convergenceFit(points)
-    if (!fit) return "—"
-    return `order ≈ ${fit.order.toFixed(2)}`
+    const fitted = VM.numerical.orderFromErrorsVsN(points, 0, "error", {from: 100}).order
+    if (!Number.isFinite(fitted)) return "—"
+    return `order ≈ ${fitted.toFixed(2)}`
   }
   const fitTitle = "minus the slope of the least-squares line through the log-log points with N ≥ 100"
   return VM.ui.statRow([

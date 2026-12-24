@@ -291,19 +291,6 @@ export function gibbsNormalMeanErrors(rng, rho, counts, runs) {
   return {plain: errorSummary(counts, plain), conditional: errorSummary(counts, conditional)}
 }
 
-// The least-squares line through the points (log10 n, log10 error) with
-// n >= 100: its order (minus the slope) and intercept, or null with fewer
-// than two usable points.
-export function convergenceFit(points) {
-  const logPoints = []
-  for (const p of points) {
-    if (p.n >= 100 && p.error > 1e-14) logPoints.push({x: Math.log10(p.n), y: Math.log10(p.error)})
-  }
-  const fit = globalThis.VM.numerical.linearRegression(logPoints)
-  if (!fit) return null
-  return {order: -fit.slope, intercept: fit.intercept}
-}
-
 // ---------------------------------------------------------------------------
 // The uniform distribution on two overlapping squares
 // ---------------------------------------------------------------------------

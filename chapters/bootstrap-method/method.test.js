@@ -14,11 +14,15 @@ import {
   exponentialSample, lifetimes, mean, median, maximum, plugInVariance, statistics, exponentialTruth, freshReplicates,
   resampleCounts, resampleFromCounts, bootstrapReplicates, quantile, bootstrapSummary,
   binomialUpperTail, medianBootstrapPmf, exactMedianBootstrap, medianPercentileIndices, orderIntervalCoverage,
-  checkpoints, runningMedianSE, monteCarloErrors, statisticalErrors, medianSERatios, convergenceFit,
+  checkpoints, runningMedianSE, monteCarloErrors, statisticalErrors, medianSERatios,
   maxAtom, uniformSample, maxBootstrap, maxParametricBootstrap, maxTruthCdf, empiricalCdf
 } from './method.js'
 
 const VM = loadVM()
+
+// The fitted order of convergence, as the page computes it: minus the slope
+// of the least-squares line through the points (log10 n, log10 error) at every n.
+const fittedOrder = (points) => VM.numerical.orderFromErrorsVsN(points, 0, 'error', { from: 0 }).order
 
 function close(actual, expected, tolerance, label) {
   assert.ok(Math.abs(actual - expected) <= tolerance, `${label}: ${actual} vs ${expected} (tolerance ${tolerance})`)
@@ -183,8 +187,7 @@ test('Monte Carlo error falls like B^(-1/2), with the delta-method constant', ()
   assert.equal(counts[0], 10)
   assert.equal(counts[counts.length - 1], 5000)
   const errors = monteCarloErrors(runningMedianSE(VM.sampling.seededRandom(11), data, counts, 100), counts, exact.se)
-  const fit = convergenceFit(errors)
-  close(fit.order, 0.5, 0.06, 'order')
+  close(fittedOrder(errors), 0.5, 0.06, 'order')
   // SD(se_B) = se sqrt((kurtosis - 1) / (4B)), kurtosis 3.75: 8.3% at B = 100.
   let at100 = null
   for (const p of errors) {
@@ -221,8 +224,8 @@ test('statistical error: n^(-1/2) for the mean, slower for the median', () => {
   // The mean's bootstrap SE is the plug-in sd over sqrt(n); the sd of n
   // Exp(1) draws (kurtosis 9) has relative standard error sqrt(2 / n).
   close(errors.mean[3].error / Math.sqrt(2 / 101), 1, 0.15, 'mean at n = 101')
-  const meanOrder = convergenceFit(errors.mean).order
-  const medianOrder = convergenceFit(errors.median).order
+  const meanOrder = fittedOrder(errors.mean)
+  const medianOrder = fittedOrder(errors.median)
   close(meanOrder, 0.5, 0.08, 'mean order')
   // Hall and Martin (1988): the bootstrap variance of a quantile converges
   // at relative rate n^(-1/4).
@@ -234,15 +237,6 @@ test('statistical error: n^(-1/2) for the mean, slower for the median', () => {
   const s = VM.distributions.sampleStats(ratios)
   close(s.mean, 1, 0.15, 'mean ratio')
   assert.ok(s.sd > 0.25 && s.sd < 0.5, `sd of ratios ${s.sd}`)
-})
-
-test('convergenceFit: recovers an exact power law', () => {
-  const points = []
-  for (const n of [10, 100, 1000]) points.push({n, error: 3 * n ** -0.75})
-  const fit = convergenceFit(points)
-  close(fit.order, 0.75, 1e-10, 'order')
-  close(10 ** fit.intercept, 3, 1e-9, 'constant')
-  assert.equal(convergenceFit([{n: 10, error: 1}]), null)
 })
 
 test('the maximum: an atom of 1 - (1 - 1/n)^n, which the fitted model does not have', () => {

@@ -282,19 +282,6 @@ export function budgetCurve(mu, sigma, T, budget, counts) {
   return points
 }
 
-// The least-squares line through (log10 n, log10 error) over n >= from,
-// skipping errors at rounding level: error ≈ 10^intercept * n^(-order). null
-// with fewer than two points. Uses VM.numerical.linearRegression.
-export function convergenceFit(points, from = 16) {
-  const logPoints = []
-  for (const p of points) {
-    if (p.n >= from && p.error > 1e-14) logPoints.push({x: Math.log10(p.n), y: Math.log10(p.error)})
-  }
-  const fit = globalThis.VM.numerical.linearRegression(logPoints)
-  if (!fit) return null
-  return {order: -fit.slope, intercept: fit.intercept}
-}
-
 // `count` values of W(T), each sqrt(T) times a standard normal: all a formula
 // in W(T) alone needs.
 export function brownianEndpoints(gaussian, T, count) {

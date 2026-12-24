@@ -13,11 +13,15 @@ import { loadVM } from '../../scripts/load-vm.mjs'
 import {
   jointExponentialDensity, jointExponentialExact, truncatedExponential, densityGrid,
   gibbsJointExponential, chainSummary, staircasePath, tableGibbs,
-  normalContours, gibbsAcfTheory, stationaryMeanVariance, checkpoints, gibbsNormalMeanErrors, convergenceFit,
+  normalContours, gibbsAcfTheory, stationaryMeanVariance, checkpoints, gibbsNormalMeanErrors,
   twoSquaresSide, gibbsTwoSquares, twoSquaresSummary, twoSquaresSideMatrix
 } from './method.js'
 
 const VM = loadVM()
+
+// The fitted order of convergence, as the page computes it: minus the slope
+// of the least-squares line through the points (log10 n, log10 error) with n >= 100.
+const fittedOrder = (points) => VM.numerical.orderFromErrorsVsN(points, 0, 'error', { from: 100 }).order
 
 test('truncatedExponential: inverse transform maps [0,1) onto [0,D] with the right cdf', () => {
   // U = 0 -> 0, U -> 1 gives D, and the cdf of the draw at t is
@@ -224,8 +228,8 @@ test('gibbsNormalMeanErrors: N^(-1/2) with constant sqrt(tau), and conditioning 
     assert.ok(Math.abs(errors.plain[k].error / exact - 1) < 0.15, `n ${counts[k]}: ${errors.plain[k].error} vs ${exact}`)
   }
   // Both errors fall like N^(-1/2).
-  assert.ok(Math.abs(convergenceFit(errors.plain).order - 0.5) < 0.05)
-  assert.ok(Math.abs(convergenceFit(errors.conditional).order - 0.5) < 0.05)
+  assert.ok(Math.abs(fittedOrder(errors.plain) - 0.5) < 0.05)
+  assert.ok(Math.abs(fittedOrder(errors.conditional) - 0.5) < 0.05)
   // The conditional estimator averages rho Y_{t-1}, and the Y's have the same
   // law as the X's, so its standard error is rho times the plain one.
   const ratio = errors.conditional[last].error / errors.plain[last].error

@@ -12,9 +12,13 @@ import assert from 'node:assert/strict'
 import { loadVM } from '../../scripts/load-vm.mjs'
 import { rollDie, diceSumPmf, diceAverageTail, twoDice, shuffleMatches, matchCounts, distributions, runningSums, averagesSummary, standardizedHistogram,
   coinCoverage, checkpoints, averageErrors, powerSample, pluginVarianceMoments, pluginVarianceCurve, chainAverageVariance,
-  chainAverageErrors, convergenceFit } from './method.js'
+  chainAverageErrors } from './method.js'
 
 const VM = loadVM()
+
+// The fitted order of convergence, as the page computes it: minus the slope
+// of the least-squares line through the points (log10 n, log10 error) with n >= 100.
+const fittedOrder = (points, key = 'error') => VM.numerical.orderFromErrorsVsN(points, 0, key, { from: 100 }).order
 
 test('diceSumPmf: a probability distribution with mean 3.5 n and variance 35 n / 12', () => {
   // Two dice: 6 of the 36 outcomes sum to 7, and one sums to 2.
@@ -227,7 +231,7 @@ test('averageErrors: a finite variance gives the N^(-1/2) rate and honest interv
     assert.ok(Math.abs(p.rms / Math.sqrt(35 / 12 / p.n) - 1) < 0.2, `n = ${p.n}`)
     assert.ok(p.lo <= p.median && p.median <= p.hi)
   }
-  assert.ok(Math.abs(convergenceFit(die.points, 'rms').order - 0.5) < 0.06)
+  assert.ok(Math.abs(fittedOrder(die.points, 'rms') - 0.5) < 0.06)
   // 95% intervals at n = 10,000: a fraction of 200 runs has standard error
   // 0.015.
   assert.ok(Math.abs(die.coverage - 0.95) < 0.06)
@@ -246,12 +250,12 @@ test('powerSample: U^(-1/3) has mean 3/2; U^(-2/3) has mean 3, an infinite varia
   // the average by n^(-1/3): the median error falls at that order, not 1/2.
   const counts = checkpoints(10000)
   const heavy = averageErrors(VM.sampling.seededRandom(62), powerSample(2 / 3), 3, counts, 200)
-  const order = convergenceFit(heavy.points, 'median').order
+  const order = fittedOrder(heavy.points, 'median')
   assert.ok(order > 0.25 && order < 0.42, `order ${order}`)
   // The interval built from S, which has no limit, covers far less than 95%.
   assert.ok(heavy.coverage < 0.9)
   const lightErrors = averageErrors(VM.sampling.seededRandom(52), light, 1.5, counts, 200)
-  assert.ok(Math.abs(convergenceFit(lightErrors.points, 'median').order - 0.5) < 0.07)
+  assert.ok(Math.abs(fittedOrder(lightErrors.points, 'median') - 0.5) < 0.07)
 })
 
 test('pluginVarianceMoments: the bias is exactly -p(1 - p)/n, and the delta method fails only at p = 1/2', () => {
@@ -272,9 +276,9 @@ test('pluginVarianceMoments: the bias is exactly -p(1 - p)/n, and the delta meth
   assert.ok(Math.abs(last.stdError / last.delta - 1) < 0.01)
   // Orders: the bias falls like 1/n; the standard error like n^(-1/2), except
   // at p = 1/2 where it falls like 1/n too.
-  assert.ok(Math.abs(convergenceFit(curve, 'bias').order - 1) < 1e-6)
-  assert.ok(Math.abs(convergenceFit(curve, 'stdError').order - 0.5) < 0.01)
-  assert.ok(Math.abs(convergenceFit(pluginVarianceCurve(0.5, checkpoints(10000)), 'stdError').order - 1) < 0.01)
+  assert.ok(Math.abs(fittedOrder(curve, 'bias') - 1) < 1e-6)
+  assert.ok(Math.abs(fittedOrder(curve, 'stdError') - 0.5) < 0.01)
+  assert.ok(Math.abs(fittedOrder(pluginVarianceCurve(0.5, checkpoints(10000)), 'stdError') - 1) < 0.01)
 })
 
 test('chainAverageVariance: independent, two-sample and long-chain cases', () => {
@@ -298,20 +302,11 @@ test('chainAverageErrors: the chain average has the exact variance, and the naiv
     for (const p of chain.points) {
       assert.ok(Math.abs(p.rms / Math.sqrt(chainAverageVariance(rho, p.n)) - 1) < 0.2, `rho = ${rho}, n = ${p.n}`)
     }
-    assert.ok(Math.abs(convergenceFit(chain.points, 'rms').order - 0.5) < 0.06)
+    assert.ok(Math.abs(fittedOrder(chain.points, 'rms') - 0.5) < 0.06)
     // The naive interval is too narrow by sqrt((1 + rho) / (1 - rho)), so it
     // covers with probability 2 Phi(1.96 / that) - 1: 0.95 at rho = 0, 0.347
     // at rho = 0.9. A fraction of 200 runs has standard error at most 0.035.
     const predicted = 2 * Phi(1.96 / Math.sqrt((1 + rho) / (1 - rho))) - 1
     assert.ok(Math.abs(chain.coverage - predicted) < 0.14, `coverage, rho = ${rho}`)
   }
-})
-
-test('convergenceFit: recovers the order of an exact power law', () => {
-  const points = []
-  for (const n of checkpoints(10000)) points.push({n, error: 3 * n ** -0.75})
-  const fit = convergenceFit(points, 'error')
-  assert.ok(Math.abs(fit.order - 0.75) < 1e-9)
-  assert.ok(Math.abs(10 ** fit.intercept - 3) < 1e-9)
-  assert.equal(convergenceFit([{n: 1000, error: 1}], 'error'), null)
 })

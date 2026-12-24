@@ -341,19 +341,6 @@ export function medianSERatios(rng, n, samples) {
   return out
 }
 
-// The order p of error ~ n^(-p): minus the slope of the least-squares line
-// through (log10 n, log10 error) over points with n >= from. Returns
-// {order, intercept}, or null with fewer than two usable points.
-export function convergenceFit(points, from = 0) {
-  const logs = []
-  for (const p of points) {
-    if (p.n >= from && p.error > 0) logs.push({x: Math.log10(p.n), y: Math.log10(p.error)})
-  }
-  const fit = globalThis.VM.numerical.linearRegression(logs)
-  if (fit === null) return null
-  return {order: -fit.slope, intercept: fit.intercept}
-}
-
 // ---------------------------------------------------------------------------
 // The maximum: where the bootstrap fails
 // ---------------------------------------------------------------------------

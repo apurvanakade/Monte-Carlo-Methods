@@ -414,25 +414,3 @@ export function latticeErrors(counts) {
   }
   return points
 }
-
-// The least-squares line through (log10 n, log10 error) over n >= 100 (n is
-// the work: the number of points, or loop steps for the Gauss circle method),
-// skipping errors at rounding level: error ≈ 10^intercept * n^(-order).
-// null with fewer than two points. Uses VM.numerical.linearRegression.
-export function convergenceFit(points) {
-  const logPoints = []
-  for (const p of points) {
-    if (p.n >= 100 && p.error > 1e-14) logPoints.push({x: Math.log10(p.n), y: Math.log10(p.error)})
-  }
-  const fit = globalThis.VM.numerical.linearRegression(logPoints)
-  if (!fit) return null
-  return {order: -fit.slope, intercept: fit.intercept}
-}
-
-// The fitted order of convergence, minus the slope of convergenceFit's line;
-// NaN with fewer than two points.
-export function convergenceOrder(points) {
-  const fit = convergenceFit(points)
-  if (!fit) return NaN
-  return fit.order
-}

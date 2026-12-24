@@ -31,7 +31,7 @@ chartColors = VM.plotting.colors(vmTheme)
 // them against theory.
 import {brownianPaths, brownianEndpoints, coarsen, increments, endpointSummary, pathVariation, endpointSums,
   gbmValue, gbmPath, sampleSummary, eulerMaruyama, gbmStrongErrors, emWeakErrors, strongRmsPoints,
-  budgetCurve, convergenceFit} from "./method.js"
+  budgetCurve} from "./method.js"
 
 // A standard-normal source with a fixed seed.
 function sdeGaussian(seed) {
@@ -41,84 +41,29 @@ function sdeGaussian(seed) {
 
 ```{ojs}
 //| output: false
-// The analysis figures are static Observable Plot charts with a key under
-// them. These functions read chartColors, so every figure built with them
-// redraws on a dark-mode toggle.
-
-// Error against the number of steps for several series. Each of `series` is
-// {label, token, points, kind}, with points [{n, error, ...}] and kind:
+// The analysis figures (error against the number of steps, on log-log axes)
+// are drawn by VM.plotting.convergencePlot. Each series is {label, color,
+// kind, points}, with points [{n, error, ...}] and kind:
 //   "band"    a simulated error: the RMS error over the paths as a line with
 //             dots, over the band between points' lo and hi (the middle 80%
 //             of the paths' errors);
 //   "scatter" an exactly known error: dots, and the least-squares line through
-//             them, solid over the fitted range n ≥ 16 and dashed before it;
-//   "line"    a formula: a dashed line.
-// `references` are slopes to compare with, {label, order, at}: a muted line
-// of slope -order starting at height `at` on the left edge, labelled at its
-// right end. The axes are xDomain and yDomain; anything outside is clipped.
-function sdeRateFigure({series, references = [], xDomain, yDomain, xLabel, yLabel, title, height = 300, chartWidth = width}) {
-  const marks = []
-  const key = []
-  for (const s of series) {
-    const color = chartColors[s.token]
-    const rows = []
-    for (const p of s.points) {
-      if (p.error > 0 && p.n >= xDomain[0] && p.n <= xDomain[1]) rows.push(p)
-    }
-    if (s.kind === "band") {
-      const band = []
-      for (const p of rows) band.push({n: p.n, lo: Math.max(p.lo, yDomain[0]), hi: Math.max(p.hi, yDomain[0])})
-      const bandColor = VM.plotting.alpha(color, 0.15)
-      marks.push(Plot.areaY(band, {x: "n", y1: "lo", y2: "hi", fill: bandColor, clip: true}))
-      marks.push(Plot.line(rows, {x: "n", y: "error", stroke: color, strokeWidth: 2, clip: true}))
-      marks.push(Plot.dot(rows, {x: "n", y: "error", fill: color, r: 2.5, clip: true}))
-      key.push({label: s.label, marks: [
-        {mark: "area", fill: bandColor},
-        {mark: "line", stroke: color, strokeWidth: 2},
-        {mark: "dot", fill: color, r: 2.5}
-      ]})
-    } else if (s.kind === "scatter") {
-      marks.push(Plot.dot(rows, {x: "n", y: "error", fill: color, r: 2.5, clip: true}))
-      const fit = convergenceFit(s.points)
-      if (fit && rows.length > 0) {
-        const fitLine = n => 10 ** fit.intercept * n ** -fit.order
-        const first = rows[0].n
-        const last = rows[rows.length - 1].n
-        marks.push(Plot.line([{n: 16, error: fitLine(16)}, {n: last, error: fitLine(last)}], {x: "n", y: "error", stroke: color, strokeWidth: 2, clip: true}))
-        marks.push(Plot.line([{n: first, error: fitLine(first)}, {n: 16, error: fitLine(16)}], {x: "n", y: "error", stroke: color, strokeWidth: 2, strokeDasharray: "6,4", clip: true}))
-      }
-      key.push({label: s.label, marks: [
-        {mark: "line", stroke: color, strokeWidth: 2},
-        {mark: "dot", fill: color, r: 2.5}
-      ]})
-    } else {
-      marks.push(Plot.line(rows, {x: "n", y: "error", stroke: color, strokeWidth: 1.5, strokeDasharray: "6,4", clip: true}))
-      key.push({label: s.label, stroke: color, strokeWidth: 1.5, strokeDasharray: "6,4"})
-    }
-  }
-  for (const ref of references) {
-    const ends = [
-      {n: xDomain[0], error: ref.at},
-      {n: xDomain[1], error: ref.at * (xDomain[1] / xDomain[0]) ** -ref.order}
-    ]
-    marks.push(Plot.line(ends, {x: "n", y: "error", stroke: chartColors.muted, strokeWidth: 1, strokeDasharray: "2,3", clip: true}))
-    marks.push(Plot.text([ends[1]], {x: "n", y: "error", text: () => ref.label, textAnchor: "start", dx: 4, fill: chartColors.muted}))
-  }
-  const chart = Plot.plot(VM.plotting.plotOptions({
-    width: chartWidth, height, marginLeft: 50, marginRight: 44, marginBottom: 40,
-    x: VM.plotting.logAxis(xDomain[0], xDomain[1], {label: xLabel, labelAnchor: "center"}),
-    y: VM.plotting.logAxis(yDomain[0], yDomain[1], {label: yLabel}),
-    marks
-  }))
-  return VM.ui.staticFigure(chart, {key, title})
+//             them (its `fit`), solid over the fitted range n ≥ 16 and dashed
+//             before it;
+//   "dashed"  a formula: a dashed line.
+
+// The least-squares line through a series' log-log points with n ≥ 16:
+// `fit` is the line and `order` minus its slope (NaN with fewer than two
+// such points).
+function sdeOrderFit(points) {
+  return VM.numerical.orderFromErrorsVsN(points, 0, "error", {from: 16})
 }
 
-// A readout of a series' fitted order of convergence: minus the slope of the
-// least-squares line through its log-log points with N ≥ 16.
+// A readout of a series' fitted order of convergence.
 function sdeOrderStat(label, points) {
-  const fit = convergenceFit(points)
+  const order = sdeOrderFit(points).order
   let value = "—"
-  if (fit) value = `order ≈ ${fit.order.toFixed(2)}`
+  if (Number.isFinite(order)) value = `order ≈ ${order.toFixed(2)}`
   return {label, value, title: "minus the slope of the least-squares line through the log-log points with N ≥ 16"}
 }
 
@@ -1246,11 +1191,14 @@ sdeWalks = brownianPaths(sdeGaussian(5), 1, 1024, 1000).paths
 ```{ojs}
 //| output: false
 sdeOrderErrors = gbmStrongErrors(sdeWalks, 1, 1, sdeOrderSigmaPaused, sdeCounts)
-sdeOrderSeries = [
-  {label: "Strong error, 1000 paths", token: "fn", points: sdeOrderErrors.em, kind: "band"},
-  {label: "Strong error, formula", token: "ink", points: strongRmsPoints("em", 1, sdeOrderSigmaPaused, 1, sdeCounts), kind: "line"},
-  {label: "Weak error of the mean", token: "warn", points: emWeakErrors(1, 1, sdeCounts), kind: "scatter"}
-]
+sdeOrderSeries = {
+  const weak = emWeakErrors(1, 1, sdeCounts)
+  return [
+    {label: "Strong error, 1000 paths", color: chartColors.fn, kind: "band", points: sdeOrderErrors.em},
+    {label: "Strong error, formula", color: chartColors.ink, kind: "dashed", points: strongRmsPoints("em", 1, sdeOrderSigmaPaused, 1, sdeCounts)},
+    {label: "Weak error of the mean", color: chartColors.warn, kind: "scatter", points: weak, fit: sdeOrderFit(weak).fit}
+  ]
+}
 ```
 
 :::: {#fig-sde-orders}
@@ -1258,8 +1206,9 @@ sdeOrderSeries = [
 <div class="ojs-chart-block ojs-svg-block">
 
 ```{ojs}
-sdeRateFigure({series: sdeOrderSeries, references: [{label: "N⁻¹ᐟ²", order: 0.5, at: 5}, {label: "N⁻¹", order: 1, at: 1}],
-  xDomain: [4, 1024], yDomain: [1e-4, 10], xLabel: "Steps (N)", yLabel: "error at T = 1",
+VM.plotting.convergencePlot(Plot, {series: sdeOrderSeries,
+  references: [{label: "N⁻¹ᐟ²", order: 0.5, at: 5}, {label: "N⁻¹", order: 1, at: 1}], width,
+  x: {domain: [4, 1024], label: "Steps (N)"}, y: {domain: [1e-4, 10], label: "error at T = 1"},
   title: `Euler–Maruyama, σ = ${sdeOrderSigmaPaused}`})
 ```
 
@@ -1316,8 +1265,8 @@ Again the conditions and the proof are in [@kloeden1992]. So the Milstein method
 //| output: false
 sdeMilsteinErrors = gbmStrongErrors(sdeWalks, 1, 1, 1, sdeCounts)
 sdeMilsteinSeries = [
-  {label: "Euler–Maruyama", token: "fn", points: sdeMilsteinErrors.em, kind: "band"},
-  {label: "Milstein", token: "ok", points: sdeMilsteinErrors.milstein, kind: "band"}
+  {label: "Euler–Maruyama", color: chartColors.fn, kind: "band", points: sdeMilsteinErrors.em},
+  {label: "Milstein", color: chartColors.ok, kind: "band", points: sdeMilsteinErrors.milstein}
 ]
 ```
 
@@ -1326,8 +1275,9 @@ sdeMilsteinSeries = [
 <div class="ojs-chart-block ojs-svg-block">
 
 ```{ojs}
-sdeRateFigure({series: sdeMilsteinSeries, references: [{label: "N⁻¹ᐟ²", order: 0.5, at: 5}, {label: "N⁻¹", order: 1, at: 5}],
-  xDomain: [4, 1024], yDomain: [1e-4, 10], xLabel: "Steps (N)", yLabel: "strong error at T = 1"})
+VM.plotting.convergencePlot(Plot, {series: sdeMilsteinSeries,
+  references: [{label: "N⁻¹ᐟ²", order: 0.5, at: 5}, {label: "N⁻¹", order: 1, at: 5}], width,
+  x: {domain: [4, 1024], label: "Steps (N)"}, y: {domain: [1e-4, 10], label: "strong error at T = 1"}})
 ```
 
 ```{ojs}

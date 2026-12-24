@@ -14,10 +14,14 @@ import {
   dropPoints, circleEstimate, runningCircleEstimates, randomDirection, dropNeedles, needleCrossings, buffonEstimate,
   buffonShapes, turns, unitPolyline, zigzagShape, starShape, spiralShape, springShape, heartShape,
   latticeCount, latticeEstimate, vanDerCorput, haltonPoints,
-  checkpoints, randomCircleErrors, runningBuffonEstimates, randomBuffonErrors, haltonCircleErrors, latticeErrors, convergenceFit, convergenceOrder
+  checkpoints, randomCircleErrors, runningBuffonEstimates, randomBuffonErrors, haltonCircleErrors, latticeErrors
 } from './method.js'
 
 const VM = loadVM()
+
+// The fitted order of convergence, as the page computes it: minus the slope
+// of the least-squares line through the points (log10 n, log10 error) with n >= 100.
+const fittedOrder = (points) => VM.numerical.orderFromErrorsVsN(points, 0, 'error', { from: 100 }).order
 
 test('dropPoints: counts are cumulative and points lie in the square', () => {
   const pts = dropPoints(VM.sampling.seededRandom(1), 1000)
@@ -206,15 +210,6 @@ test('no sampler uses pi', () => {
   }
 })
 
-test('convergenceFit recovers an exact power law', () => {
-  const points = []
-  for (const n of [100, 1000, 10000]) points.push({n, error: 3 * n ** -0.75})
-  const fit = convergenceFit(points)
-  assert.ok(Math.abs(fit.order - 0.75) < 1e-12)
-  assert.ok(Math.abs(fit.intercept - Math.log10(3)) < 1e-12)
-  assert.equal(convergenceFit([{n: 100, error: 1}]), null)
-})
-
 test('convergence orders against work: random 1/2, Halton about 3/4, Gauss about 1.4', () => {
   // The page's figure: work up to 10^5, 40 random runs, seed 7. The work is
   // the number of points N for random and Halton, and the 2r + 1 loop steps
@@ -233,9 +228,9 @@ test('convergence orders against work: random 1/2, Halton about 3/4, Gauss about
   assert.ok(Math.abs(last.error / Math.sqrt(Math.PI * (4 - Math.PI) / 1e5) - 1) < 0.35, `rms ${last.error}`)
   assert.ok(last.lo <= last.error && last.error <= last.hi)
   const orders = [
-    ["random", convergenceOrder(random), 0.5, 0.06],
-    ["Gauss", convergenceOrder(latticeErrors(counts)), 1.43, 0.06],
-    ["Halton", convergenceOrder(haltonCircleErrors(counts)), 0.75, 0.08]
+    ["random", fittedOrder(random), 0.5, 0.06],
+    ["Gauss", fittedOrder(latticeErrors(counts)), 1.43, 0.06],
+    ["Halton", fittedOrder(haltonCircleErrors(counts)), 0.75, 0.08]
   ]
   for (const [label, order, want, tolerance] of orders) {
     assert.ok(Math.abs(order - want) <= tolerance, `${label}: order ${order}, expected about ${want}`)
