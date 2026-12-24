@@ -30,96 +30,36 @@ chartColors = VM.plotting.colors(vmTheme)
 // The methods themselves live in method.js, where method.test.js checks them
 // against theory.
 import {integrands, hitMissSample, sampleMeanSample, sortedSample, hitMissEstimate, midpointErrors, checkpoints, integrandErrors,
-  gaussianCubeExact, gaussianCubeSd, gaussianCubeRandomErrors, gaussianCubeGridErrors, gaussianCubeHaltonErrors,
-  convergenceFit} from "./method.js"
+  gaussianCubeExact, gaussianCubeSd, gaussianCubeRandomErrors, gaussianCubeGridErrors, gaussianCubeHaltonErrors} from "./method.js"
 ```
 
 ```{ojs}
 //| output: false
-// The analysis figures (error against work, on log-log axes) are static
-// Observable Plot charts with a key under them. These functions read
-// chartColors, so every figure built with them redraws on a dark-mode toggle.
-
-// Error against work for several methods. Each of `series` is
-// {label, token, points, kind}, with points [{n, error, ...}] and kind:
+// The analysis figures (error against work, on log-log axes) are drawn by
+// VM.plotting.convergencePlot. Each series is {label, color, kind, points},
+// with points [{n, error, ...}] and kind:
 //   "band"    a random method: its RMS error as a line with dots, over the
 //             band between points' lo and hi (the middle 80% of runs);
 //   "scatter" a deterministic method, whose error swings from one n to the
-//             next: unjoined dots, and the least-squares line through them,
-//             solid over the fitted range n ≥ 100 and dashed before it;
-//   "line"    a formula: a dashed line.
-// `references` are slopes to compare with, {label, order, at}: a muted line
-// of slope -order starting at height `at` on the left edge, labelled at its
-// right end. The axes are xDomain and yDomain; anything outside is clipped.
-function intRateFigure({series, references = [], xDomain, yDomain, xLabel, yLabel, title, height = 300, chartWidth = width}) {
-  const marks = []
-  const key = []
-  for (const s of series) {
-    const color = chartColors[s.token]
-    // A deterministic error can be exactly zero, which a log axis can't show.
-    const rows = []
-    for (const p of s.points) {
-      if (p.error > 0 && p.n >= xDomain[0] && p.n <= xDomain[1]) rows.push(p)
-    }
-    if (s.kind === "band") {
-      const band = []
-      for (const p of rows) band.push({n: p.n, lo: Math.max(p.lo, yDomain[0]), hi: p.hi})
-      const bandColor = VM.plotting.alpha(color, 0.15)
-      marks.push(Plot.areaY(band, {x: "n", y1: "lo", y2: "hi", fill: bandColor, clip: true}))
-      marks.push(Plot.line(rows, {x: "n", y: "error", stroke: color, strokeWidth: 2, clip: true}))
-      marks.push(Plot.dot(rows, {x: "n", y: "error", fill: color, r: 2, clip: true}))
-      key.push({label: s.label, marks: [
-        {mark: "area", fill: bandColor},
-        {mark: "line", stroke: color, strokeWidth: 2},
-        {mark: "dot", fill: color, r: 2}
-      ]})
-    } else if (s.kind === "scatter") {
-      marks.push(Plot.dot(rows, {x: "n", y: "error", fill: color, r: 2, clip: true}))
-      const fit = convergenceFit(s.points)
-      if (fit && rows.length > 0) {
-        const fitLine = n => 10 ** fit.intercept * n ** -fit.order
-        const first = rows[0].n
-        const last = rows[rows.length - 1].n
-        const from = Math.max(100, first)
-        marks.push(Plot.line([{n: from, error: fitLine(from)}, {n: last, error: fitLine(last)}], {x: "n", y: "error", stroke: color, strokeWidth: 2, clip: true}))
-        if (first < 100) {
-          marks.push(Plot.line([{n: first, error: fitLine(first)}, {n: 100, error: fitLine(100)}], {x: "n", y: "error", stroke: color, strokeWidth: 2, strokeDasharray: "6,4", clip: true}))
-        }
-      }
-      key.push({label: s.label, marks: [
-        {mark: "line", stroke: color, strokeWidth: 2},
-        {mark: "dot", fill: color, r: 2}
-      ]})
-    } else {
-      marks.push(Plot.line(rows, {x: "n", y: "error", stroke: color, strokeWidth: 1.5, strokeDasharray: "6,4", clip: true}))
-      key.push({label: s.label, stroke: color, strokeWidth: 1.5, strokeDasharray: "6,4"})
-    }
-  }
-  for (const ref of references) {
-    const ends = [
-      {n: xDomain[0], error: ref.at},
-      {n: xDomain[1], error: ref.at * (xDomain[1] / xDomain[0]) ** -ref.order}
-    ]
-    marks.push(Plot.line(ends, {x: "n", y: "error", stroke: chartColors.muted, strokeWidth: 1, strokeDasharray: "2,3", clip: true}))
-    marks.push(Plot.text([ends[1]], {x: "n", y: "error", text: () => ref.label, textAnchor: "start", dx: 4, fill: chartColors.muted}))
-  }
-  const chart = Plot.plot(VM.plotting.plotOptions({
-    width: chartWidth, height, marginLeft: 50, marginRight: 44, marginBottom: 40,
-    x: VM.plotting.logAxis(xDomain[0], xDomain[1], {label: xLabel, labelAnchor: "center"}),
-    y: VM.plotting.logAxis(yDomain[0], yDomain[1], {label: yLabel}),
-    marks
-  }))
-  return VM.ui.staticFigure(chart, {key, title})
+//             next: unjoined dots, and the least-squares line through them
+//             (its `fit`), solid over the fitted range n ≥ 100 and dashed
+//             before it;
+//   "dashed"  a formula: a dashed line.
+
+// The least-squares line through a series' log-log points with n ≥ 100:
+// `fit` is the line and `order` minus its slope (NaN with fewer than two
+// such points).
+function intOrderFit(points) {
+  return VM.numerical.orderFromErrorsVsN(points, 0, "error", {from: 100})
 }
 
-// One readout per series: the fitted order of convergence, minus the slope of
-// the least-squares line through its log-log points with n ≥ 100.
+// One readout per series: its fitted order of convergence.
 function intOrderStats(series) {
   const stats = []
   for (const s of series) {
-    const fit = convergenceFit(s.points)
+    const order = intOrderFit(s.points).order
     let value = "—"
-    if (fit) value = `order ≈ ${fit.order.toFixed(2)}`
+    if (Number.isFinite(order)) value = `order ≈ ${order.toFixed(2)}`
     stats.push({label: s.label, value, title: "minus the slope of the least-squares line through the log-log points with N ≥ 100"})
   }
   return stats
@@ -347,10 +287,11 @@ A grid rule whose error is $m^{-r}$ per axis has error $N^{-r/d}$ in terms of th
 // with m^d <= 10^6. The integrand is a product, so the grid sum costs nothing.
 intGridSeries = {
   const dims = [1, 2, 4, 8]
-  const tokens = ["fn", "warn", "alt", "ink"]
+  const colors = [chartColors.fn, chartColors.warn, chartColors.alt, chartColors.ink]
   const series = []
   for (let k = 0; k < dims.length; k++) {
-    series.push({label: `d = ${dims[k]}`, token: tokens[k], points: gaussianCubeGridErrors(dims[k], 1e6), kind: "scatter"})
+    const points = gaussianCubeGridErrors(dims[k], 1e6)
+    series.push({label: `d = ${dims[k]}`, color: colors[k], kind: "scatter", points, fit: intOrderFit(points).fit})
   }
   return series
 }
@@ -361,8 +302,8 @@ intGridSeries = {
 <div class="ojs-chart-block ojs-svg-block">
 
 ```{ojs}
-intRateFigure({series: intGridSeries, references: [],
-  xDomain: [10, 1e6], yDomain: [1e-8, 1], xLabel: "Points (N = mᵈ)", yLabel: "relative error"})
+VM.plotting.convergencePlot(Plot, {series: intGridSeries, width,
+  x: {domain: [10, 1e6], label: "Points (N = mᵈ)"}, y: {domain: [1e-8, 1], label: "relative error"}})
 ```
 
 ```{ojs}
@@ -812,8 +753,8 @@ In statistics this trick is known as *Rao-Blackwellization*. In our case we cond
 //| output: false
 intHitErrors = integrandErrors(VM.sampling.seededRandom(21), integrands.circle, intCounts, 200)
 intHitSeries = [
-  {label: "Hit or miss", token: "warn", points: intHitErrors.hitMiss, kind: "band"},
-  {label: "Sample mean", token: "fn", points: intHitErrors.sampleMean, kind: "band"}
+  {label: "Hit or miss", color: chartColors.warn, kind: "band", points: intHitErrors.hitMiss},
+  {label: "Sample mean", color: chartColors.fn, kind: "band", points: intHitErrors.sampleMean}
 ]
 ```
 
@@ -822,8 +763,8 @@ intHitSeries = [
 <div class="ojs-chart-block ojs-svg-block">
 
 ```{ojs}
-intRateFigure({series: intHitSeries, references: [{label: "N⁻¹ᐟ²", order: 0.5, at: 3}],
-  xDomain: [10, 10000], yDomain: [0.001, 10], xLabel: "Points (N)", yLabel: "|estimate − π|"})
+VM.plotting.convergencePlot(Plot, {series: intHitSeries, references: [{label: "N⁻¹ᐟ²", order: 0.5, at: 3}], width,
+  x: {domain: [10, 10000], label: "Points (N)"}, y: {domain: [0.001, 10], label: "|estimate − π|"}})
 ```
 
 ```{ojs}
@@ -891,8 +832,8 @@ intOscErrors = {
   return out
 }
 intOscSeries = [
-  {label: "25 sin(25x)", token: "alt", points: intOscErrors[1], kind: "band"},
-  {label: "sin x", token: "fn", points: intOscErrors[0], kind: "band"}
+  {label: "25 sin(25x)", color: chartColors.alt, kind: "band", points: intOscErrors[1]},
+  {label: "sin x", color: chartColors.fn, kind: "band", points: intOscErrors[0]}
 ]
 ```
 
@@ -901,8 +842,8 @@ intOscSeries = [
 <div class="ojs-chart-block ojs-svg-block">
 
 ```{ojs}
-intRateFigure({series: intOscSeries, references: [{label: "N⁻¹ᐟ²", order: 0.5, at: 3}],
-  xDomain: [10, 10000], yDomain: [0.001, 100], xLabel: "Points (N)", yLabel: "|estimate − 2|"})
+VM.plotting.convergencePlot(Plot, {series: intOscSeries, references: [{label: "N⁻¹ᐟ²", order: 0.5, at: 3}], width,
+  x: {domain: [10, 10000], label: "Points (N)"}, y: {domain: [0.001, 100], label: "|estimate − 2|"}})
 ```
 
 ```{ojs}
@@ -944,10 +885,13 @@ You should find that 100 evenly spaced points give the same accuracy as about $1
 
 ```{ojs}
 //| output: false
-intMidSeries = [
-  {label: "Sample mean", token: "fn", points: intOscErrors[0], kind: "band"},
-  {label: "Midpoint rule", token: "warn", points: midpointErrors(Math.sin, 0, Math.PI, 2, intCounts), kind: "scatter"}
-]
+intMidSeries = {
+  const midpoint = midpointErrors(Math.sin, 0, Math.PI, 2, intCounts)
+  return [
+    {label: "Sample mean", color: chartColors.fn, kind: "band", points: intOscErrors[0]},
+    {label: "Midpoint rule", color: chartColors.warn, kind: "scatter", points: midpoint, fit: intOrderFit(midpoint).fit}
+  ]
+}
 ```
 
 :::: {#fig-int-midpoint}
@@ -955,8 +899,9 @@ intMidSeries = [
 <div class="ojs-chart-block ojs-svg-block">
 
 ```{ojs}
-intRateFigure({series: intMidSeries, references: [{label: "N⁻¹ᐟ²", order: 0.5, at: 3}, {label: "N⁻²", order: 2, at: 0.1}],
-  xDomain: [10, 10000], yDomain: [1e-9, 10], xLabel: "Points (N)", yLabel: "|estimate − 2|"})
+VM.plotting.convergencePlot(Plot, {series: intMidSeries,
+  references: [{label: "N⁻¹ᐟ²", order: 0.5, at: 3}, {label: "N⁻²", order: 2, at: 0.1}], width,
+  x: {domain: [10, 10000], label: "Points (N)"}, y: {domain: [1e-9, 10], label: "|estimate − 2|"}})
 ```
 
 ```{ojs}
@@ -1046,13 +991,21 @@ intDimMax = 1e5
 
 ```{ojs}
 //| output: false
+// Simulated apart from the series, so a dark-mode toggle recolors the figure
+// without running the methods again.
+intDimRandomErrors = gaussianCubeRandomErrors(VM.sampling.seededRandom(31), intDimPaused, checkpoints(intDimMax), 40)
+intDimGridErrors = gaussianCubeGridErrors(intDimPaused, intDimMax)
+```
+
+```{ojs}
+//| output: false
 intDimSeries = {
-  const d = intDimPaused
-  const relativeSd = gaussianCubeSd(d) / gaussianCubeExact(d)
+  const relativeSd = gaussianCubeSd(intDimPaused) / gaussianCubeExact(intDimPaused)
+  const formula = [{n: 10, error: relativeSd / Math.sqrt(10)}, {n: intDimMax, error: relativeSd / Math.sqrt(intDimMax)}]
   return [
-    {label: "Random points", token: "fn", points: gaussianCubeRandomErrors(VM.sampling.seededRandom(31), d, checkpoints(intDimMax), 40), kind: "band"},
-    {label: "σ / (I √N)", token: "ink", points: [{n: 10, error: relativeSd / Math.sqrt(10)}, {n: intDimMax, error: relativeSd / Math.sqrt(intDimMax)}], kind: "line"},
-    {label: "Midpoint grid, N = mᵈ", token: "warn", points: gaussianCubeGridErrors(d, intDimMax), kind: "scatter"}
+    {label: "Random points", color: chartColors.fn, kind: "band", points: intDimRandomErrors},
+    {label: "σ / (I √N)", color: chartColors.ink, kind: "dashed", points: formula},
+    {label: "Midpoint grid, N = mᵈ", color: chartColors.warn, kind: "scatter", points: intDimGridErrors, fit: intOrderFit(intDimGridErrors).fit}
   ]
 }
 ```
@@ -1062,8 +1015,8 @@ intDimSeries = {
 <div class="ojs-chart-block ojs-svg-block">
 
 ```{ojs}
-intRateFigure({series: intDimSeries, references: [],
-  xDomain: [10, intDimMax], yDomain: [1e-8, 10], xLabel: "Points (N)", yLabel: "relative error",
+VM.plotting.convergencePlot(Plot, {series: intDimSeries, width,
+  x: {domain: [10, intDimMax], label: "Points (N)"}, y: {domain: [1e-8, 10], label: "relative error"},
   title: `exp(−|x|²) on the cube, d = ${intDimPaused}`})
 ```
 
@@ -1152,9 +1105,9 @@ qmcRandomErrors = gaussianCubeRandomErrors(VM.sampling.seededRandom(qmcSeed), qm
 ```{ojs}
 //| output: false
 qmcSeries = [
-  {label: "Midpoint grid, N = mᵈ", token: "warn", points: qmcGridErrors, kind: "scatter"},
-  {label: "Monte Carlo", token: "fn", points: qmcRandomErrors, kind: "band"},
-  {label: "Halton", token: "ok", points: qmcHaltonErrors, kind: "scatter"}
+  {label: "Midpoint grid, N = mᵈ", color: chartColors.warn, kind: "scatter", points: qmcGridErrors, fit: intOrderFit(qmcGridErrors).fit},
+  {label: "Monte Carlo", color: chartColors.fn, kind: "band", points: qmcRandomErrors},
+  {label: "Halton", color: chartColors.ok, kind: "scatter", points: qmcHaltonErrors, fit: intOrderFit(qmcHaltonErrors).fit}
 ]
 ```
 
@@ -1162,8 +1115,8 @@ qmcSeries = [
 <div class="ojs-chart-block ojs-svg-block">
 
 ```{ojs}
-intRateFigure({series: qmcSeries, references: [],
-  xDomain: [10, qmcMax], yDomain: [1e-8, 10], xLabel: "Points (N)", yLabel: "relative error", height: 340,
+VM.plotting.convergencePlot(Plot, {series: qmcSeries, width, height: 340,
+  x: {domain: [10, qmcMax], label: "Points (N)"}, y: {domain: [1e-8, 10], label: "relative error"},
   title: `exp(−|x|²) on the cube, d = ${qmcDimPaused}`})
 ```
 

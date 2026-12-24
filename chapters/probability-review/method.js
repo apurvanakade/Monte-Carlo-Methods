@@ -415,21 +415,3 @@ export function chainAverageErrors(rng, rho, counts, runs, zLevel = 1.96) {
   }
   return {points: errorSummary(counts, errors), coverage: covered / runs}
 }
-
-// ---------------------------------------------------------------------------
-// Fitted rates
-// ---------------------------------------------------------------------------
-
-// The least-squares line through (log10 n, log10 error) over n >= 100, where
-// error is each point's `key`: error ≈ 10^intercept * n^(-order). null with
-// fewer than two points. Uses VM.numerical.linearRegression.
-export function convergenceFit(points, key) {
-  const logPoints = []
-  for (const p of points) {
-    if (p.n >= 100 && p[key] > 1e-14) logPoints.push({x: Math.log10(p.n), y: Math.log10(p[key])})
-  }
-  if (logPoints.length < 2) return null
-  const fit = globalThis.VM.numerical.linearRegression(logPoints)
-  if (!fit) return null
-  return {order: -fit.slope, intercept: fit.intercept}
-}

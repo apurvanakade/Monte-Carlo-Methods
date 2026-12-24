@@ -37,7 +37,7 @@ chartColors = VM.plotting.colors(vmTheme)
 // against theory.
 import {lifetimes, mean, median, statistics, exponentialTruth, freshReplicates, resampleCounts, resampleFromCounts,
   bootstrapReplicates, bootstrapSummary, medianBootstrapPmf, exactMedianBootstrap, checkpoints, runningMedianSE,
-  monteCarloErrors, statisticalErrors, convergenceFit, uniformSample, maxBootstrap, maxParametricBootstrap,
+  monteCarloErrors, statisticalErrors, uniformSample, maxBootstrap, maxParametricBootstrap,
   maxTruthCdf, empiricalCdf} from "./method.js"
 
 // The chapter's data: the 25 lifetimes printed above, sorted.
@@ -589,9 +589,12 @@ which is $1/\sqrt{2B}$ when the replicates are roughly normal. So $B = 200$ resa
 
 ```{ojs}
 //| output: false
-// The analysis figures (convergence and error plots) are static Observable
-// Plot charts with a key under them, as in the other chapters. These
-// functions read chartColors, so every figure built with them redraws on a
+// The analysis figures are static Observable Plot charts with a key under
+// them, as in the other chapters: the running values by bsRunsFigure below,
+// and the errors against a count by VM.plotting.convergencePlot, each series
+// {label, color, kind: "band", points} with points [{n, error, lo, hi}] (the
+// RMS error as a line with dots, over the band between lo and hi, the middle
+// 80% of runs). Both read chartColors, so every figure redraws on a
 // dark-mode toggle.
 
 bsFigureHeight = 240
@@ -614,47 +617,6 @@ function bsRunsFigure({counts, runs, rules, title, xLabel, yLabel, yDomain}) {
     width, height: bsFigureHeight, marginLeft: 50, marginBottom: 40,
     x: VM.plotting.logAxis(counts[0], counts[counts.length - 1], {label: xLabel, labelAnchor: "center", tickFormat: "~s"}),
     y: {domain: yDomain, label: yLabel},
-    marks
-  }))
-  return VM.ui.staticFigure(chart, {key, title})
-}
-
-// Error against a count on log-log axes. Each of `series` is {label, token,
-// points}, with points [{n, error, lo, hi}]: the RMS error as a line with
-// dots, over the band between lo and hi (the middle 80% of runs).
-// `references` are slopes to compare with, {label, order, at}: a muted line
-// of slope -order starting at height `at` on the left edge, labelled at its
-// right end. The axes are xDomain and yDomain; anything outside is clipped.
-function bsRateFigure({series, references, xDomain, yDomain, xLabel, yLabel, title, height = bsFigureHeight}) {
-  const marks = []
-  const key = []
-  for (const s of series) {
-    const color = chartColors[s.token]
-    const bandColor = VM.plotting.alpha(color, 0.15)
-    // A log axis can't show zero: clamp the band's lower edge to the floor.
-    const band = []
-    for (const p of s.points) band.push({n: p.n, lo: Math.max(p.lo, yDomain[0]), hi: p.hi})
-    marks.push(Plot.areaY(band, {x: "n", y1: "lo", y2: "hi", fill: bandColor, clip: true}))
-    marks.push(Plot.line(s.points, {x: "n", y: "error", stroke: color, strokeWidth: 2, clip: true}))
-    marks.push(Plot.dot(s.points, {x: "n", y: "error", fill: color, r: 2, clip: true}))
-    key.push({label: s.label, marks: [
-      {mark: "area", fill: bandColor},
-      {mark: "line", stroke: color, strokeWidth: 2},
-      {mark: "dot", fill: color, r: 2}
-    ]})
-  }
-  for (const ref of references) {
-    const ends = [
-      {n: xDomain[0], error: ref.at},
-      {n: xDomain[1], error: ref.at * (xDomain[1] / xDomain[0]) ** -ref.order}
-    ]
-    marks.push(Plot.line(ends, {x: "n", y: "error", stroke: chartColors.muted, strokeWidth: 1, strokeDasharray: "2,3", clip: true}))
-    marks.push(Plot.text([ends[1]], {x: "n", y: "error", text: () => ref.label, textAnchor: "start", dx: 4, fill: chartColors.muted}))
-  }
-  const chart = Plot.plot(VM.plotting.plotOptions({
-    width, height, marginLeft: 50, marginRight: 44, marginBottom: 40,
-    x: VM.plotting.logAxis(xDomain[0], xDomain[1], {label: xLabel, labelAnchor: "center", tickFormat: "~s"}),
-    y: VM.plotting.logAxis(yDomain[0], yDomain[1], {label: yLabel}),
     marks
   }))
   return VM.ui.staticFigure(chart, {key, title})
@@ -689,10 +651,10 @@ bsRunsFigure({
 ```
 
 ```{ojs}
-bsRateFigure({
-  series: [{label: "RMS error, with the middle 80% of runs", token: "fn", points: bsMcErrors}],
-  references: [{label: "B⁻¹ᐟ²", order: 0.5, at: 0.09}],
-  xDomain: [10, 5000], yDomain: [1e-4, 0.2], xLabel: "Resamples (B)", yLabel: "|se_B − ideal|", title: "Monte Carlo error"
+VM.plotting.convergencePlot(Plot, {
+  series: [{label: "RMS error, with the middle 80% of runs", color: chartColors.fn, kind: "band", points: bsMcErrors}],
+  references: [{label: "B⁻¹ᐟ²", order: 0.5, at: 0.09}], width, height: bsFigureHeight,
+  x: {domain: [10, 5000], label: "Resamples (B)"}, y: {domain: [1e-4, 0.2], label: "|se_B − ideal|"}, title: "Monte Carlo error"
 })
 ```
 
@@ -737,8 +699,8 @@ bsSizes = {
 }
 bsStatErrors = statisticalErrors(VM.sampling.seededRandom(21), bsSizes, 300)
 bsStatSeries = [
-  {label: "Mean", token: "fn", points: bsStatErrors.mean},
-  {label: "Median", token: "warn", points: bsStatErrors.median}
+  {label: "Mean", color: chartColors.fn, kind: "band", points: bsStatErrors.mean},
+  {label: "Median", color: chartColors.warn, kind: "band", points: bsStatErrors.median}
 ]
 ```
 
@@ -747,10 +709,10 @@ bsStatSeries = [
 <div class="ojs-chart-block ojs-svg-block">
 
 ```{ojs}
-bsRateFigure({
+VM.plotting.convergencePlot(Plot, {
   series: bsStatSeries,
-  references: [{label: "n⁻¹ᐟ⁴", order: 0.25, at: 0.9}, {label: "n⁻¹ᐟ²", order: 0.5, at: 0.2}],
-  xDomain: [10, 1100], yDomain: [0.005, 1.5], xLabel: "Data points (n)", yLabel: "|se_boot / se − 1|", height: 320
+  references: [{label: "n⁻¹ᐟ⁴", order: 0.25, at: 0.9}, {label: "n⁻¹ᐟ²", order: 0.5, at: 0.2}], width, height: 320,
+  x: {domain: [10, 1100], label: "Data points (n)"}, y: {domain: [0.005, 1.5], label: "|se_boot / se − 1|"}
 })
 ```
 
@@ -758,7 +720,8 @@ bsRateFigure({
 {
   const stats = []
   for (const s of bsStatSeries) {
-    stats.push({label: s.label, value: `order ≈ ${convergenceFit(s.points).order.toFixed(2)}`,
+    const order = VM.numerical.orderFromErrorsVsN(s.points, 0, "error", {from: 0}).order
+    stats.push({label: s.label, value: `order ≈ ${order.toFixed(2)}`,
       title: "minus the slope of the least-squares line through the log-log points"})
   }
   return VM.ui.statRow(stats)

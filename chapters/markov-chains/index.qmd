@@ -40,7 +40,7 @@ chartColors = VM.plotting.colors(vmTheme)
 // them against theory.
 import {transitionMatrix, twoStateChain, walkMixing, worstCaseMixing, makeWalkGraphs, symmetrizedWalkMatrix,
   cycleWalk, cycleMatrix, cycleMode, vertexIndicator, valuesAlong, exactAutocorrelation, chainAverage,
-  checkpoints, cycleAverageErrors, independentAverageErrors, convergenceFit, autoregressiveLaw} from "./method.js"
+  checkpoints, cycleAverageErrors, independentAverageErrors, autoregressiveLaw} from "./method.js"
 ```
 
 ```{ojs}
@@ -1252,10 +1252,19 @@ For the cycle we know the eigenvalues, and so we know $\tau$. In practice we don
 //| output: false
 // Fixed seeds, so the figure is the same on every load.
 mcRateCounts = checkpoints(10000)
+mcRateErrors = ({
+  slow: cycleAverageErrors(VM.sampling.seededRandom(11), cycleSize, cycleMode(cycleSize, 1), 0, mcRateCounts, 400),
+  independent: independentAverageErrors(VM.sampling.seededRandom(13), cycleSize, cycleMode(cycleSize, 1), 0, mcRateCounts, 400),
+  fast: cycleAverageErrors(VM.sampling.seededRandom(12), cycleSize, cycleMode(cycleSize, 7), 0, mcRateCounts, 400)
+})
+```
+
+```{ojs}
+//| output: false
 mcRateSeries = [
-  {label: "Walk, cos(2πx/15)", token: "alt", points: cycleAverageErrors(VM.sampling.seededRandom(11), cycleSize, cycleMode(cycleSize, 1), 0, mcRateCounts, 400)},
-  {label: "Independent samples", token: "fn", points: independentAverageErrors(VM.sampling.seededRandom(13), cycleSize, cycleMode(cycleSize, 1), 0, mcRateCounts, 400)},
-  {label: "Walk, cos(14πx/15)", token: "ok", points: cycleAverageErrors(VM.sampling.seededRandom(12), cycleSize, cycleMode(cycleSize, 7), 0, mcRateCounts, 400)}
+  {label: "Walk, cos(2πx/15)", color: chartColors.alt, kind: "band", points: mcRateErrors.slow},
+  {label: "Independent samples", color: chartColors.fn, kind: "band", points: mcRateErrors.independent},
+  {label: "Walk, cos(14πx/15)", color: chartColors.ok, kind: "band", points: mcRateErrors.fast}
 ]
 ```
 
@@ -1265,35 +1274,17 @@ mcRateSeries = [
 
 ```{ojs}
 {
-  const marks = []
-  const key = []
+  // The y axis fits every RMS error and the top of every band.
   let lo = Infinity, hi = 0
   for (const s of mcRateSeries) {
-    const color = chartColors[s.token]
-    const bandColor = VM.plotting.alpha(color, 0.15)
-    // The 10%-90% band, clamped above zero for the log axis.
-    const rows = []
     for (const p of s.points) {
-      rows.push({n: p.n, error: p.error, lo: Math.max(p.lo, 1e-9), hi: p.hi})
       lo = Math.min(lo, p.error)
       hi = Math.max(hi, p.hi)
     }
-    marks.push(Plot.areaY(rows, {x: "n", y1: "lo", y2: "hi", fill: bandColor, clip: true}))
-    marks.push(Plot.line(rows, {x: "n", y: "error", stroke: color, strokeWidth: 2, clip: true}))
-    marks.push(Plot.dot(rows, {x: "n", y: "error", fill: color, r: 2, clip: true}))
-    key.push({label: s.label, marks: [
-      {mark: "area", fill: bandColor},
-      {mark: "line", stroke: color, strokeWidth: 2},
-      {mark: "dot", fill: color, r: 2}
-    ]})
   }
-  const chart = Plot.plot(VM.plotting.plotOptions({
-    width, height: 380, marginLeft: 50, marginBottom: 40,
-    x: VM.plotting.logAxis(10, 10000, {label: "Steps or samples (n)", labelAnchor: "center", tickFormat: "~s"}),
-    y: VM.plotting.logAxis(lo / 2, hi * 1.25, {label: "|average − mean|"}),
-    marks
-  }))
-  return VM.ui.staticFigure(chart, {key})
+  return VM.plotting.convergencePlot(Plot, {series: mcRateSeries, width, height: 380, marginRight: 20,
+    x: {domain: [10, 10000], label: "Steps or samples (n)", tickFormat: "~s"},
+    y: {domain: [lo / 2, hi * 1.25], label: "|average − mean|"}})
 }
 ```
 
@@ -1301,7 +1292,8 @@ mcRateSeries = [
 {
   const stats = []
   for (const s of mcRateSeries) {
-    stats.push({label: s.label, value: `order ≈ ${convergenceFit(s.points).order.toFixed(2)}`,
+    const order = VM.numerical.orderFromErrorsVsN(s.points, 0, "error", {from: 100}).order
+    stats.push({label: s.label, value: `order ≈ ${order.toFixed(2)}`,
       title: "minus the slope of the least-squares line through the log-log points with n ≥ 100"})
   }
   return VM.ui.statRow(stats)

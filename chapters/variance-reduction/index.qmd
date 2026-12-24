@@ -664,9 +664,9 @@ For $e^x$ with only $N = 10$ points, the bias is about $-0.007$, against a stand
 vrBetaStar = 12 * integrandMoments(integrands.exp.f).controlCov
 vrThree = estimatorErrors(VM.sampling.seededRandom(51), integrands.exp, vrBetaStar, vrCounts, 200)
 vrThreeSeries = [
-  {label: "Crude", token: "warn", points: vrThree.crude},
-  {label: "Antithetic pairs", token: "fn", points: vrThree.antithetic},
-  {label: "Control variate U", token: "ok", points: vrThree.control}
+  {label: "Crude", color: chartColors.warn, kind: "band", points: vrThree.crude},
+  {label: "Antithetic pairs", color: chartColors.fn, kind: "band", points: vrThree.antithetic},
+  {label: "Control variate U", color: chartColors.ok, kind: "band", points: vrThree.control}
 ]
 ```
 
@@ -675,36 +675,9 @@ vrThreeSeries = [
 <div class="ojs-chart-block ojs-svg-block">
 
 ```{ojs}
-{
-  const xDomain = [10, 10000], yDomain = [1e-5, 1]
-  const marks = [], key = []
-  for (const s of vrThreeSeries) {
-    const color = chartColors[s.token]
-    const bandColor = VM.plotting.alpha(color, 0.15)
-    // The band's lower edge is clamped to the axis floor, which a log axis needs.
-    const band = []
-    for (const p of s.points) band.push({n: p.n, lo: Math.max(p.lo, yDomain[0]), hi: p.hi})
-    marks.push(Plot.areaY(band, {x: "n", y1: "lo", y2: "hi", fill: bandColor, clip: true}))
-    marks.push(Plot.line(s.points, {x: "n", y: "error", stroke: color, strokeWidth: 2, clip: true}))
-    marks.push(Plot.dot(s.points, {x: "n", y: "error", fill: color, r: 2, clip: true}))
-    key.push({label: s.label, marks: [
-      {mark: "area", fill: bandColor},
-      {mark: "line", stroke: color, strokeWidth: 2},
-      {mark: "dot", fill: color, r: 2}
-    ]})
-  }
-  // A reference line of slope -1/2, labelled at its right end.
-  const reference = [{n: xDomain[0], error: 0.5}, {n: xDomain[1], error: 0.5 * Math.sqrt(xDomain[0] / xDomain[1])}]
-  marks.push(Plot.line(reference, {x: "n", y: "error", stroke: chartColors.muted, strokeWidth: 1, strokeDasharray: "2,3"}))
-  marks.push(Plot.text([reference[1]], {x: "n", y: "error", text: () => "N⁻¹ᐟ²", textAnchor: "start", dx: 4, fill: chartColors.muted}))
-  const chart = Plot.plot(VM.plotting.plotOptions({
-    width, height: 320, marginLeft: 50, marginRight: 44, marginBottom: 40,
-    x: VM.plotting.logAxis(xDomain[0], xDomain[1], {label: "Evaluations of eˣ (N)", labelAnchor: "center"}),
-    y: VM.plotting.logAxis(yDomain[0], yDomain[1], {label: "|estimate − (e − 1)|"}),
-    marks
-  }))
-  return VM.ui.staticFigure(chart, {key})
-}
+// With a slope −1/2 to compare with.
+VM.plotting.convergencePlot(Plot, {series: vrThreeSeries, references: [{label: "N⁻¹ᐟ²", order: 0.5, at: 0.5}], width, height: 320,
+  x: {domain: [10, 10000], label: "Evaluations of eˣ (N)"}, y: {domain: [1e-5, 1], label: "|estimate − (e − 1)|"}})
 ```
 
 ```{ojs}

@@ -351,8 +351,7 @@ export function isingAutocorrelationStudy({L, temperatures, burn, sweeps, update
 
 // The autocorrelation time of |M| at the critical temperature against the
 // lattice size, in sweeps, for a single-spin update ("gibbs" or "metropolis").
-// `sweepsFor(L)` is the run length. Returns a list of {n: L, error: tau}, the
-// shape convergenceFit-style fits take.
+// `sweepsFor(L)` is the run length. Returns a list of {L, tau}.
 export function isingSlowingStudy({sizes, update, sweepsFor, rng}) {
   const points = []
   for (const L of sizes) {

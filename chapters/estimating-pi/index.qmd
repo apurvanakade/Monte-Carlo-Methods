@@ -31,7 +31,7 @@ chartColors = VM.plotting.colors(vmTheme)
 // The simulations themselves live in method.js, where
 // method.test.js checks them against theory.
 import {dropPoints, circleEstimate, runningCircleEstimates, dropNeedles, needleCrossings, buffonEstimate, latticeEstimate, haltonPoints,
-  checkpoints, randomCircleErrors, runningBuffonEstimates, randomBuffonErrors, haltonCircleErrors, latticeErrors, convergenceFit, convergenceOrder} from "./method.js"
+  checkpoints, randomCircleErrors, runningBuffonEstimates, randomBuffonErrors, haltonCircleErrors, latticeErrors} from "./method.js"
 ```
 
 ## The circle estimator {#sec-circle-estimator}
@@ -319,41 +319,32 @@ function piRunsFigure({counts, runs, title, xLabel, yDomain, from = 0, chartWidt
   ], title})
 }
 
-// Error decay: the RMS error over many runs, the band holding the middle 80%
-// of runs, and a slope −1/2 reference raised above the band to compare with,
-// over N ≥ `from`. Without a `yDomain`, the y axis fits the plotted values;
-// with one, it stays put and anything outside is clipped.
+// Error decay, drawn by VM.plotting.convergencePlot: the RMS error over many
+// runs on the band holding the middle 80% of runs, and a slope −1/2 line
+// raised above the band to compare with, over N ≥ `from`. Without a
+// `yDomain`, the y axis fits the plotted values; with one, it stays put and
+// anything outside is clipped.
 function piErrorFigure({errors, title, xLabel, yDomain, from = 0, chartWidth = width}) {
   const last = errors[errors.length - 1]
-  const rows = []
-  for (const p of errors) {
-    if (p.n >= from) rows.push({...p, reference: 2.5 * last.error * Math.sqrt(last.n / p.n)})
-  }
+  const reference = []
   let lo = Infinity, hi = 0
-  for (const row of rows) {
-    lo = Math.min(lo, row.lo)
-    hi = Math.max(hi, row.hi, row.reference)
+  for (const p of errors) {
+    if (p.n < from) continue
+    const point = {n: p.n, error: 2.5 * last.error * Math.sqrt(last.n / p.n)}
+    reference.push(point)
+    lo = Math.min(lo, p.lo)
+    hi = Math.max(hi, p.hi, point.error)
   }
-  const bandColor = VM.plotting.alpha(chartColors.fn, 0.15)
-  const chart = Plot.plot(VM.plotting.plotOptions({
-    width: chartWidth, height: piFigureHeight, marginLeft: 46, marginBottom: 40,
-    x: VM.plotting.logAxis(Math.max(from, errors[0].n), last.n, {label: xLabel, labelAnchor: "center", tickFormat: "~s"}),
-    y: yDomain ? VM.plotting.logAxis(yDomain[0], yDomain[1], {label: "|estimate − π|"}) : VM.plotting.logAxis(lo, hi, {label: "|estimate − π|", pad: 1.25}),
-    marks: [
-      Plot.areaY(rows, {x: "n", y1: "lo", y2: "hi", fill: bandColor, clip: true}),
-      Plot.line(rows, {x: "n", y: "reference", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4", clip: true}),
-      Plot.line(rows, {x: "n", y: "error", stroke: chartColors.fn, strokeWidth: 2, clip: true}),
-      Plot.dot(rows, {x: "n", y: "error", fill: chartColors.fn, r: 2, clip: true})
-    ]
-  }))
-  return VM.ui.staticFigure(chart, {key: [
-    {label: "RMS error", marks: [
-      {mark: "line", stroke: chartColors.fn, strokeWidth: 2},
-      {mark: "dot", fill: chartColors.fn, r: 2}
-    ]},
-    {label: "Middle 80% of runs", mark: "area", fill: bandColor},
-    {label: "Slope −1/2", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4"}
-  ], title})
+  let y = {domain: [lo, hi], pad: 1.25, label: "|estimate − π|"}
+  if (yDomain) y = {domain: yDomain, label: "|estimate − π|"}
+  return VM.plotting.convergencePlot(Plot, {
+    series: [
+      {label: "RMS error, with the middle 80% of runs", color: chartColors.fn, kind: "band", points: errors},
+      {label: "Slope −1/2", color: chartColors.ink, kind: "dashed", points: reference}
+    ],
+    width: chartWidth, height: piFigureHeight, marginLeft: 46, marginRight: 20,
+    x: {domain: [Math.max(from, errors[0].n), last.n], label: xLabel, tickFormat: "~s"}, y, title
+  })
 }
 ```
 
@@ -1269,10 +1260,27 @@ cmpMaxN = 1e5
 // One list of checkpoints for all three methods, so each is plotted and
 // fitted at the same work (Gauss at the nearest loop length 2r + 1).
 cmpCounts = checkpoints(cmpMaxN, 24)
+cmpRandomErrors = randomCircleErrors(VM.sampling.seededRandom(7), cmpCounts, 40)
+cmpGaussErrors = latticeErrors(cmpCounts)
+cmpHaltonErrors = haltonCircleErrors(cmpCounts)
+
+// The least-squares line through a method's log-log points with work ≥ 100:
+// `fit` is the line and `order` minus its slope.
+function cmpOrderFit(points) {
+  return VM.numerical.orderFromErrorsVsN(points, 0, "error", {from: 100})
+}
+```
+
+```{ojs}
+//| output: false
+// The random method is a band around its RMS error. The deterministic errors
+// swing from one N to the next, so their points stay unjoined and their rate
+// is drawn as the fitted line instead: solid over the fitted range N ≥ 100,
+// dashed where it is extended back to the first point.
 cmpSeries = [
-  {label: "Random points", token: "fn", points: randomCircleErrors(VM.sampling.seededRandom(7), cmpCounts, 40), scatter: false},
-  {label: "Gauss circle", token: "warn", points: latticeErrors(cmpCounts), scatter: true},
-  {label: "Halton points", token: "ok", points: haltonCircleErrors(cmpCounts), scatter: true}
+  {label: "Random points", color: chartColors.fn, kind: "band", points: cmpRandomErrors},
+  {label: "Gauss circle", color: chartColors.warn, kind: "scatter", points: cmpGaussErrors, fit: cmpOrderFit(cmpGaussErrors).fit},
+  {label: "Halton points", color: chartColors.ok, kind: "scatter", points: cmpHaltonErrors, fit: cmpOrderFit(cmpHaltonErrors).fit}
 ]
 ```
 
@@ -1286,69 +1294,31 @@ a statRow under its chart (and keeps it there in fullscreen). -->
 
 ```{ojs}
 {
-  const marks = []
-  const key = []
-  let lo = Infinity, hi = 0, xLo = Infinity
+  // Reference slopes N⁻¹ᐟ² and N⁻¹, from the left end of the x axis.
+  const references = [{label: "N⁻¹ᐟ²", order: 0.5, at: 1}, {label: "N⁻¹", order: 1, at: 0.3}]
+  // The x axis fits every point (the last Gauss loop has cmpMaxN + 1 steps),
+  // and the y axis every error and both reference slopes.
+  let xLo = Infinity, xHi = 0, lo = Infinity, hi = 0
   for (const s of cmpSeries) {
-    const color = chartColors[s.token]
-    xLo = Math.min(xLo, s.points[0].n)
-    // A deterministic error can land exactly on π, which a log axis can't show.
-    const rows = []
     for (const p of s.points) {
-      if (p.error > 0) rows.push(p)
-    }
-    for (const p of rows) {
-      lo = Math.min(lo, p.error)
-      hi = Math.max(hi, p.error)
-    }
-    if (s.scatter) {
-      // The deterministic errors swing from one N to the next, so their points
-      // stay unjoined and their rate is drawn as the fitted line instead:
-      // solid over the fitted range N ≥ 100, dashed where it is extended back
-      // to the first point.
-      const fit = convergenceFit(s.points)
-      const fitLine = n => 10 ** fit.intercept * n ** -fit.order
-      const first = s.points[0].n
-      const last = s.points[s.points.length - 1].n
-      marks.push(Plot.dot(rows, {x: "n", y: "error", fill: color, r: 1.5}))
-      marks.push(Plot.line([{n: 100, error: fitLine(100)}, {n: last, error: fitLine(last)}], {x: "n", y: "error", stroke: color, strokeWidth: 2}))
-      marks.push(Plot.line([{n: first, error: fitLine(first)}, {n: 100, error: fitLine(100)}], {x: "n", y: "error", stroke: color, strokeWidth: 2, strokeDasharray: "6,4"}))
-      key.push({label: s.label, marks: [
-        {mark: "line", stroke: color, strokeWidth: 2},
-        {mark: "dot", fill: color, r: 1.5}
-      ]})
-    } else {
-      // The 10%-90% band, clamped above zero for the log axis.
-      const band = []
-      for (const p of s.points) band.push({n: p.n, lo: Math.max(p.lo, 1e-9), hi: p.hi})
-      marks.push(Plot.areaY(band, {x: "n", y1: "lo", y2: "hi", fill: VM.plotting.alpha(color, 0.15), clip: true}))
-      marks.push(Plot.line(rows, {x: "n", y: "error", stroke: color, strokeWidth: 2}))
-      marks.push(Plot.dot(rows, {x: "n", y: "error", fill: color, r: 2.5}))
-      key.push({label: s.label, marks: [
-        {mark: "area", fill: VM.plotting.alpha(color, 0.15)},
-        {mark: "line", stroke: color, strokeWidth: 2},
-        {mark: "dot", fill: color, r: 2.5}
-      ]})
+      xLo = Math.min(xLo, p.n)
+      xHi = Math.max(xHi, p.n)
+      // A deterministic error can land exactly on π, which a log axis can't show.
+      if (p.error > 0) {
+        lo = Math.min(lo, p.error)
+        hi = Math.max(hi, p.error)
+      }
     }
   }
-  // Reference slopes N⁻¹ᐟ² (dashed) and N⁻¹ (dotted), labelled at their right end.
-  const references = [
-    {label: "N⁻¹ᐟ²", dash: "6,4", points: [{n: 10, error: 1}, {n: cmpMaxN, error: Math.sqrt(10 / cmpMaxN)}]},
-    {label: "N⁻¹", dash: "2,3", points: [{n: 10, error: 0.3}, {n: cmpMaxN, error: 0.3 * 10 / cmpMaxN}]}
-  ]
   for (const ref of references) {
-    marks.push(Plot.line(ref.points, {x: "n", y: "error", stroke: chartColors.muted, strokeWidth: 1, strokeDasharray: ref.dash}))
-    marks.push(Plot.text([ref.points[1]], {x: "n", y: "error", text: () => ref.label, textAnchor: "start", dx: 4, fill: chartColors.muted}))
-    lo = Math.min(lo, ref.points[1].error)
-    hi = Math.max(hi, ref.points[0].error)
+    lo = Math.min(lo, ref.at * (xHi / xLo) ** -ref.order)
+    hi = Math.max(hi, ref.at)
   }
-  const chart = Plot.plot(VM.plotting.plotOptions({
-    width, height: 420, marginLeft: 50, marginRight: 40, marginBottom: 40,
-    x: VM.plotting.logAxis(xLo, cmpMaxN, {label: "work: points N, or loop steps 2r + 1 for Gauss", labelAnchor: "center", tickFormat: "~s"}),
-    y: VM.plotting.logAxis(lo, hi, {label: "|estimate − π|", pad: 1.25}),
-    marks
-  }))
-  return VM.ui.staticFigure(chart, {key})
+  return VM.plotting.convergencePlot(Plot, {
+    series: cmpSeries, references, width, height: 420, marginRight: 40,
+    x: {domain: [xLo, xHi], label: "work: points N, or loop steps 2r + 1 for Gauss", tickFormat: "~s"},
+    y: {domain: [lo, hi], pad: 1.25, label: "|estimate − π|"}
+  })
 }
 ```
 
@@ -1358,7 +1328,7 @@ a statRow under its chart (and keeps it there in fullscreen). -->
 {
   const stats = []
   for (const s of cmpSeries) {
-    stats.push({label: s.label, value: `order ≈ ${convergenceOrder(s.points).toFixed(2)}`,
+    stats.push({label: s.label, value: `order ≈ ${cmpOrderFit(s.points).order.toFixed(2)}`,
       title: "minus the slope of the least-squares line through the log-log points with work ≥ 100"})
   }
   return VM.ui.statRow(stats)

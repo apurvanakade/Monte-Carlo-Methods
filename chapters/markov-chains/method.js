@@ -444,19 +444,6 @@ export function independentAverageErrors(rng, cycleSize, table, mean, counts, ru
   return errorSummary(counts, errors)
 }
 
-// The least-squares line through (log10 n, log10 error) over n >= 100:
-// error ≈ 10^intercept * n^(-order). null with fewer than two points. Uses
-// VM.numerical.linearRegression.
-export function convergenceFit(points) {
-  const logPoints = []
-  for (const p of points) {
-    if (p.n >= 100 && p.error > 1e-14) logPoints.push({x: Math.log10(p.n), y: Math.log10(p.error)})
-  }
-  const fit = globalThis.VM.numerical.linearRegression(logPoints)
-  if (!fit) return null
-  return {order: -fit.slope, intercept: fit.intercept}
-}
-
 // The law of X_n for the autoregressive chain X_(k+1) = rho X_k +
 // sqrt(1 - rho^2) Z_k with independent standard normal Z_k, started at x0:
 // normal with mean rho^n x0 and variance 1 - rho^(2n).

@@ -380,18 +380,6 @@ export function filterErrors(rng, ys, model, reference, counts, runs, options = 
   return points
 }
 
-// The least-squares line through (log10 n, log10 error): error is about
-// 10^intercept * n^(-order). null with fewer than two points.
-export function convergenceFit(points) {
-  const logPoints = []
-  for (const p of points) {
-    if (p.error > 0) logPoints.push({x: Math.log10(p.n), y: Math.log10(p.error)})
-  }
-  const fit = globalThis.VM.numerical.linearRegression(logPoints)
-  if (!fit) return null
-  return {order: -fit.slope, intercept: fit.intercept}
-}
-
 // The factor by which a positive series shrinks per step, fitted by least
 // squares to its logarithm over the steps from..to (1-based, inclusive).
 export function decayFactor(series, from, to) {

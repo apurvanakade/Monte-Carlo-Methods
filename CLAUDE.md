@@ -143,10 +143,15 @@ A chapter's non-interactive figures are OJS too, drawn from the same seeded simu
   - `VM.plotting.persistentPlot3d` for a 3-D chart (`surface`, `scatter3d`, ...): a drag rotates the scene (turntable), and it gets the 3-D modebar and themed scene axes. Don't hand-color scene axes.
 - **Colors** from `chartColors.*`, fills through `VM.plotting.alpha`.
 - **Legend**: a chart whose traces need one is drawn through `VM.plotting.plotWithLegend(plot, traces, layout)`: mathviz's overlay legend, never Plotly's; hiding a trace keeps the axes and grid fixed. A chart without one sets `showlegend: false`.
-- **Analysis figures** (convergence and error plots: static, nothing to zoom or hide) are Observable Plot charts: `Plot.plot(VM.plotting.plotOptions({...}))`. `chapters/estimating-pi/` is the reference.
-  - Wrap one in `VM.ui.staticFigure(chart, {key, title})`: the title above (never Plot's own `title`, an `<h2>`), the key below, the figure centered. An array of charts goes side by side.
-  - The key (`key`, or `VM.ui.staticKey` on its own) has swatches drawn like their marks (dashed, banded, dotted); never `Plot.legend`, whose plain squares lose that.
-  - A log axis is `VM.plotting.logAxis(lo, hi, {label, ...})`: ticks at the powers of ten only, labelled like 10⁻³.
+- **Analysis figures** (convergence and error plots: static, nothing to zoom or hide) are Observable Plot charts. `chapters/estimating-pi/` is the reference.
+  - **A convergence plot** (error against n or against work on log axes, with fitted lines or reference slopes) is `VM.plotting.convergencePlot(Plot, {series, references, x, y, title, width, ...})`, never hand-built from Plot marks. It returns the finished `staticFigure`, key included.
+    - A series is `{label, color, kind, points}`, with `points` `[{n, error, lo, hi}]` (`xKey`/`yKey` name other fields) and `kind` `"band"` (a random method: RMS error over the middle 80% of runs), `"scatter"` (a deterministic method: unjoined dots, with its `fit`), `"curve"` (an exact computation) or `"dashed"` (a formula).
+    - `references` are slopes to compare with, `{label, order, at}`; `x` and `y` are `{domain, label}` plus `logAxis` options. Pass the cell's `width`.
+    - A fitted order is `VM.numerical.orderFromErrorsVsN(points, 0, "error", {from: 100})`: its `.fit` is a scatter series' `fit`, its `.order` the number for a `statRow`. A page has no fitting function of its own.
+  - Any other analysis figure is `Plot.plot(VM.plotting.plotOptions({...}))`:
+    - Wrap one in `VM.ui.staticFigure(chart, {key, title})`: the title above (never Plot's own `title`, an `<h2>`), the key below, the figure centered. An array of charts goes side by side.
+    - The key (`key`, or `VM.ui.staticKey` on its own) has swatches drawn like their marks (dashed, banded, dotted); never `Plot.legend`, whose plain squares lose that.
+    - A log axis is `VM.plotting.logAxis(lo, hi, {label, ...})`: ticks at the powers of ten only, labelled like 10⁻³.
   - A `statRow` under one goes inside an `ojs-chart-block ojs-svg-block` div with the chart.
 - **Numbers and panels**: printed numbers become `VM.ui.statRow` readouts or `VM.ui.renderTable` tables. Side-by-side panels are separate charts in a `::: {layout-ncol=2}` div. A figure with a cross-reference label is a `::: {#fig-...}` div with the caption as its last paragraph.
 - **Diagrams** (a flowchart, not a plot of data) may be a ```` ```{mermaid} ```` fence (`chapters/introduction/` has one). Mermaid draws it in the reader's browser too, and it re-themes through the theme's `--mermaid-*` variables, which the light and dark Bootstrap CSS both define; don't hand-color it.

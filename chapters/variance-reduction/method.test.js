@@ -12,12 +12,17 @@ import assert from 'node:assert/strict'
 import { loadVM } from '../../scripts/load-vm.mjs'
 import {
   integrands, integrandMoments, antitheticSample, antitheticEstimate, controlSample, controlEstimate, estimatedBetaBias,
-  checkpoints, estimatorErrors, convergenceFit, queueWaitingTimes, drawMany, queueStudy, expMean, derivativeTheory, derivativeErrors,
+  checkpoints, estimatorErrors, queueWaitingTimes, drawMany, queueStudy, expMean, derivativeTheory, derivativeErrors,
   normalTail, tailSample, tailEstimate, tailRelativeVariance, exponentialTailRelativeVariance, tailWeightStudy,
   ballVolume, ballWeightBound, ballSecondMoment, ballErrors, ballWeightStudy, scaleSecondMoment, scaleRuns, median
 } from './method.js'
 
 const VM = loadVM()
+
+// The fitted order of convergence: minus the slope of the least-squares
+// line through the points (log10 n, log10 error) with n >= 100.
+const fittedOrder = (points) => VM.numerical.orderFromErrorsVsN(points, 0, 'error', { from: 100 }).order
+
 const E = Math.E
 
 function close(actual, expected, tolerance, label) {
@@ -133,7 +138,7 @@ test('estimatorErrors: three N^(-1/2) rates whose constants are in the predicted
   const e = estimatorErrors(VM.sampling.seededRandom(51), integrands.exp, 12 * m.controlCov, counts, 200)
   const last = counts.length - 1
   for (const key of ['crude', 'antithetic', 'control']) {
-    close(convergenceFit(e[key]).order, 0.5, 0.06, `${key} order`)
+    close(fittedOrder(e[key]), 0.5, 0.06, `${key} order`)
   }
   // RMS error at N evaluations: sqrt(variance / N) for crude,
   // sqrt(2 evenVariance / N) for N/2 pairs, sqrt(variance (1 - rho^2) / N)
@@ -286,7 +291,7 @@ test('ball: volume, weight bound and second moment', () => {
 test('ballErrors: N^(-1/2) with the predicted constant in 20 dimensions', () => {
   const counts = checkpoints(2000)
   const errors = ballErrors(VM.sampling.seededRandom(81), 20, counts, 40)
-  close(convergenceFit(errors).order, 0.5, 0.1, 'order')
+  close(fittedOrder(errors), 0.5, 0.1, 'order')
   const last = errors[errors.length - 1]
   // Relative RMS error sqrt((E[W^2]/V^2 - 1) / N); 40 runs give it to about 11%.
   close(last.error / Math.sqrt((ballSecondMoment(20, 1 / 20) - 1) / 2000), 1, 0.3, 'relative RMS')

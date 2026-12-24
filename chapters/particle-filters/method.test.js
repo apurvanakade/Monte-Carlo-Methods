@@ -12,10 +12,15 @@ import assert from 'node:assert/strict'
 import { loadVM } from '../../scripts/load-vm.mjs'
 import { effectiveSampleSize, resampleMultinomial, resampleSystematic, offspringCounts, oneStepWeights, discreteFilter,
   linearModel, standardNoise, linearData, exactFilter, steadyVariance, weightRatio, meanEssFraction, sisEssFraction,
-  optimalKernel, particleFilter, checkpoints, rmsDistance, filterErrors, convergenceFit, decayFactor, proposalStudy,
+  optimalKernel, particleFilter, checkpoints, rmsDistance, filterErrors, decayFactor, proposalStudy,
   benchmarkModel, simulateModel, signSummary } from './method.js'
 
 const VM = loadVM()
+
+// The fitted order of convergence, as the page computes it: minus the slope
+// of the least-squares line through the points (log10 n, log10 error) at every n.
+const fittedOrder = (points) => VM.numerical.orderFromErrorsVsN(points, 0, 'error', { from: 0 }).order
+
 const seeded = seed => VM.sampling.seededRandom(seed)
 const phi = (1 + Math.sqrt(5)) / 2
 
@@ -227,7 +232,7 @@ test('filterErrors: order 1/2 with resampling, and far worse without', () => {
   const withResampling = filterErrors(seeded(11), data.ys, model, exact.means, counts, 20)
   const without = filterErrors(seeded(11), data.ys, model, exact.means, counts, 20, {resample: "never"})
   // The filter's error is O(N^(-1/2)); the fitted order over 20 runs is 0.55.
-  const order = convergenceFit(withResampling).order
+  const order = fittedOrder(withResampling)
   assert.ok(Math.abs(order - 0.5) < 0.1, `order ${order}`)
   for (const p of withResampling) assert.ok(p.lo <= p.error && p.error <= p.hi * 1.5)
   // Without resampling, 1000 particles are worth one or two at most steps:
