@@ -202,6 +202,16 @@ test('chiSquareTest: exact on a hand example, and mean k - 1 over many samples',
   assert.ok(Math.abs(total / 2000 - 15) < 0.5, `mean ${total / 2000}`)
 })
 
+test('chiSquareTest: the worked example the chi-squared figure and its text quote', () => {
+  // 100 numbers of mulberry32 (seed 2) in 5 bins of expected 20. The text
+  // quotes these counts; (1 + 4 + 9 + 4 + 36) / 20 = 2.7, and a chi-squared
+  // variable with 4 degrees of freedom exceeds 2.7 with probability 0.61.
+  const example = chiSquareTest(drawSample('mulberry32', 2, 100).us, 5)
+  assert.deepEqual(example.counts, [21, 18, 17, 18, 26])
+  assert.ok(Math.abs(example.statistic - 2.7) < 1e-12)
+  assert.ok(Math.abs(example.upper - 0.61) < 0.005, `upper ${example.upper}`)
+})
+
 test('chiSquareTest: a full period of the small LCG fills every bin equally', () => {
   // Each of the 2^16 states appears once, so each of 16 bins gets 4096.
   const result = chiSquareTest(drawSample('lcg16', 1, 65536).us, 16)

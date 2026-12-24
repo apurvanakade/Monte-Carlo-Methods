@@ -634,178 +634,60 @@ We define four tests, and then [run them](#sec-test-app) on three generators. Ea
 Divide $[0, 1)$ into $k$ bins of equal width, and let $O_i$ be the number of $u_1, \ldots, u_N$ that fall in bin $i$. Under $H_0$ each bin expects $N/k$ numbers. The *chi-squared statistic* is
 $$\chi^2 = \sum_{i=1}^{k} \frac{(O_i - N/k)^2}{N/k}.$$
 
-The app below computes $\chi^2$ for $N$ numbers from a generator. The upper chart shows the count $O_i$ of each bin against the expected count $N/k$, the dashed line. The lower chart shows what each bin contributes to $\chi^2$: the squared distance of its count from the dashed line, divided by $N/k$. A bin far from the dashed line above has a tall bar below, and $\chi^2$ is the sum of the heights of the lower bars. Click *New seed* to see how much $\chi^2$ changes from one sample to the next.
-
-
-```{ojs}
-//| output: false
-chiDefaults = ({generator: "mulberry32", n: 100, k: 8, seed: 1})
-chiGeneratorKeys = ["mulberry32", "lcg16", "randu"]
-chiKOptions = [2, 4, 8, 16]
-
-chiTraceOptions = ["Count in each bin", "Expected count", "Contribution to χ²"]
-chiTraceColors = new Map([
-  ["Count in each bin", chartColors.fn],
-  ["Expected count", chartColors.ink],
-  ["Contribution to χ²", chartColors.warn]
-])
-```
-
-
-<div class="vm-app" id="chi-app">
-
-<div class="ojs-panel ojs-grid">
-
-```{ojs}
-// The URL holds each choice by its key; an unknown value falls back.
-viewof chiGenerator = {
-  let initial = chiDefaults.generator
-  const param = String(VM.ui.urlParam("chi_gen", chiDefaults.generator))
-  for (const key of chiGeneratorKeys) {
-    if (key === param) initial = key
-  }
-  return Inputs.select(chiGeneratorKeys, {value: initial, label: "Generator", format: key => generators[key].label})
-}
-```
-
-```{ojs}
-viewof chiK = {
-  let initial = chiDefaults.k
-  const param = Number(VM.ui.urlParam("chi_k", chiDefaults.k))
-  for (const option of chiKOptions) {
-    if (option === param) initial = option
-  }
-  return Inputs.select(chiKOptions, {value: initial, label: "Bins k"})
-}
-```
-
-```{ojs}
-// Starts the generator from a fresh seed. The first draw (on page load) uses
-// the seed in the URL, so a shared link reproduces the same numbers.
-viewof chiRedraw = {
-  const button = Inputs.button("New seed", {value: 0, reduce: v => v + 1})
-  button.classList.add("ojs-end")
-  return button
-}
-```
-
-</div>
-
+@fig-chi works an example with $N = 100$ numbers and $k = 5$ bins, so each bin expects $20$ numbers. The last bin holds $26$, which is $6$ more than expected, and it adds $6^2/20 = 1.80$ to the sum. Altogether
+$$\chi^2 = \frac{1^2}{20} + \frac{(-2)^2}{20} + \frac{(-3)^2}{20} + \frac{(-2)^2}{20} + \frac{6^2}{20} = 0.05 + 0.20 + 0.45 + 0.20 + 1.80 = 2.70.$$
 
 ```{ojs}
 //| output: false
-chiSeed = {
-  if (chiRedraw === 0) return VM.ui.urlParam("chi_seed", chiDefaults.seed)
-  return Math.floor(Math.random() * 1e9)
-}
+// The worked example: 100 numbers of mulberry32 in 5 bins. The text quotes
+// its counts, which method.test.js pins.
+chiExample = chiSquareTest(drawSample("mulberry32", 2, 100).us, 5)
 ```
 
-```{ojs}
-//| output: false
-// The counts, the terms and their sum, for N numbers from this generator and seed.
-chiResult = chiSquareTest(drawSample(chiGenerator, chiSeed, chiN).us, chiK)
-```
-
-```{ojs}
-//| output: false
-chiPlot = VM.plotting.persistentPlot({height: "440px"})
-```
-
-```{ojs}
-//| output: false
-chiShow = new Set(chiTraces)
-```
-
-<div class="ojs-chart-block">
-
-<div class="ojs-chart-controls">
-
-```{ojs}
-// The first N numbers of the same sequence, so moving the slider adds
-// numbers to the bins without redrawing the earlier ones.
-viewof chiN = Inputs.range([10, 5000], {label: "Numbers N", step: 10, value: VM.ui.urlParam("chi_n", chiDefaults.n)})
-```
-
-</div>
+::: {#fig-chi}
 
 ```{ojs}
 {
-  // Two charts over one axis of bins: the counts above (y), and below (y2)
-  // what each bin adds to the statistic.
-  const expected = chiResult.expected
-  const centers = [], widths = []
-  for (let i = 0; i < chiK; i++) {
-    centers.push((i + 0.5) / chiK)
-    widths.push(0.9 / chiK)
+  const k = chiExample.counts.length
+  const expected = chiExample.expected
+  const bars = []
+  for (let i = 0; i < k; i++) {
+    const count = chiExample.counts[i]
+    const deviation = count - expected
+    let sign = ""
+    if (deviation > 0) sign = "+"
+    if (deviation < 0) sign = "−"
+    bars.push({
+      x1: i / k, x2: (i + 1) / k, center: (i + 0.5) / k, count,
+      top: Math.max(count, expected),
+      countLabel: `${count}`,
+      termLabel: `(${sign}${Math.abs(deviation)})² / ${expected}\n= ${chiExample.terms[i].toFixed(2)}`
+    })
   }
-  let top = expected
-  for (const count of chiResult.counts) top = Math.max(top, count)
-
-  const data = []
-  if (chiShow.has("Count in each bin")) {
-    data.push({x: centers, y: chiResult.counts, width: widths, type: "bar", name: "Count in each bin", showlegend: false,
-      marker: {color: VM.plotting.alpha(chartColors.fn, 0.7)}, hovertemplate: "count %{y}<extra></extra>"})
-  }
-  if (chiShow.has("Expected count")) {
-    data.push({x: [0, 1], y: [expected, expected], type: "scatter", mode: "lines", name: "Expected count", showlegend: false,
-      line: {color: chartColors.ink, width: 1.5, dash: "dash"}, hoverinfo: "skip"})
-  }
-  if (chiShow.has("Contribution to χ²")) {
-    data.push({x: centers, y: chiResult.terms, width: widths, type: "bar", name: "Contribution to χ²", showlegend: false,
-      yaxis: "y2", marker: {color: VM.plotting.alpha(chartColors.warn, 0.7)}, hovertemplate: "adds %{y:.2f} to χ²<extra></extra>"})
-  }
-
-  return chiPlot(data, {
-    xaxis: {range: [0, 1], title: "u", anchor: "y2", zeroline: false, fixedrange: true},
-    yaxis: {domain: [0.48, 1], range: [0, 1.15 * top], title: "count", zeroline: false, fixedrange: true},
-    yaxis2: {domain: [0, 0.36], rangemode: "tozero", title: "(O<sub>i</sub> − N/k)<sup>2</sup> / (N/k)", zeroline: false, fixedrange: true},
-    bargap: 0,
-    uirevision: `k${chiK}`,
-    autosize: true
-  })
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: 320, marginLeft: 46, marginBottom: 40,
+    x: {domain: [0, 1], ticks: [0, 0.2, 0.4, 0.6, 0.8, 1], label: "u", labelAnchor: "center"},
+    y: {domain: [0, 30], label: "count"},
+    marks: [
+      Plot.rectY(bars, {x1: "x1", x2: "x2", y: "count", fill: VM.plotting.alpha(chartColors.fn, 0.35), inset: 2}),
+      Plot.ruleY([expected], {stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4"}),
+      // From the expected count to the bin's count: the distance that is squared.
+      Plot.ruleX(bars, {x: "center", y1: expected, y2: "count", stroke: chartColors.warn, strokeWidth: 4}),
+      Plot.text(bars, {x: "center", y: "top", text: "countLabel", dy: -10, fill: chartColors.ink, fontSize: 14, fontWeight: 600}),
+      Plot.text(bars, {x: "center", y: 0, text: "termLabel", dy: -8, lineAnchor: "bottom", fill: chartColors.ink, fontSize: 12})
+    ]
+  }))
+  return VM.ui.staticFigure(chart, {key: [
+    {label: "Count in each bin", mark: "area", fill: VM.plotting.alpha(chartColors.fn, 0.35)},
+    {label: "Expected count N/k", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4"},
+    {label: "Distance from the expected count", stroke: chartColors.warn, strokeWidth: 4}
+  ]})
 }
 ```
 
-```{ojs}
-viewof chiTraces = {
-  const items = []
-  for (const label of chiTraceOptions) items.push({label, color: chiTraceColors.get(label)})
-  return VM.ui.legendOverlay(items, {value: chiTraceOptions})
-}
-```
+The chi-squared statistic of 100 numbers in 5 bins. Each bin shows its count and, at its foot, what it adds to $\chi^2$.
 
-```{ojs}
-{
-  let largest = 0
-  for (const term of chiResult.terms) largest = Math.max(largest, term)
-  return VM.ui.statRow([
-    {label: "Expected N/k", value: chiResult.expected.toLocaleString(),
-      title: "the number of points each bin expects when the numbers are uniform"},
-    {label: "Largest contribution", value: largest.toFixed(2),
-      title: "the tallest bar of the lower chart: the largest of the k values (O − N/k)² / (N/k)"},
-    {label: "Chi-squared", value: chiResult.statistic.toFixed(2),
-      title: "the sum of the bars of the lower chart"},
-    {label: "p-value", value: chiResult.upper.toFixed(3),
-      title: "the probability that a chi-squared variable with k − 1 degrees of freedom is at least this large"}
-  ])
-}
-```
-
-</div>
-
-</div>
-
-
-```{ojs}
-//| output: false
-chiUrlSync = VM.ui.syncUrlParams({
-  chi_gen: [chiGenerator, chiDefaults.generator],
-  chi_n: [chiN, chiDefaults.n],
-  chi_k: [chiK, chiDefaults.k],
-  chi_seed: [chiSeed, chiDefaults.seed]
-})
-```
-
+:::
 
 ::: {#exr-chi-mean}
 ## The chi-squared statistic
@@ -824,7 +706,7 @@ With two bins there is one free count, because $O_2 = N - O_1$, and by (d) $\chi
 Under $H_0$, as $N \to \infty$ the distribution of $\chi^2$ converges to the chi-squared distribution with $k - 1$ degrees of freedom [@pearson1900].
 :::
 
-A chi-squared variable with 15 degrees of freedom exceeds $25.0$ with probability $0.05$. So with $k = 16$ bins the test at level $0.05$ rejects when $\chi^2 > 25.0$. The approximation needs $N/k \ge 5$ or so.
+A chi-squared variable with 15 degrees of freedom exceeds $25.0$ with probability $0.05$. So with $k = 16$ bins the test at level $0.05$ rejects when $\chi^2 > 25.0$. In @fig-chi there are $k = 5$ bins, and a chi-squared variable with 4 degrees of freedom exceeds $2.70$ with probability $0.61$: the numbers pass. The approximation needs $N/k \ge 5$ or so.
 
 ### Single bits: the monobit and runs tests {#sec-bits}
 
