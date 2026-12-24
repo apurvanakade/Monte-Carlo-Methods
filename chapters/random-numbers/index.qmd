@@ -872,7 +872,7 @@ testDefaults = ({generator: "mulberry32", bit: "first", n: 1000, seed: 1})
 testBins = 16
 testGeneratorKeys = ["mulberry32", "lcg16", "randu"]
 testBitOptions = new Map([["First bit", "first"], ["Last bit", "last"]])
-testNOptions = [100, 1000, 10000, 65536]
+testNRange = [100, 65536]
 
 testTraceOptions = ["Count in each bin", "Expected count", "95% band"]
 testTraceColors = new Map([
@@ -904,17 +904,6 @@ viewof testBit = {
   let initial = testDefaults.bit
   if (String(VM.ui.urlParam("test_bit", testDefaults.bit)) === "last") initial = "last"
   return Inputs.select(testBitOptions, {value: initial, label: "Bit tested"})
-}
-```
-
-```{ojs}
-viewof testN = {
-  let initial = testDefaults.n
-  const param = Number(VM.ui.urlParam("test_n", testDefaults.n))
-  for (const option of testNOptions) {
-    if (option === param) initial = option
-  }
-  return Inputs.select(testNOptions, {value: initial, label: "Numbers N", format: n => n.toLocaleString()})
 }
 ```
 
@@ -956,6 +945,22 @@ testShow = new Set(testTraces)
 ```
 
 <div class="ojs-chart-block">
+
+<div class="ojs-chart-controls" data-vm-play="off">
+
+```{ojs}
+// A logarithmic track from 100 to 65,536, the period of the small LCG; the
+// number field beside it takes an exact value. A value in the URL outside
+// the range is clamped.
+viewof testN = {
+  let initial = Math.round(Number(VM.ui.urlParam("test_n", testDefaults.n)))
+  if (!(initial >= testNRange[0])) initial = testNRange[0]
+  if (initial > testNRange[1]) initial = testNRange[1]
+  return Inputs.range(testNRange, {label: "Numbers N", step: 1, transform: Math.log, value: initial})
+}
+```
+
+</div>
 
 ```{ojs}
 {
