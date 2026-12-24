@@ -14,7 +14,7 @@ import {
   mulMod, lcgStep, lcgSequence, lcgOrbit, gcd, primeFactors, hullDobell, lineSpacing, planeSpacing,
   randuMultiplier, randuModulus, smallLcg, generators, drawSample, consecutiveTriples, planeWaveEstimate,
   lcgBits, sequencePeriod, chiSquareTest, monobitTest, countRuns, runsTest, ksStatistic, kolmogorovTail, ksTest,
-  testBattery, blockPValues
+  testBattery
 } from './method.js'
 
 const VM = loadVM()
@@ -316,25 +316,4 @@ test('testBattery: the readouts the exercises quote, with the page seed', () => 
   const lcg = testBattery('lcg16', 1, 10000, 16, 'last')
   assert.equal(lcg.monobit.z, 0)
   assert.equal(lcg.runs.z.toFixed(2), '99.99')
-})
-
-test('blockPValues: uniform for mulberry32, 4 repeated values for the small LCG', () => {
-  // 400 p-values of a perfect generator: the count below 0.05 is
-  // Binomial(400, 0.05), mean 20 and sd 4.4; and a KS test of their
-  // uniformity should pass.
-  const good = blockPValues('mulberry32', 1, 4096, 16, 400)
-  let below = 0
-  for (const p of good) {
-    if (p < 0.05) below++
-  }
-  assert.ok(below >= 8 && below <= 34, `below ${below}`)
-  assert.ok(ksTest(good).pValue > 0.01)
-  // 400 * 4096 numbers are 25 periods of the 2^16-state generator: the same
-  // 16 blocks, 25 times each. And a^(2^14) = 1 (mod 2^16) for a = 1 (mod 4),
-  // so x_{n + 2^14} = x_n + const, with const an odd multiple of 2^14: the
-  // block four blocks later is the same block shifted by 1/4 or 3/4, which
-  // rotates the 16 bins and leaves chi-squared unchanged. So only 4 values.
-  const xs = lcgSequence(smallLcg.a, smallLcg.c, smallLcg.m, 1, 16385)
-  assert.equal(((xs[16384] - xs[0]) % 65536 + 65536) % 16384, 0)
-  assert.equal(new Set(blockPValues('lcg16', 1, 4096, 16, 400)).size, 4)
 })

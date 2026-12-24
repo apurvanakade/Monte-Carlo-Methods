@@ -279,7 +279,7 @@ chartColors = VM.plotting.colors(vmTheme)
 // The generators and the tests live in method.js, where method.test.js
 // checks them against theory.
 import {lcgOrbit, lineSpacing, lcgBits, smallLcg, generators, drawSample, consecutiveTriples,
-  chiSquareTest, testBattery, ksStatistic, blockPValues} from "./method.js"
+  chiSquareTest, testBattery, ksStatistic} from "./method.js"
 ```
 
 ```{ojs}
@@ -869,8 +869,6 @@ The app below runs all four tests on $N$ numbers from a generator: the chi-squar
 ```{ojs}
 //| output: false
 testDefaults = ({generator: "mulberry32", bit: "first", n: 1000, k: 16, seed: 1})
-// The p-value figure further down always uses 16 bins.
-testBins = 16
 testKRange = [2, 32]
 testGeneratorKeys = ["mulberry32", "lcg16", "randu"]
 testBitOptions = new Map([["First bit", "first"], ["Last bit", "last"]])
@@ -1123,105 +1121,6 @@ d. Set *Numbers N* to 10,000. Compare the runs $Z$ with the value $\sqrt{N - 1}$
 
 The runs test catches the defect that the monobit test let through. Each test sees one kind of failure, and that is why generators are tested with many. A fixed collection of such tests, run together, is called a *battery*. A classic one is Marsaglia's *Diehard* battery [@marsaglia1995], which runs more than a dozen tests on a file of a generator's output. [Generators in practice](#sec-practice) describes the batteries in use today.
 
-### Reading a p-value {#sec-pvalues}
-
-In @exr-bits-app (a), the first bit of RANDU failed the monobit test for about one seed in 20, which is as often as fair coin flips would fail it. How should we read a failed test, then?
-
-::: {#exr-pvalue-uniform}
-## P-values are uniform
-Let $T$ be a test statistic whose distribution function $G(t) = P(T \le t)$ under $H_0$ is continuous and strictly increasing. A large value of $T$ counts against $H_0$, so the p-value of an observed $T$ is $P = 1 - G(T)$.
-
-a. Show that, under $H_0$, the p-value $P$ is uniformly distributed on $[0, 1]$.
-b. A perfect generator is put through 100 independent tests, each at level $0.05$. How many does it fail on average? What is the probability that it passes all 100?
-c. One generator fails a test with p-value $0.03$, and another with p-value $10^{-12}$. How would you treat the two cases?
-:::
-
-A p-value of $0.03$ is no evidence against a generator, only a reason to run the test again on new numbers. A p-value of $10^{-12}$ needs no second run.
-
-By (a) we can do better than run a test once: run it on many consecutive blocks of the generator's numbers, and test whether the p-values are uniform on $[0, 1]$. @fig-pvalues applies the chi-squared test with 16 bins to 400 consecutive blocks of 4,096 numbers, and shows the histogram of the 400 p-values.
-
-
-<div class="ojs-panel ojs-grid">
-
-```{ojs}
-viewof pvGenerator = Inputs.select(testGeneratorKeys, {value: "mulberry32", label: "Generator", format: key => generators[key].label})
-```
-
-</div>
-
-```{ojs}
-//| output: false
-// Fixed seed, so the same generator always draws the same histogram.
-pvBlocks = 400
-pvBlockSize = 4096
-pvBinCount = 20
-pvValues = blockPValues(pvGenerator, 1, pvBlockSize, testBins, pvBlocks)
-```
-
-::: {#fig-pvalues}
-
-<div class="ojs-chart-block ojs-svg-block">
-
-```{ojs}
-{
-  const counts = new Array(pvBinCount).fill(0)
-  for (const p of pvValues) counts[Math.min(pvBinCount - 1, Math.floor(p * pvBinCount))]++
-  const bars = []
-  let tallest = 0
-  for (let i = 0; i < pvBinCount; i++) {
-    bars.push({x1: i / pvBinCount, x2: (i + 1) / pvBinCount, count: counts[i]})
-    tallest = Math.max(tallest, counts[i])
-  }
-  const expected = pvBlocks / pvBinCount
-  const chart = Plot.plot(VM.plotting.plotOptions({
-    width, height: 280, marginLeft: 46, marginBottom: 40,
-    x: {domain: [0, 1], label: "p-value", labelAnchor: "center"},
-    y: {domain: [0, Math.max(2.2 * expected, 1.05 * tallest)], label: "blocks"},
-    marks: [
-      Plot.rectY(bars, {x1: "x1", x2: "x2", y: "count", fill: VM.plotting.alpha(chartColors.fn, 0.6), inset: 1}),
-      Plot.ruleY([expected], {stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4"})
-    ]
-  }))
-  return VM.ui.staticFigure(chart, {key: [
-    {label: "Blocks with a p-value in each interval", mark: "area", fill: VM.plotting.alpha(chartColors.fn, 0.6)},
-    {label: "Expected", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4"}
-  ]})
-}
-```
-
-```{ojs}
-{
-  let below = 0
-  const distinct = new Set()
-  for (const p of pvValues) {
-    if (p < 0.05) below++
-    distinct.add(p)
-  }
-  return VM.ui.statRow([
-    {label: "Blocks", value: pvBlocks.toLocaleString()},
-    {label: "p-value below 0.05", value: below.toLocaleString()},
-    {label: "Distinct p-values", value: distinct.size.toLocaleString()}
-  ])
-}
-```
-
-</div>
-
-P-values of the chi-squared test on 400 consecutive blocks of 4,096 numbers.
-
-:::
-
-::: {#exr-pvalue-blocks}
-## Testing the tests
-@fig-pvalues runs the chi-squared test on 400 consecutive blocks of 4,096 numbers from one generator, and counts the p-values in each of 20 intervals of width $0.05$.
-
-a. If the p-values are uniform on $[0, 1]$, how many of the 400 do you expect below $0.05$? Give a range that the count should fall in about 95% of the time, and compare it with *mulberry32* and with *RANDU*.
-b. Set *Generator* to *LCG, m = 2¹⁶*. The histogram is now a few tall spikes. How many numbers does the figure ask this generator for, and how does that compare with its period? Explain why there can be at most 16 *Distinct p-values*.
-:::
-
-In (b) there are in fact only 4 distinct p-values, not 16: the block that comes four blocks later turns out to be the same block with a constant added to every number, modulo 1, and this moves the numbers from bin to bin without changing $\chi^2$.
-
-
 ## A generator that passes {#sec-randu}
 
 Let us now put RANDU through [the app](#test-app). Its numbers pass the chi-squared test and the Kolmogorov-Smirnov test, and its first bit passes the monobit and runs tests, about as often as mulberry32 does. Its last bit is stuck at 1 (@exr-bits-app), but the low bits of every generator with a power of 2 for a modulus are poor, and we know to avoid them. By every test we have, RANDU is a good generator.
@@ -1368,7 +1267,7 @@ None of this makes a generator safe for cryptography. Passing statistical tests 
 
 - In [Random numbers from a formula](#sec-prng) we saw that a generator is a deterministic walk on a finite set of states, so it must repeat, and that a long period with uniform outputs still says nothing about independence.
 - In [Linear congruential generators](#sec-lcg) we used the Hull-Dobell theorem to read the period off $a$, $c$ and $m$, and found that the last $k$ bits of a power-of-2 LCG repeat with period only $2^k$.
-- In [Testing a generator](#sec-tests) we tested the hypothesis that a generator's numbers are independent and uniform. The chi-squared and Kolmogorov-Smirnov tests check uniformity, and the monobit and runs tests check single bits. A generator can fail by being too uniform, and since p-values are uniform under $H_0$, a perfect generator fails a test at level $0.05$ one time in twenty.
+- In [Testing a generator](#sec-tests) we tested the hypothesis that a generator's numbers are independent and uniform. The chi-squared and Kolmogorov-Smirnov tests check uniformity, and the monobit and runs tests check single bits. A generator can fail by being too uniform, and a perfect generator fails a test at level $0.05$ one time in twenty.
 - In [A generator that passes](#sec-randu) we saw RANDU pass all four tests while its triples lie on 15 planes, and return a wrong integral with standard error zero. The points of every LCG form a lattice, with at most $(d!\,m)^{1/d}$ hyperplanes in dimension $d$.
 - In [Generators in practice](#sec-practice) we saw that modern generators are tested against large batteries, and that statistical quality is not cryptographic security.
 

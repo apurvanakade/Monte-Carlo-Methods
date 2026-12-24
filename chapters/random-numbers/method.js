@@ -405,15 +405,3 @@ export function testBattery(name, seed, n, k, bit) {
     runs: runsTest(bits)
   }
 }
-
-// The chi-squared test repeated on `blocks` consecutive blocks of n numbers
-// from one stream: the upper-tail p-value of each block. From independent
-// uniform numbers these p-values are themselves uniform on [0, 1].
-export function blockPValues(name, seed, n, k, blocks) {
-  const us = drawSample(name, seed, n * blocks).us
-  const pValues = []
-  for (let b = 0; b < blocks; b++) {
-    pValues.push(chiSquareTest(us.slice(b * n, (b + 1) * n), k).upper)
-  }
-  return pValues
-}
