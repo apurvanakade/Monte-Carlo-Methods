@@ -1125,21 +1125,46 @@ The runs test catches the defect that the monobit test let through. Each test se
 
 Let us now put RANDU through [the app](#test-app). Its numbers pass the chi-squared test and the Kolmogorov-Smirnov test, and its first bit passes the monobit and runs tests, about as often as mulberry32 does. Its last bit is stuck at 1 (@exr-bits-app), but the low bits of every generator with a power of 2 for a modulus are poor, and we know to avoid them. By every test we have, RANDU is a good generator.
 
-All four tests look at the numbers one at a time, or at one bit of each. None of them looks at how consecutive numbers sit together, and we saw in @exr-rng-counter that this is where a generator can hide its worst behavior. So let us look again at @fig-randu, which plots 3,000 consecutive triples $(u_n, u_{n+1}, u_{n+2})$ of RANDU as points in the unit cube. From most directions the cloud looks as random as one could wish. Now drag it until you see the planes edge on. For comparison, @fig-mulberry-cube plots 3,000 consecutive triples of mulberry32, the generator behind these notes. Drag the cube to turn it.
+All four tests look at the numbers one at a time, or at one bit of each. None of them looks at how consecutive numbers sit together, and we saw in @exr-rng-counter that this is where a generator can hide its worst behavior. So let us look again at the cube of @fig-randu. @fig-cubes plots 3,000 consecutive triples $(u_n, u_{n+1}, u_{n+2})$ of RANDU beside 3,000 of mulberry32, the generator behind these notes, as points in the unit cube. Drag a cube to turn it. From most directions both clouds look as random as one could wish. Now click *Look along RANDU's planes*, which turns both cubes to the same view.
 
 
 ```{ojs}
 //| output: false
-mulCubePlot = VM.plotting.persistentPlot3d({height: "520px"})
-// Fixed seed, so the figure always shows the same points.
-mulCubeTriples = consecutiveTriples("mulberry32", 1, cubeTripleCount)
+// One square cube per generator, side by side.
+cubesRanduPlot = VM.plotting.persistentPlot3d({aspectRatio: 1})
+cubesMulberryPlot = VM.plotting.persistentPlot3d({aspectRatio: 1})
+// Fixed seeds, so the figure always shows the same points.
+cubesRanduTriples = consecutiveTriples("randu", 1, cubeTripleCount)
+cubesMulberryTriples = consecutiveTriples("mulberry32", 1, cubeTripleCount)
+// Draws one generator's triples, seen from the view the button last set.
+cubesDraw = (plot, triples, title) => {
+  let eye = cubeEyeGeneral
+  if (cubesTurn > 0) eye = cubeEyeAlong
+  const axis = text => ({title: {text}, range: [0, 1], tickvals: [0, 0.5, 1]})
+  return plot([
+    {x: triples.xs, y: triples.ys, z: triples.zs, type: "scatter3d", mode: "markers", showlegend: false,
+      marker: {color: chartColors.fn, size: 1.5}, hoverinfo: "skip"}
+  ], {
+    title: {text: title},
+    margin: {l: 0, r: 0, t: 40, b: 0},
+    scene: {
+      xaxis: axis("uₙ"), yaxis: axis("uₙ₊₁"), zaxis: axis("uₙ₊₂"),
+      aspectmode: "cube",
+      // Orthographic, so that parallel planes stay parallel on screen.
+      camera: {eye, projection: {type: "orthographic"}}
+    },
+    // The button resets the reader's rotation.
+    uirevision: `turn${cubesTurn}`,
+    autosize: true
+  })
+}
 ```
 
 <div class="ojs-panel">
 
 ```{ojs}
-// Turns the cube to the view that shows RANDU's planes edge on.
-viewof mulCubeTurn = {
+// Turns both cubes to the view that shows RANDU's planes edge on.
+viewof cubesTurn = {
   const button = Inputs.button("Look along RANDU's planes", {value: 0, reduce: v => v + 1})
   button.classList.add("ojs-end")
   return button
@@ -1148,38 +1173,34 @@ viewof mulCubeTurn = {
 
 </div>
 
-::: {#fig-mulberry-cube}
+<!-- One chart block per panel, which lets the chart shrink with its
+layout-ncol column. -->
+
+:::: {#fig-cubes}
+
+::: {layout-ncol=2}
 
 <div class="ojs-chart-block">
 
 ```{ojs}
-{
-  let eye = cubeEyeGeneral
-  if (mulCubeTurn > 0) eye = cubeEyeAlong
-  const axis = title => ({title: {text: title}, range: [0, 1], tickvals: [0, 0.5, 1]})
-  return mulCubePlot([
-    {x: mulCubeTriples.xs, y: mulCubeTriples.ys, z: mulCubeTriples.zs, type: "scatter3d", mode: "markers", showlegend: false,
-      marker: {color: chartColors.fn, size: 1.8}, hoverinfo: "skip"}
-  ], {
-    margin: {l: 0, r: 0, t: 0, b: 0},
-    scene: {
-      xaxis: axis("uₙ"), yaxis: axis("uₙ₊₁"), zaxis: axis("uₙ₊₂"),
-      aspectmode: "cube",
-      // Orthographic, so that parallel planes stay parallel on screen.
-      camera: {eye, projection: {type: "orthographic"}}
-    },
-    // The button resets the reader's rotation.
-    uirevision: `turn${mulCubeTurn}`,
-    autosize: true
-  })
-}
+cubesDraw(cubesRanduPlot, cubesRanduTriples, "RANDU")
 ```
 
 </div>
 
-Consecutive triples $(u_n, u_{n+1}, u_{n+2})$ of mulberry32.
+<div class="ojs-chart-block">
+
+```{ojs}
+cubesDraw(cubesMulberryPlot, cubesMulberryTriples, "mulberry32")
+```
+
+</div>
 
 :::
+
+Consecutive triples $(u_n, u_{n+1}, u_{n+2})$ of RANDU and of mulberry32.
+
+::::
 
 ::: {#exr-randu-planes}
 ## Fifteen planes
@@ -1191,7 +1212,7 @@ $$9\,u_n - 6\,u_{n+1} + u_{n+2} = k$$
 for some integer $k$.
 c. Each of $u_n, u_{n+1}, u_{n+2}$ lies strictly between 0 and 1. Which integers $k$ are possible? On how many planes do the triples lie?
 d. Find the distance between two neighboring planes $9x - 6y + z = k$ and $9x - 6y + z = k + 1$.
-e. Turn @fig-randu until you see the planes edge on, and count them. Then click *Look along RANDU's planes* in @fig-mulberry-cube.
+e. Click *Look along RANDU's planes* in @fig-cubes and count the planes of RANDU. What do you see in the cube of mulberry32?
 :::
 
 You should find that $k$ runs from $-5$ to $9$: the triples of RANDU lie on $15$ parallel planes, a distance $1/\sqrt{118} \approx 0.092$ apart. Between the planes there are wide slabs of the cube that no triple ever enters, however long we run the generator. Does this matter in a computation? It depends on the computation, exactly as the principle at the top of the chapter says.
