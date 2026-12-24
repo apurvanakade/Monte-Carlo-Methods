@@ -1274,18 +1274,6 @@ All three generators have full period, yet one of them spreads its points far be
 The points $(u_n, u_{n+1}, \ldots, u_{n+d-1})$ formed by $d$ consecutive outputs of a linear congruential generator with modulus $m$ all lie on at most $(d!\,m)^{1/d}$ parallel hyperplanes [@marsaglia1968].
 :::
 
-::: {#exr-marsaglia}
-## Random numbers fall mainly in the planes
-By @thm-marsaglia, the points formed by $d$ consecutive outputs of a linear congruential generator with modulus $m$ lie on at most $(d!\,m)^{1/d}$ parallel hyperplanes.
-
-a. Evaluate the bound for $m = 2^{31}$ and $d = 3$, and compare it with RANDU's 15 planes. Is the bound a guarantee of quality?
-b. Evaluate the bound for $m = 2^{32}$ and $d = 10$.
-c. A grid with $m = 2^{32}$ points in dimension 10 has $m^{1/10}$ points along each axis. Compare this with (b). What does the comparison say about using a 32-bit LCG for a 10-dimensional integral?
-d. Repeat (b) for $m = 2^{64}$.
-:::
-
-You should find about 2,344 planes for $d = 3$, so RANDU falls short of what its modulus allows by a factor of more than 150. In dimension 10 a 32-bit generator can have at most 41 hyperplanes, the same order as the 9 points per axis of a grid. We met this in [the last chapter](../estimating-integrals/) as the curse of dimensionality: in high dimension, the points of a small LCG are spread scarcely better than a grid. With $m = 2^{64}$ the count rises only to 382.
-
 ::: {#rem-spectral .remark}
 ## The spectral test
 The widest gap between neighboring hyperplanes, over all the families of parallel hyperplanes that hold the points, measures how coarse the lattice is in dimension $d$. Computing it for the first few dimensions $d = 2, 3, 4, \ldots$ is called the *spectral test*, and it is the standard way to choose the multiplier of an LCG [@knuth1997, sec. 3.3.4]. The tile *Largest gap* in [the app](#lcg-app) is the spectral test in dimension 2, and $1/\sqrt{118}$ is RANDU's result in dimension 3. Unlike the tests of the last section, it is not a statistical test: it uses the formula of the generator, not a sample of its output.
