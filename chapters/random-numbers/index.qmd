@@ -621,20 +621,30 @@ d. What sequence of heads and tails does the coin above produce?
 
 Only the leading bits enjoy the long period. So libraries built on an LCG return only its leading bits: Java's `java.util.Random`, for example, keeps a state of 48 bits and hands out at most the top 32 of them.
 
-We found this defect because we knew where to look. How do we find defects that we haven't thought of?
-
+Next, we need a general framework for detecting patterns in seemingly random sequences.
 
 ## Testing a generator {#sec-tests}
 
-We cannot prove that a sequence of numbers is random, since ours is not. What we can do is try to catch it. Take some quantity $T$ computed from the numbers, a *test statistic*, whose distribution we know when the numbers really are independent and uniform. Then compute $T$ from the generator's numbers. If the value lands where that distribution says it almost never should, we have caught the generator.
+We cannot prove that a sequence of numbers is random; we can only disprove it, with a hypothesis test.
 
-We have in fact done this already. The circle estimator of [Estimating $\pi$](../estimating-pi/) computes $\hat\pi_N$ from $2N$ numbers, and we know both its mean $\pi$ and its standard error. Had [its app](../estimating-pi/#pi-app) reported an estimate ten standard errors away from $\pi$, we would have blamed the generator, not the mathematics.
+::: {#def-generator-test}
+## Test of a generator
+A *test* of a generator on its numbers $u_1, \ldots, u_N$ has three parts.
 
-::: {.callout-important title="A test is a Monte Carlo experiment with a known answer"}
-To test a generator, use its numbers to estimate a quantity that we can also compute exactly, and measure the error in standard errors.
+- The *null hypothesis* $H_0$: the numbers $u_1, \ldots, u_N$ are independent and uniform on $[0, 1)$.
+- A *test statistic* $T = T(u_1, \ldots, u_N)$ whose distribution under $H_0$ is known.
+- The *p-value*: the probability, under $H_0$, of a value of $T$ at least as extreme as the one observed.
+
+The generator *fails* the test at level $\alpha$ if the p-value is below $\alpha$, and *passes* it otherwise. We use $\alpha = 0.05$ throughout.
 :::
 
-The usual language for this is that of hypothesis testing. The *null hypothesis* $H_0$ says that the numbers are independent and uniform on $[0, 1)$. The *p-value* of an observed statistic is the probability, under $H_0$, of a value at least as extreme as the one observed. A test *at level* $\alpha$ rejects $H_0$ when the p-value is below $\alpha$; we use $\alpha = 0.05$ throughout.
+We have met one such statistic already. The circle estimator $\hat\pi_N$ of [Estimating $\pi$](../estimating-pi/) is computed from $2N$ numbers, and under $H_0$ it is approximately normal with mean $\pi$ and standard error $\sqrt{\pi(4 - \pi)/N}$.
+
+::: {.callout-important title="A test is a Monte Carlo experiment with a known answer"}
+Let $\hat\theta_N$ be a Monte Carlo estimator of a quantity $\theta$ that we know exactly, with known standard error $\text{SE}(\hat\theta_N)$. Under $H_0$, for large $N$,
+$$Z = \frac{\hat\theta_N - \theta}{\text{SE}(\hat\theta_N)}$$
+is approximately standard normal. So $Z$ is a test statistic, with two-sided p-value $P(|N(0, 1)| \ge |Z|)$: the generator fails at level $0.05$ when $|Z| > 1.96$.
+:::
 
 The app below draws $N$ numbers from a generator and runs four tests on them, which the rest of this section explains one at a time. The first and the last test the numbers $u_n$ themselves. The middle two test a single binary digit of each number, either the first or the last, chosen by *Bit tested*. The chart shows how many of the numbers fall in each of 16 equal bins.
 
