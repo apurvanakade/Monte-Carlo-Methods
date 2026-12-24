@@ -634,7 +634,7 @@ We define four tests, and then [run them](#sec-test-app) on three generators. Ea
 Divide $[0, 1)$ into $k$ bins of equal width, and let $O_i$ be the number of $u_1, \ldots, u_N$ that fall in bin $i$. Under $H_0$ each bin expects $N/k$ numbers. The *chi-squared statistic* is
 $$\chi^2 = \sum_{i=1}^{k} \frac{(O_i - N/k)^2}{N/k}.$$
 
-The app below computes $\chi^2$ for $N$ numbers from a generator. The upper chart shows the count $O_i$ of each bin against the expected count $N/k$, and the lower chart shows the term $(O_i - N/k)^2/(N/k)$ that each bin adds to $\chi^2$. Click *New seed* to see how much $\chi^2$ changes from one sample to the next.
+The app below computes $\chi^2$ for $N$ numbers from a generator. The upper chart shows the count $O_i$ of each bin against the expected count $N/k$, the dashed line. The lower chart shows what each bin contributes to $\chi^2$: the squared distance of its count from the dashed line, divided by $N/k$. A bin far from the dashed line above has a tall bar below, and $\chi^2$ is the sum of the heights of the lower bars. Click *New seed* to see how much $\chi^2$ changes from one sample to the next.
 
 
 ```{ojs}
@@ -643,11 +643,11 @@ chiDefaults = ({generator: "mulberry32", n: 100, k: 8, seed: 1})
 chiGeneratorKeys = ["mulberry32", "lcg16", "randu"]
 chiKOptions = [2, 4, 8, 16]
 
-chiTraceOptions = ["Count in each bin", "Expected count", "Term of chi-squared"]
+chiTraceOptions = ["Count in each bin", "Expected count", "Contribution to χ²"]
 chiTraceColors = new Map([
   ["Count in each bin", chartColors.fn],
   ["Expected count", chartColors.ink],
-  ["Term of chi-squared", chartColors.warn]
+  ["Contribution to χ²", chartColors.warn]
 ])
 ```
 
@@ -730,8 +730,8 @@ viewof chiN = Inputs.range([10, 5000], {label: "Numbers N", step: 10, value: VM.
 
 ```{ojs}
 {
-  // Two charts over one axis of bins: the counts above (y), the terms of the
-  // statistic below (y2).
+  // Two charts over one axis of bins: the counts above (y), and below (y2)
+  // what each bin adds to the statistic.
   const expected = chiResult.expected
   const centers = [], widths = []
   for (let i = 0; i < chiK; i++) {
@@ -750,15 +750,15 @@ viewof chiN = Inputs.range([10, 5000], {label: "Numbers N", step: 10, value: VM.
     data.push({x: [0, 1], y: [expected, expected], type: "scatter", mode: "lines", name: "Expected count", showlegend: false,
       line: {color: chartColors.ink, width: 1.5, dash: "dash"}, hoverinfo: "skip"})
   }
-  if (chiShow.has("Term of chi-squared")) {
-    data.push({x: centers, y: chiResult.terms, width: widths, type: "bar", name: "Term of chi-squared", showlegend: false,
-      yaxis: "y2", marker: {color: VM.plotting.alpha(chartColors.warn, 0.7)}, hovertemplate: "term %{y:.2f}<extra></extra>"})
+  if (chiShow.has("Contribution to χ²")) {
+    data.push({x: centers, y: chiResult.terms, width: widths, type: "bar", name: "Contribution to χ²", showlegend: false,
+      yaxis: "y2", marker: {color: VM.plotting.alpha(chartColors.warn, 0.7)}, hovertemplate: "adds %{y:.2f} to χ²<extra></extra>"})
   }
 
   return chiPlot(data, {
     xaxis: {range: [0, 1], title: "u", anchor: "y2", zeroline: false, fixedrange: true},
     yaxis: {domain: [0.48, 1], range: [0, 1.15 * top], title: "count", zeroline: false, fixedrange: true},
-    yaxis2: {domain: [0, 0.36], rangemode: "tozero", title: "term", zeroline: false, fixedrange: true},
+    yaxis2: {domain: [0, 0.36], rangemode: "tozero", title: "(O<sub>i</sub> − N/k)<sup>2</sup> / (N/k)", zeroline: false, fixedrange: true},
     bargap: 0,
     uirevision: `k${chiK}`,
     autosize: true
@@ -781,10 +781,10 @@ viewof chiTraces = {
   return VM.ui.statRow([
     {label: "Expected N/k", value: chiResult.expected.toLocaleString(),
       title: "the number of points each bin expects when the numbers are uniform"},
-    {label: "Largest term", value: largest.toFixed(2),
-      title: "the largest of the k terms (O − N/k)² / (N/k)"},
+    {label: "Largest contribution", value: largest.toFixed(2),
+      title: "the tallest bar of the lower chart: the largest of the k values (O − N/k)² / (N/k)"},
     {label: "Chi-squared", value: chiResult.statistic.toFixed(2),
-      title: "the sum of the k terms"},
+      title: "the sum of the bars of the lower chart"},
     {label: "p-value", value: chiResult.upper.toFixed(3),
       title: "the probability that a chi-squared variable with k − 1 degrees of freedom is at least this large"}
   ])
