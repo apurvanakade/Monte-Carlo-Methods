@@ -279,7 +279,7 @@ chartColors = VM.plotting.colors(vmTheme)
 // The generators and the tests live in method.js, where method.test.js
 // checks them against theory.
 import {lcgOrbit, lineSpacing, lcgBits, smallLcg, generators, drawSample, consecutiveTriples,
-  testBattery, ksStatistic, blockPValues} from "./method.js"
+  chiSquareTest, testBattery, ksStatistic, blockPValues} from "./method.js"
 ```
 
 ```{ojs}
@@ -633,6 +633,179 @@ We define four tests, and then [run them](#sec-test-app) on three generators. Ea
 
 Divide $[0, 1)$ into $k$ bins of equal width, and let $O_i$ be the number of $u_1, \ldots, u_N$ that fall in bin $i$. Under $H_0$ each bin expects $N/k$ numbers. The *chi-squared statistic* is
 $$\chi^2 = \sum_{i=1}^{k} \frac{(O_i - N/k)^2}{N/k}.$$
+
+The app below computes $\chi^2$ for $N$ numbers from a generator. The upper chart shows the count $O_i$ of each bin against the expected count $N/k$, and the lower chart shows the term $(O_i - N/k)^2/(N/k)$ that each bin adds to $\chi^2$. Click *New seed* to see how much $\chi^2$ changes from one sample to the next.
+
+
+```{ojs}
+//| output: false
+chiDefaults = ({generator: "mulberry32", n: 100, k: 8, seed: 1})
+chiGeneratorKeys = ["mulberry32", "lcg16", "randu"]
+chiNOptions = [20, 100, 1000, 10000]
+chiKOptions = [2, 4, 8, 16]
+
+chiTraceOptions = ["Count in each bin", "Expected count", "Term of chi-squared"]
+chiTraceColors = new Map([
+  ["Count in each bin", chartColors.fn],
+  ["Expected count", chartColors.ink],
+  ["Term of chi-squared", chartColors.warn]
+])
+```
+
+
+<div class="vm-app" id="chi-app">
+
+<div class="ojs-panel ojs-grid">
+
+```{ojs}
+// The URL holds each choice by its key; an unknown value falls back.
+viewof chiGenerator = {
+  let initial = chiDefaults.generator
+  const param = String(VM.ui.urlParam("chi_gen", chiDefaults.generator))
+  for (const key of chiGeneratorKeys) {
+    if (key === param) initial = key
+  }
+  return Inputs.select(chiGeneratorKeys, {value: initial, label: "Generator", format: key => generators[key].label})
+}
+```
+
+```{ojs}
+viewof chiN = {
+  let initial = chiDefaults.n
+  const param = Number(VM.ui.urlParam("chi_n", chiDefaults.n))
+  for (const option of chiNOptions) {
+    if (option === param) initial = option
+  }
+  return Inputs.select(chiNOptions, {value: initial, label: "Numbers N", format: n => n.toLocaleString()})
+}
+```
+
+```{ojs}
+viewof chiK = {
+  let initial = chiDefaults.k
+  const param = Number(VM.ui.urlParam("chi_k", chiDefaults.k))
+  for (const option of chiKOptions) {
+    if (option === param) initial = option
+  }
+  return Inputs.select(chiKOptions, {value: initial, label: "Bins k"})
+}
+```
+
+```{ojs}
+// Starts the generator from a fresh seed. The first draw (on page load) uses
+// the seed in the URL, so a shared link reproduces the same numbers.
+viewof chiRedraw = {
+  const button = Inputs.button("New seed", {value: 0, reduce: v => v + 1})
+  button.classList.add("ojs-end")
+  return button
+}
+```
+
+</div>
+
+
+```{ojs}
+//| output: false
+chiSeed = {
+  if (chiRedraw === 0) return VM.ui.urlParam("chi_seed", chiDefaults.seed)
+  return Math.floor(Math.random() * 1e9)
+}
+```
+
+```{ojs}
+//| output: false
+// The counts, the terms and their sum, for N numbers from this generator and seed.
+chiResult = chiSquareTest(drawSample(chiGenerator, chiSeed, chiN).us, chiK)
+```
+
+```{ojs}
+//| output: false
+chiPlot = VM.plotting.persistentPlot({height: "440px"})
+```
+
+```{ojs}
+//| output: false
+chiShow = new Set(chiTraces)
+```
+
+<div class="ojs-chart-block">
+
+```{ojs}
+{
+  // Two charts over one axis of bins: the counts above (y), the terms of the
+  // statistic below (y2).
+  const expected = chiResult.expected
+  const centers = [], widths = []
+  for (let i = 0; i < chiK; i++) {
+    centers.push((i + 0.5) / chiK)
+    widths.push(0.9 / chiK)
+  }
+  let top = expected
+  for (const count of chiResult.counts) top = Math.max(top, count)
+
+  const data = []
+  if (chiShow.has("Count in each bin")) {
+    data.push({x: centers, y: chiResult.counts, width: widths, type: "bar", name: "Count in each bin", showlegend: false,
+      marker: {color: VM.plotting.alpha(chartColors.fn, 0.7)}, hovertemplate: "count %{y}<extra></extra>"})
+  }
+  if (chiShow.has("Expected count")) {
+    data.push({x: [0, 1], y: [expected, expected], type: "scatter", mode: "lines", name: "Expected count", showlegend: false,
+      line: {color: chartColors.ink, width: 1.5, dash: "dash"}, hoverinfo: "skip"})
+  }
+  if (chiShow.has("Term of chi-squared")) {
+    data.push({x: centers, y: chiResult.terms, width: widths, type: "bar", name: "Term of chi-squared", showlegend: false,
+      yaxis: "y2", marker: {color: VM.plotting.alpha(chartColors.warn, 0.7)}, hovertemplate: "term %{y:.2f}<extra></extra>"})
+  }
+
+  return chiPlot(data, {
+    xaxis: {range: [0, 1], title: "u", anchor: "y2", zeroline: false, fixedrange: true},
+    yaxis: {domain: [0.48, 1], range: [0, 1.15 * top], title: "count", zeroline: false, fixedrange: true},
+    yaxis2: {domain: [0, 0.36], rangemode: "tozero", title: "term", zeroline: false, fixedrange: true},
+    bargap: 0,
+    uirevision: `n${chiN}k${chiK}`,
+    autosize: true
+  })
+}
+```
+
+```{ojs}
+viewof chiTraces = {
+  const items = []
+  for (const label of chiTraceOptions) items.push({label, color: chiTraceColors.get(label)})
+  return VM.ui.legendOverlay(items, {value: chiTraceOptions})
+}
+```
+
+```{ojs}
+{
+  let largest = 0
+  for (const term of chiResult.terms) largest = Math.max(largest, term)
+  return VM.ui.statRow([
+    {label: "Expected N/k", value: chiResult.expected.toLocaleString(),
+      title: "the number of points each bin expects when the numbers are uniform"},
+    {label: "Largest term", value: largest.toFixed(2),
+      title: "the largest of the k terms (O − N/k)² / (N/k)"},
+    {label: "Chi-squared", value: chiResult.statistic.toFixed(2),
+      title: "the sum of the k terms"}
+  ])
+}
+```
+
+</div>
+
+</div>
+
+
+```{ojs}
+//| output: false
+chiUrlSync = VM.ui.syncUrlParams({
+  chi_gen: [chiGenerator, chiDefaults.generator],
+  chi_n: [chiN, chiDefaults.n],
+  chi_k: [chiK, chiDefaults.k],
+  chi_seed: [chiSeed, chiDefaults.seed]
+})
+```
+
 
 ::: {#exr-chi-mean}
 ## The chi-squared statistic

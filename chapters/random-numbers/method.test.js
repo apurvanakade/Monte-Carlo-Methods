@@ -187,6 +187,7 @@ test('chiSquareTest: exact on a hand example, and mean k - 1 over many samples',
   // Counts 3, 1 in two bins of expected 2: (1 + 1) / 2 = 1.
   const hand = chiSquareTest([0.1, 0.2, 0.3, 0.7], 2)
   assert.deepEqual(hand.counts, [3, 1])
+  assert.deepEqual(hand.terms, [0.5, 0.5])
   assert.equal(hand.statistic, 1)
   assert.equal(hand.dof, 1)
   // E[chi^2] = k - 1 exactly; its variance is close to 2(k - 1), so the mean
