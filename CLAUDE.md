@@ -119,7 +119,7 @@ Usage analytics only (Google Analytics 4): no ads signals, no remarketing, no Go
 
 ## Writing an app
 
-Apps live in the chapter that explains them: `chapters/estimating-pi/index.qmd` is the simplest reference. Every chapter except the introduction pages has one to four; `estimating-integrals/`, `random-numbers/` and `metropolis-hastings/` are good further references. Every page already has `VM`, math.js, Plotly and the mathviz stylesheet, so no script tags. Start from an existing app or mathviz's [starter pages](https://github.com/apurvanakade/mathviz/tree/main/starter) and [docs](https://apurvanakade.github.io/mathviz/).
+Apps live in the chapter that explains them: `chapters/estimating-pi/index.qmd` is the simplest reference. Every chapter except the introduction pages has one to five; `estimating-integrals/`, `random-numbers/` and `metropolis-hastings/` are good further references. Every page already has `VM`, math.js, Plotly and the mathviz stylesheet, so no script tags. Start from an existing app or mathviz's [starter pages](https://github.com/apurvanakade/mathviz/tree/main/starter) and [docs](https://apurvanakade.github.io/mathviz/).
 
 - **Wrapper**: the app's controls, readouts and main chart go in `<div class="vm-app" id="<name>-app">`. That block is what `chapters/<slug>/?embed=<name>-app` shows alone, and what Share offers as an `<iframe>`.
 - **Names**: OJS cell names and URL parameters are page-wide and several apps can share a chapter, so prefix every one with the app's name (`pi`, `buffon`, ...). A page-wide name defined twice is an OJS error.
