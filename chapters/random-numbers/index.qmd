@@ -627,9 +627,150 @@ Next, we need a general framework for detecting patterns in seemingly random seq
 
 We treat a generator's output $u_1, \ldots, u_N$ as data, and test the null hypothesis $H_0$ that it is a sample of independent uniform numbers on $[0, 1)$. A test can reject this hypothesis but never confirm it. So no generator is proved random: we trust one only after many different tests have failed to reject it.
 
-Each test below is a statistic $T(u_1, \ldots, u_N)$ whose distribution under $H_0$ is known. The generator *fails* the test if the p-value of the observed $T$ is below $0.05$, the level we use throughout, and *passes* it otherwise.
+We define four tests, and then [run them](#sec-test-app) on three generators. Each test is a statistic $T(u_1, \ldots, u_N)$ whose distribution under $H_0$ is known. The generator *fails* the test if the p-value of the observed $T$ is below $0.05$, the level we use throughout, and *passes* it otherwise.
 
-The app below runs four tests on $N$ numbers from a generator: the chi-squared and Kolmogorov-Smirnov tests on the numbers $u_n$ themselves, and the monobit and runs tests on one binary digit of each number, the first or the last, chosen by *Bit tested*. The chart shows how many of the numbers fall in each of 16 equal bins.
+### Uniformity: the chi-squared test {#sec-chi}
+
+Divide $[0, 1)$ into $k$ bins of equal width, and let $O_i$ be the number of $u_1, \ldots, u_N$ that fall in bin $i$. Under $H_0$ each bin expects $N/k$ numbers. The *chi-squared statistic* is
+$$\chi^2 = \sum_{i=1}^{k} \frac{(O_i - N/k)^2}{N/k}.$$
+
+::: {#exr-chi-mean}
+## The chi-squared statistic
+Let $u_1, \ldots, u_N$ be independent and uniform on $[0, 1)$. Divide $[0, 1)$ into $k$ bins of equal width, let $O_i$ be the number of $u_j$ that fall in bin $i$, and let $\chi^2 = \sum_{i=1}^k (O_i - N/k)^2 / (N/k)$.
+
+a. What is the distribution of a single count $O_i$? Find its mean and variance.
+b. Show that $\mathbb{E}[\chi^2] = k - 1$, for every $N$.
+c. Are the counts $O_1, \ldots, O_k$ independent?
+d. Take $k = 2$. Show that $\chi^2 = Z^2$, where $Z = (O_1 - N/2)/\sqrt{N/4}$ is the standardized count of the first bin. What is the approximate distribution of $Z$ for large $N$?
+:::
+
+With two bins there is one free count, because $O_2 = N - O_1$, and by (d) $\chi^2$ is the square of one approximately standard normal variable. With $k$ bins there are $k - 1$ free counts, and $\chi^2$ behaves like a sum of $k - 1$ such squares: the *chi-squared distribution with $k - 1$ degrees of freedom*, whose mean is the $k - 1$ of (b).
+
+::: {#thm-pearson}
+## Pearson
+Under $H_0$, as $N \to \infty$ the distribution of $\chi^2$ converges to the chi-squared distribution with $k - 1$ degrees of freedom [@pearson1900].
+:::
+
+A chi-squared variable with 15 degrees of freedom exceeds $25.0$ with probability $0.05$. So with $k = 16$ bins the test at level $0.05$ rejects when $\chi^2 > 25.0$. The approximation needs $N/k \ge 5$ or so.
+
+### Single bits: the monobit and runs tests {#sec-bits}
+
+Take one binary digit from each number, the first or the last, to get a sequence of bits $B_1, \ldots, B_N$. Under $H_0$ these are independent fair coin flips. The *monobit test* counts the ones, $S = B_1 + \cdots + B_N$.
+
+::: {#exr-monobit}
+## The monobit test
+Let $B_1, \ldots, B_N$ be independent bits, each 0 or 1 with probability $1/2$, and let $S = B_1 + \cdots + B_N$ be the number of ones.
+
+a. Find the mean and variance of $S$, and write down the standardized count $Z$, which is approximately standard normal for large $N$.
+b. For which values of $Z$ does the two-sided test at level $0.05$ reject?
+:::
+
+The monobit test cannot see the order of the bits. The *runs test* can. A *run* is a maximal block of equal consecutive bits: the sequence $0011100110$ has the five runs $00$, $111$, $00$, $11$, $0$. Too few runs means the bits stick together, and too many means they alternate too eagerly.
+
+::: {#exr-runs}
+## The runs test
+Let $B_1, \ldots, B_N$ be independent bits, each 0 or 1 with probability $1/2$. For $1 \le i \le N - 1$ let $C_i = 1$ if $B_{i+1} \ne B_i$ and $C_i = 0$ otherwise, and let $R$ be the number of runs in the sequence.
+
+a. Show that $R = 1 + \sum_{i=1}^{N-1} C_i$.
+b. Show that each $C_i$ is 0 or 1 with probability $1/2$.
+c. $C_i$ and $C_{i+1}$ both depend on the bit $B_{i+1}$. Show that they are independent all the same, by computing $P(C_i = 1, C_{i+1} = 1)$. Would this still hold if the bits were 1 with probability $p \ne 1/2$?
+d. In fact $C_1, \ldots, C_{N-1}$ are mutually independent. Use this to find $\mathbb{E}[R]$ and $\text{Var}(R)$, and write down the standardized number of runs $Z$.
+e. Compute $R$ and $Z$ for the alternating sequence $0, 1, 0, 1, \ldots$ of length $N$.
+:::
+
+### The whole distribution: the Kolmogorov-Smirnov test {#sec-ks}
+
+The chi-squared test depends on a choice of bins, and it forgets where in its bin each number fell. The Kolmogorov-Smirnov test compares the whole distribution of the sample with the uniform distribution, with nothing to choose.
+
+::: {#def-ecdf}
+## Empirical distribution function
+The *empirical distribution function* of the numbers $u_1, \ldots, u_N$ is
+$$F_N(x) = \frac{\text{number of } u_i \le x}{N}.$$
+:::
+
+It is a staircase that climbs by $1/N$ at each sample point. If the numbers are uniform on $[0, 1)$, the staircase should stay close to the distribution function $F(x) = x$ of the uniform distribution, the diagonal in @fig-ks. The *Kolmogorov-Smirnov statistic* is the largest gap between the two:
+$$D_N = \sup_{0 \le x \le 1} |F_N(x) - x|.$$
+
+
+```{ojs}
+//| output: false
+// 20 numbers from mulberry32, and the largest gap between their empirical
+// CDF and the diagonal.
+ksFigSample = drawSample("mulberry32", 3, 20).us
+ksFigStat = ksStatistic(ksFigSample)
+```
+
+::: {#fig-ks}
+
+```{ojs}
+{
+  const n = ksFigStat.sorted.length
+  const steps = [{x: 0, y: 0}]
+  for (let i = 0; i < n; i++) steps.push({x: ksFigStat.sorted[i], y: (i + 1) / n})
+  steps.push({x: 1, y: 1})
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width: Math.min(width, 520), height: Math.min(width, 520) * 0.8, marginLeft: 46, marginBottom: 40,
+    x: {domain: [0, 1], label: "x", labelAnchor: "center"},
+    y: {domain: [0, 1], label: null},
+    marks: [
+      Plot.line([{x: 0, y: 0}, {x: 1, y: 1}], {x: "x", y: "y", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4"}),
+      Plot.line(steps, {x: "x", y: "y", curve: "step-after", stroke: chartColors.fn, strokeWidth: 2}),
+      Plot.ruleX([ksFigStat], {x: "at", y1: "below", y2: "above", stroke: chartColors.alt, strokeWidth: 3})
+    ]
+  }))
+  return VM.ui.staticFigure(chart, {key: [
+    {label: "Empirical distribution function", stroke: chartColors.fn, strokeWidth: 2},
+    {label: "F(x) = x", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4"},
+    {label: "Largest gap", stroke: chartColors.alt, strokeWidth: 3}
+  ]})
+}
+```
+
+The empirical distribution function of 20 numbers.
+
+:::
+
+::: {#exr-ks-compute}
+## Computing the statistic
+Let $F_N$ be the empirical distribution function of $u_1, \ldots, u_N \in [0, 1)$ (@def-ecdf), and let $D_N = \sup_{0 \le x \le 1} |F_N(x) - x|$. Write $u_{(1)} \le u_{(2)} \le \cdots \le u_{(N)}$ for the numbers sorted in increasing order.
+
+a. Sketch $F_5$ for the five numbers $0.23,\ 0.67,\ 0.12,\ 0.89,\ 0.45$.
+b. Between two neighboring sample points $F_N$ is constant and $x$ increases. Use this to explain why the largest gap is reached at a sample point, either just before the jump there or just after it.
+c. Deduce that
+$$D_N = \max_{1 \le i \le N} \max\left(\frac{i}{N} - u_{(i)},\ u_{(i)} - \frac{i - 1}{N}\right).$$
+d. Compute $D_5$ for the five numbers of (a).
+:::
+
+So the supremum over all $x$ is a maximum over $2N$ numbers, which a computer finds by sorting. The distribution of $D_N$ under $H_0$ is due to Kolmogorov.
+
+::: {#thm-kolmogorov}
+## Kolmogorov
+Under $H_0$, for every $z > 0$,
+$$P\left(\sqrt{N}\, D_N > z\right) \longrightarrow 2\sum_{j=1}^{\infty} (-1)^{j-1} e^{-2 j^2 z^2} \qquad \text{as } N \to \infty$$
+[@kolmogorov1933].
+:::
+
+::: {#exr-ks-critical}
+## Critical values
+Let $D_N$ be the Kolmogorov-Smirnov statistic of $N$ independent uniform numbers. By @thm-kolmogorov, for large $N$ the probability $P(\sqrt{N}\,D_N > z)$ is approximately $2\sum_{j \ge 1} (-1)^{j-1} e^{-2j^2z^2}$.
+
+a. Keep only the first term of the series, and solve for the value $z_\alpha$ that $\sqrt{N}\,D_N$ exceeds with probability $\alpha$.
+b. Evaluate $z_{0.05}$ and $z_{0.01}$.
+c. How large is the second term of the series at $z = z_{0.05}$? Was it safe to drop it?
+d. The test rejects when $D_N > z_\alpha/\sqrt{N}$. So the gap between $F_N$ and the diagonal shrinks like $N^{-1/2}$. Fix a point $x$. Of what probability is $F_N(x)$ a Monte Carlo estimate, and what is its standard error? Can you now explain the rate?
+e. For the five numbers of @exr-ks-compute, compute $\sqrt{N}\,D_N$. Do they pass the test at level $0.05$?
+:::
+
+So the test at level $0.05$ rejects when $\sqrt{N}\,D_N > z_{0.05} \approx 1.36$. Part (d) explains the rate $N^{-1/2}$: at each $x$, the value $F_N(x)$ is a Monte Carlo estimate of the probability $P(U \le x) = x$, an average of $N$ indicators with standard error $\sqrt{x(1 - x)/N}$. The Kolmogorov-Smirnov statistic checks all of these estimates at once.
+
+::: {#rem-ks-free .remark}
+## Other distributions
+The test is not special to the uniform distribution. To test whether $X_1, \ldots, X_N$ come from a continuous distribution function $F$, compare their empirical distribution function with $F$. The limit in @thm-kolmogorov is the same for every continuous $F$, because the numbers $F(X_i)$ are uniform on $[0, 1]$ exactly when the $X_i$ have distribution function $F$. That fact, read backwards, is the subject of [Inverse transform sampling](../inverse-transform/).
+:::
+
+### Running the tests {#sec-test-app}
+
+The app below runs all four tests on $N$ numbers from a generator: the chi-squared and Kolmogorov-Smirnov tests on the numbers $u_n$ themselves, and the monobit and runs tests on one binary digit of each number, the first or the last, chosen by *Bit tested*. The chart shows how many of the numbers fall in each of 16 equal bins.
 
 
 ```{ojs}
@@ -804,30 +945,6 @@ testUrlSync = VM.ui.syncUrlParams({
 ```
 
 
-### Uniformity: the chi-squared test {#sec-chi}
-
-Divide $[0, 1)$ into $k$ bins of equal width, and let $O_i$ be the number of $u_1, \ldots, u_N$ that fall in bin $i$. Under $H_0$ each bin expects $N/k$ numbers. The *chi-squared statistic* is
-$$\chi^2 = \sum_{i=1}^{k} \frac{(O_i - N/k)^2}{N/k}.$$
-
-::: {#exr-chi-mean}
-## The chi-squared statistic
-Let $u_1, \ldots, u_N$ be independent and uniform on $[0, 1)$. Divide $[0, 1)$ into $k$ bins of equal width, let $O_i$ be the number of $u_j$ that fall in bin $i$, and let $\chi^2 = \sum_{i=1}^k (O_i - N/k)^2 / (N/k)$.
-
-a. What is the distribution of a single count $O_i$? Find its mean and variance.
-b. Show that $\mathbb{E}[\chi^2] = k - 1$, for every $N$.
-c. Are the counts $O_1, \ldots, O_k$ independent?
-d. Take $k = 2$. Show that $\chi^2 = Z^2$, where $Z = (O_1 - N/2)/\sqrt{N/4}$ is the standardized count of the first bin. What is the approximate distribution of $Z$ for large $N$?
-:::
-
-With two bins there is one free count, because $O_2 = N - O_1$, and by (d) $\chi^2$ is the square of one approximately standard normal variable. With $k$ bins there are $k - 1$ free counts, and $\chi^2$ behaves like a sum of $k - 1$ such squares: the *chi-squared distribution with $k - 1$ degrees of freedom*, whose mean is the $k - 1$ of (b).
-
-::: {#thm-pearson}
-## Pearson
-Under $H_0$, as $N \to \infty$ the distribution of $\chi^2$ converges to the chi-squared distribution with $k - 1$ degrees of freedom [@pearson1900].
-:::
-
-A chi-squared variable with 15 degrees of freedom exceeds $25.0$ with probability $0.05$. So with $k = 16$ bins the test at level $0.05$ rejects when $\chi^2 > 25.0$. The approximation needs $N/k \ge 5$ or so.
-
 ::: {#exr-chi-app}
 ## Too good to be true
 In [the app](#test-app), the tile *Chi-squared (p)* shows the statistic $\chi^2$ of the $k = 16$ bin counts, followed in brackets by its p-value: the probability that a chi-squared variable with 15 degrees of freedom is at least that large.
@@ -840,129 +957,21 @@ d. Draw $N$ numbers independently and uniformly from $\{0, 1, \ldots, m - 1\}$. 
 
 A generator can fail by being too uniform as well as by being too uneven, so the test should reject in both tails. Part (d) is one more reason to use only a small part of a generator's period.
 
-### Single bits: the monobit and runs tests {#sec-bits}
+::: {#exr-bits-app}
+## One bit at a time
+In [the app](#test-app), the tiles *Monobit Z (p)* and *Runs Z (p)* show the standardized number of ones and the standardized number of runs among the tested bits, each followed in brackets by its two-sided p-value.
 
-Take one binary digit from each number, the first or the last, to get a sequence of bits $B_1, \ldots, B_N$. Under $H_0$ these are independent fair coin flips. The *monobit test* counts the ones, $S = B_1 + \cdots + B_N$.
-
-::: {#exr-monobit}
-## The monobit test
-Let $B_1, \ldots, B_N$ be independent bits, each 0 or 1 with probability $1/2$, and let $S = B_1 + \cdots + B_N$ be the number of ones.
-
-a. Find the mean and variance of $S$, and write down the standardized count $Z$, which is approximately standard normal for large $N$.
-b. For which values of $Z$ does the two-sided test at level $0.05$ reject?
-c. Open [the app with RANDU, its first bit and $N = 1{,}000$](?test_gen=randu#test-app). The tile *Monobit Z (p)* shows $Z$ and, in brackets, its two-sided p-value. Is the test passed? Now click *New seed* 20 times and count how often the test fails. How many failures would you expect from perfect coin flips?
-d. Switch *Bit tested* to *Last bit*. What is $Z$ now, in terms of $N$? What does this say about the last bit of every RANDU state, and why is it so?
-e. Keep *Last bit* and set *Generator* to *LCG, m = 2¹⁶*. Explain the value of $Z$ using @exr-lcg-bits. Does the monobit test catch the defect of this bit?
+a. Open [the app with RANDU, its first bit and $N = 1{,}000$](?test_gen=randu#test-app). Is the monobit test passed? Now click *New seed* 20 times and count how often it fails. How many failures would you expect from perfect coin flips?
+b. Switch *Bit tested* to *Last bit*. What is the monobit $Z$ now, in terms of $N$? What does this say about the last bit of every RANDU state, and why is it so?
+c. Keep *Last bit* and set *Generator* to *LCG, m = 2¹⁶*. By @exr-lcg-bits the last bit of this generator alternates: $0, 1, 0, 1, \ldots$. Explain the value of the monobit $Z$. Does the monobit test catch the defect?
+d. Set *Numbers N* to 10,000. Compare the runs $Z$ with the value $\sqrt{N - 1}$ that @exr-runs (e) gives for an alternating sequence.
 :::
 
-The monobit test cannot see the order of the bits. The *runs test* can. A *run* is a maximal block of equal consecutive bits: the sequence $0011100110$ has the five runs $00$, $111$, $00$, $11$, $0$. Too few runs means the bits stick together, and too many means they alternate too eagerly.
-
-::: {#exr-runs}
-## The runs test
-Let $B_1, \ldots, B_N$ be independent bits, each 0 or 1 with probability $1/2$. For $1 \le i \le N - 1$ let $C_i = 1$ if $B_{i+1} \ne B_i$ and $C_i = 0$ otherwise, and let $R$ be the number of runs in the sequence.
-
-a. Show that $R = 1 + \sum_{i=1}^{N-1} C_i$.
-b. Show that each $C_i$ is 0 or 1 with probability $1/2$.
-c. $C_i$ and $C_{i+1}$ both depend on the bit $B_{i+1}$. Show that they are independent all the same, by computing $P(C_i = 1, C_{i+1} = 1)$. Would this still hold if the bits were 1 with probability $p \ne 1/2$?
-d. In fact $C_1, \ldots, C_{N-1}$ are mutually independent. Use this to find $\mathbb{E}[R]$ and $\text{Var}(R)$, and write down the standardized number of runs $Z$.
-e. Compute $R$ and $Z$ for the alternating sequence $0, 1, 0, 1, \ldots$ of length $N$. Check your formula in [the app](#test-app) with *Generator* on *LCG, m = 2¹⁶*, *Bit tested* on *Last bit* and *Numbers N* on 10,000, where the tile *Runs Z (p)* shows $Z$.
-:::
-
-The runs test catches the defect that the monobit test let through in @exr-monobit (e). Each test sees one kind of failure, and that is why generators are tested with many.
-
-### The whole distribution: the Kolmogorov-Smirnov test {#sec-ks}
-
-The chi-squared test depends on a choice of bins, and it forgets where in its bin each number fell. The Kolmogorov-Smirnov test compares the whole distribution of the sample with the uniform distribution, with nothing to choose.
-
-::: {#def-ecdf}
-## Empirical distribution function
-The *empirical distribution function* of the numbers $u_1, \ldots, u_N$ is
-$$F_N(x) = \frac{\text{number of } u_i \le x}{N}.$$
-:::
-
-It is a staircase that climbs by $1/N$ at each sample point. If the numbers are uniform on $[0, 1)$, the staircase should stay close to the distribution function $F(x) = x$ of the uniform distribution, the diagonal in @fig-ks. The *Kolmogorov-Smirnov statistic* is the largest gap between the two:
-$$D_N = \sup_{0 \le x \le 1} |F_N(x) - x|.$$
-
-
-```{ojs}
-//| output: false
-// 20 numbers from mulberry32, and the largest gap between their empirical
-// CDF and the diagonal.
-ksFigSample = drawSample("mulberry32", 3, 20).us
-ksFigStat = ksStatistic(ksFigSample)
-```
-
-::: {#fig-ks}
-
-```{ojs}
-{
-  const n = ksFigStat.sorted.length
-  const steps = [{x: 0, y: 0}]
-  for (let i = 0; i < n; i++) steps.push({x: ksFigStat.sorted[i], y: (i + 1) / n})
-  steps.push({x: 1, y: 1})
-  const chart = Plot.plot(VM.plotting.plotOptions({
-    width: Math.min(width, 520), height: Math.min(width, 520) * 0.8, marginLeft: 46, marginBottom: 40,
-    x: {domain: [0, 1], label: "x", labelAnchor: "center"},
-    y: {domain: [0, 1], label: null},
-    marks: [
-      Plot.line([{x: 0, y: 0}, {x: 1, y: 1}], {x: "x", y: "y", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4"}),
-      Plot.line(steps, {x: "x", y: "y", curve: "step-after", stroke: chartColors.fn, strokeWidth: 2}),
-      Plot.ruleX([ksFigStat], {x: "at", y1: "below", y2: "above", stroke: chartColors.alt, strokeWidth: 3})
-    ]
-  }))
-  return VM.ui.staticFigure(chart, {key: [
-    {label: "Empirical distribution function", stroke: chartColors.fn, strokeWidth: 2},
-    {label: "F(x) = x", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4"},
-    {label: "Largest gap", stroke: chartColors.alt, strokeWidth: 3}
-  ]})
-}
-```
-
-The empirical distribution function of 20 numbers.
-
-:::
-
-::: {#exr-ks-compute}
-## Computing the statistic
-Let $F_N$ be the empirical distribution function of $u_1, \ldots, u_N \in [0, 1)$ (@def-ecdf), and let $D_N = \sup_{0 \le x \le 1} |F_N(x) - x|$. Write $u_{(1)} \le u_{(2)} \le \cdots \le u_{(N)}$ for the numbers sorted in increasing order.
-
-a. Sketch $F_5$ for the five numbers $0.23,\ 0.67,\ 0.12,\ 0.89,\ 0.45$.
-b. Between two neighboring sample points $F_N$ is constant and $x$ increases. Use this to explain why the largest gap is reached at a sample point, either just before the jump there or just after it.
-c. Deduce that
-$$D_N = \max_{1 \le i \le N} \max\left(\frac{i}{N} - u_{(i)},\ u_{(i)} - \frac{i - 1}{N}\right).$$
-d. Compute $D_5$ for the five numbers of (a).
-:::
-
-So the supremum over all $x$ is a maximum over $2N$ numbers, which a computer finds by sorting. The distribution of $D_N$ under $H_0$ is due to Kolmogorov.
-
-::: {#thm-kolmogorov}
-## Kolmogorov
-Under $H_0$, for every $z > 0$,
-$$P\left(\sqrt{N}\, D_N > z\right) \longrightarrow 2\sum_{j=1}^{\infty} (-1)^{j-1} e^{-2 j^2 z^2} \qquad \text{as } N \to \infty$$
-[@kolmogorov1933].
-:::
-
-::: {#exr-ks-critical}
-## Critical values
-Let $D_N$ be the Kolmogorov-Smirnov statistic of $N$ independent uniform numbers. By @thm-kolmogorov, for large $N$ the probability $P(\sqrt{N}\,D_N > z)$ is approximately $2\sum_{j \ge 1} (-1)^{j-1} e^{-2j^2z^2}$.
-
-a. Keep only the first term of the series, and solve for the value $z_\alpha$ that $\sqrt{N}\,D_N$ exceeds with probability $\alpha$.
-b. Evaluate $z_{0.05}$ and $z_{0.01}$.
-c. How large is the second term of the series at $z = z_{0.05}$? Was it safe to drop it?
-d. The test rejects when $D_N > z_\alpha/\sqrt{N}$. So the gap between $F_N$ and the diagonal shrinks like $N^{-1/2}$. Fix a point $x$. Of what probability is $F_N(x)$ a Monte Carlo estimate, and what is its standard error? Can you now explain the rate?
-e. For the five numbers of @exr-ks-compute, compute $\sqrt{N}\,D_N$. Do they pass the test at level $0.05$?
-:::
-
-So the test at level $0.05$ rejects when $\sqrt{N}\,D_N > z_{0.05} \approx 1.36$. Part (d) explains the rate $N^{-1/2}$: at each $x$, the value $F_N(x)$ is a Monte Carlo estimate of the probability $P(U \le x) = x$, an average of $N$ indicators with standard error $\sqrt{x(1 - x)/N}$. The Kolmogorov-Smirnov statistic checks all of these estimates at once.
-
-::: {#rem-ks-free .remark}
-## Other distributions
-The test is not special to the uniform distribution. To test whether $X_1, \ldots, X_N$ come from a continuous distribution function $F$, compare their empirical distribution function with $F$. The limit in @thm-kolmogorov is the same for every continuous $F$, because the numbers $F(X_i)$ are uniform on $[0, 1]$ exactly when the $X_i$ have distribution function $F$. That fact, read backwards, is the subject of [Inverse transform sampling](../inverse-transform/).
-:::
+The runs test catches the defect that the monobit test let through. Each test sees one kind of failure, and that is why generators are tested with many.
 
 ### Reading a p-value {#sec-pvalues}
 
-In @exr-monobit a perfectly good bit failed a test. How should we read a failed test, then?
+In @exr-bits-app a perfectly good bit failed a test. How should we read a failed test, then?
 
 ::: {#exr-pvalue-uniform}
 ## P-values are uniform
@@ -1061,7 +1070,7 @@ In (b) there are in fact only 4 distinct p-values, not 16: the block that comes 
 
 ## A generator that passes {#sec-randu}
 
-Let us now put RANDU through [the app](#test-app). Its numbers pass the chi-squared test and the Kolmogorov-Smirnov test, and its first bit passes the monobit and runs tests, about as often as mulberry32 does. Its last bit is stuck at 1 (@exr-monobit), but the low bits of every generator with a power of 2 for a modulus are poor, and we know to avoid them. By every test we have, RANDU is a good generator.
+Let us now put RANDU through [the app](#test-app). Its numbers pass the chi-squared test and the Kolmogorov-Smirnov test, and its first bit passes the monobit and runs tests, about as often as mulberry32 does. Its last bit is stuck at 1 (@exr-bits-app), but the low bits of every generator with a power of 2 for a modulus are poor, and we know to avoid them. By every test we have, RANDU is a good generator.
 
 All four tests look at the numbers one at a time, or at one bit of each. None of them looks at how consecutive numbers sit together, and we saw in @exr-rng-counter that this is where a generator can hide its worst behavior. So let us look again at @fig-randu, which plots 3,000 consecutive triples $(u_n, u_{n+1}, u_{n+2})$ of RANDU as points in the unit cube. From most directions the cloud looks as random as one could wish. Now drag it until you see the planes edge on. For comparison, @fig-mulberry-cube plots 3,000 consecutive triples of mulberry32, the generator behind these notes. Drag the cube to turn it.
 
