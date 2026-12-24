@@ -712,6 +712,13 @@ With two bins there is one free count, because $O_2 = N - O_1$, and by (d) $\chi
 Under $H_0$, as $N \to \infty$ the distribution of $\chi^2$ converges to the chi-squared distribution with $k - 1$ degrees of freedom [@pearson1900].
 :::
 
+::: {#def-chi-test}
+## Chi-squared test
+- *Statistic*: $\chi^2 = \displaystyle\sum_{i=1}^{k} \frac{(O_i - N/k)^2}{N/k}$, where $O_i$ is the number of $u_1, \ldots, u_N$ in the $i$-th of $k$ equal bins.
+- *Distribution under $H_0$*: for large $N$, approximately chi-squared with $k - 1$ degrees of freedom (@thm-pearson).
+- *p-value*: $P(X \ge \chi^2)$, where $X$ is chi-squared with $k - 1$ degrees of freedom.
+:::
+
 The example of @fig-chi has $k = 5$ bins, so 4 degrees of freedom, and $\chi^2 = 2.70$. Its p-value is $0.61$, so the numbers pass the test.
 
 ### Single bits: the monobit and runs tests {#sec-bits}
@@ -724,6 +731,13 @@ Let $B_1, \ldots, B_N$ be independent bits, each 0 or 1 with probability $1/2$, 
 
 a. Find the mean and variance of $S$, and write down the standardized count $Z$, which is approximately standard normal for large $N$.
 b. For which values of $Z$ does the two-sided test at level $0.05$ reject?
+:::
+
+::: {#def-monobit-test}
+## Monobit test
+- *Statistic*: $Z = \dfrac{S - N/2}{\sqrt{N/4}}$, where $S$ is the number of ones among the bits $B_1, \ldots, B_N$.
+- *Distribution under $H_0$*: for large $N$, approximately standard normal.
+- *p-value*: $P(|X| \ge |Z|)$, where $X$ is standard normal.
 :::
 
 The monobit test cannot see the order of the bits. The *runs test* can. A *run* is a maximal block of equal consecutive bits: the sequence $0011100110$ has the five runs $00$, $111$, $00$, $11$, $0$. Too few runs means the bits stick together, and too many means they alternate too eagerly.
@@ -743,6 +757,13 @@ b. Show that each $C_i$ is 0 or 1 with probability $1/2$.
 c. $C_i$ and $C_{i+1}$ both depend on the bit $B_{i+1}$. Show that they are independent all the same. Would this still hold if the bits were 1 with probability $p \ne 1/2$?
 d. In fact $C_1, \ldots, C_{N-1}$ are mutually independent. Use this to find $\mathbb{E}[R]$ and $\text{Var}(R)$, and write down the standardized number of runs $Z$.
 e. Compute $R$ and $Z$ for the alternating sequence $0, 1, 0, 1, \ldots$ of length $N$.
+:::
+
+::: {#def-runs-test}
+## Runs test
+- *Statistic*: $Z = \dfrac{R - (N + 1)/2}{\sqrt{(N - 1)/4}}$, where $R$ is the number of runs among the bits $B_1, \ldots, B_N$.
+- *Distribution under $H_0$*: for large $N$, approximately standard normal.
+- *p-value*: $P(|X| \ge |Z|)$, where $X$ is standard normal.
 :::
 
 ### The whole distribution: the Kolmogorov-Smirnov test {#sec-ks}
@@ -813,6 +834,13 @@ So the supremum over all $x$ is a maximum over $2N$ numbers, which a computer fi
 Under $H_0$, for every $z > 0$,
 $$P\left(\sqrt{N}\, D_N > z\right) \longrightarrow 2\sum_{j=1}^{\infty} (-1)^{j-1} e^{-2 j^2 z^2} \qquad \text{as } N \to \infty$$
 [@kolmogorov1933].
+:::
+
+::: {#def-ks-test}
+## Kolmogorov-Smirnov test
+- *Statistic*: $\sqrt{N}\,D_N$, where $D_N = \sup_{0 \le x \le 1} |F_N(x) - x|$ is the largest gap between the empirical distribution function of $u_1, \ldots, u_N$ and the diagonal.
+- *Distribution under $H_0$*: for large $N$, approximately the limit in @thm-kolmogorov.
+- *p-value*: $2\displaystyle\sum_{j=1}^{\infty} (-1)^{j-1} e^{-2 j^2 z^2}$ at $z = \sqrt{N}\,D_N$.
 :::
 
 ::: {#exr-ks-critical}
