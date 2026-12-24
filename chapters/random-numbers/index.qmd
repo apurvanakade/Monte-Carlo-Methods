@@ -863,13 +863,15 @@ The test is not special to the uniform distribution. To test whether $X_1, \ldot
 
 ### Running the tests {#sec-test-app}
 
-The app below runs all four tests on $N$ numbers from a generator: the chi-squared and Kolmogorov-Smirnov tests on the numbers $u_n$ themselves, and the monobit and runs tests on one binary digit of each number, the first or the last, chosen by *Bit tested*. The chart shows how many of the numbers fall in each of 16 equal bins.
+The app below runs all four tests on $N$ numbers from a generator: the chi-squared and Kolmogorov-Smirnov tests on the numbers $u_n$ themselves, and the monobit and runs tests on one binary digit of each number, the first or the last, chosen by *Bit tested*. The chart shows how many of the numbers fall in each of $k$ equal bins: every bin is a level segment at its count, between the vertical lines that mark its edges.
 
 
 ```{ojs}
 //| output: false
-testDefaults = ({generator: "mulberry32", bit: "first", n: 1000, seed: 1})
+testDefaults = ({generator: "mulberry32", bit: "first", n: 1000, k: 16, seed: 1})
+// The p-value figure further down always uses 16 bins.
 testBins = 16
+testKRange = [2, 32]
 testGeneratorKeys = ["mulberry32", "lcg16", "randu"]
 testBitOptions = new Map([["First bit", "first"], ["Last bit", "last"]])
 testNRange = [100, 65536]
@@ -883,9 +885,23 @@ testTraceColors = new Map([
 ```
 
 
+```{=html}
+<style>
+/* The four-test app's tiles: a tile is tinted by its test's verdict. */
+#test-app .vm-stat.test-passed {
+  border-left: 4px solid var(--vm-color-ok);
+  background: color-mix(in srgb, var(--vm-color-ok) 12%, var(--vm-surface));
+}
+#test-app .vm-stat.test-rejected {
+  border-left: 4px solid var(--vm-color-warn);
+  background: color-mix(in srgb, var(--vm-color-warn) 12%, var(--vm-surface));
+}
+</style>
+```
+
 <div class="vm-app" id="test-app">
 
-<div class="ojs-panel ojs-grid">
+<div class="ojs-panel ojs-row">
 
 ```{ojs}
 // The URL holds each choice by its key; an unknown value falls back.
@@ -931,12 +947,12 @@ testSeed = {
 ```{ojs}
 //| output: false
 // The four tests on the N numbers from this generator and seed.
-testResults = testBattery(testGenerator, testSeed, testN, testBins, testBit)
+testResults = testBattery(testGenerator, testSeed, testN, testK, testBit)
 ```
 
 ```{ojs}
 //| output: false
-testPlot = VM.plotting.persistentPlot({height: "380px"})
+testPlot = VM.plotting.persistentPlot({height: "500px"})
 ```
 
 ```{ojs}
@@ -946,30 +962,25 @@ testShow = new Set(testTraces)
 
 <div class="ojs-chart-block">
 
-<div class="ojs-chart-controls" data-vm-play="off">
-
-```{ojs}
-// A logarithmic track from 100 to 65,536, the period of the small LCG; the
-// number field beside it takes an exact value. A value in the URL outside
-// the range is clamped.
-viewof testN = {
-  let initial = Math.round(Number(VM.ui.urlParam("test_n", testDefaults.n)))
-  if (!(initial >= testNRange[0])) initial = testNRange[0]
-  if (initial > testNRange[1]) initial = testNRange[1]
-  return Inputs.range(testNRange, {label: "Numbers N", step: 1, transform: Math.log, value: initial})
-}
-```
-
-</div>
-
 ```{ojs}
 {
   // Each count is Binomial(N, 1/k) under the hypothesis: mean N/k, and a
   // band of 1.96 standard deviations either side.
   const expected = testResults.chi.expected
-  const sd = Math.sqrt(testN / testBins * (1 - 1 / testBins))
-  const centers = []
-  for (let i = 0; i < testBins; i++) centers.push((i + 0.5) / testBins)
+  const sd = Math.sqrt(testN / testK * (1 - 1 / testK))
+  // Each bin is drawn as a level segment across its width, at its count,
+  // with a marker at its center to hover.
+  const centers = [], segmentX = [], segmentY = [], edges = []
+  for (let i = 0; i < testK; i++) {
+    const count = testResults.chi.counts[i]
+    centers.push((i + 0.5) / testK)
+    segmentX.push(i / testK, (i + 1) / testK, null)
+    segmentY.push(count, count, null)
+    if (i > 0) {
+      edges.push({type: "line", xref: "x", yref: "paper", x0: i / testK, x1: i / testK, y0: 0, y1: 1,
+        line: {color: VM.plotting.alpha(chartColors.muted, 0.45), width: 1}, layer: "below"})
+    }
+  }
 
   const data = []
   if (testShow.has("95% band")) {
@@ -982,20 +993,53 @@ viewof testN = {
       line: {color: chartColors.ink, width: 1.5, dash: "dash"}, hoverinfo: "skip"})
   }
   if (testShow.has("Count in each bin")) {
+    data.push({x: segmentX, y: segmentY, type: "scatter", mode: "lines", name: "Count in each bin", showlegend: false,
+      line: {color: chartColors.fn, width: 3}, hoverinfo: "skip"})
     data.push({x: centers, y: testResults.chi.counts, type: "scatter", mode: "markers", name: "Count in each bin", showlegend: false,
-      marker: {color: chartColors.fn, size: 9}, hovertemplate: "%{y}<extra></extra>"})
+      marker: {color: chartColors.fn, size: 7}, hovertemplate: "%{y}<extra></extra>"})
   }
 
-  // The axis follows N: five standard deviations either side of the expected
-  // count, so the band looks the same at every N.
+  // The axis follows N and k: six standard deviations of a count either side
+  // of the expected count, so the band looks the same at every setting and
+  // the legend sits above it. The vertical lines are the edges of the bins.
   return testPlot(data, {
-    xaxis: {range: [0, 1], title: "u", zeroline: false},
-    yaxis: {range: [expected - 5 * sd, expected + 5 * sd], title: "count", zeroline: false},
-    uirevision: `n${testN}`,
+    xaxis: {range: [0, 1], title: "u", zeroline: false, showgrid: false},
+    yaxis: {range: [expected - 6 * sd, expected + 6 * sd], title: "count", zeroline: false},
+    shapes: edges,
+    uirevision: `n${testN}k${testK}`,
     autosize: true
   })
 }
 ```
+
+<div class="ojs-chart-controls ojs-grid">
+
+```{ojs}
+// A logarithmic track from 100 to 65,536, the period of the small LCG; the
+// number field beside it takes an exact value. A value in the URL outside
+// the range is clamped.
+viewof testN = {
+  let initial = Math.round(Number(VM.ui.urlParam("test_n", testDefaults.n)))
+  if (!(initial >= testNRange[0])) initial = testNRange[0]
+  if (initial > testNRange[1]) initial = testNRange[1]
+  const slider = Inputs.range(testNRange, {label: "Numbers N", step: 1, transform: Math.log, value: initial})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+```{ojs}
+viewof testK = {
+  let initial = Math.round(Number(VM.ui.urlParam("test_k", testDefaults.k)))
+  if (!(initial >= testKRange[0])) initial = testKRange[0]
+  if (initial > testKRange[1]) initial = testKRange[1]
+  const slider = Inputs.range(testKRange, {label: "Bins k", step: 1, value: initial})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+</div>
 
 ```{ojs}
 viewof testTraces = {
@@ -1014,9 +1058,9 @@ viewof testTraces = {
     if (Math.abs(statistic) >= 100) digits = 0
     return `${statistic.toFixed(digits)} (${p.toFixed(2)})`
   }
-  return VM.ui.statRow([
+  const row = VM.ui.statRow([
     {label: "Chi-squared (p)", value: tile(testResults.chi.statistic, testResults.chi.upper),
-      title: "the chi-squared statistic of the 16 bin counts and, in brackets, the probability of a value at least this large"},
+      title: "the chi-squared statistic of the k bin counts and, in brackets, the probability of a value at least this large"},
     {label: "Monobit Z (p)", value: tile(testResults.monobit.z, testResults.monobit.pValue),
       title: "the number of ones among the tested bits, standardized, and in brackets its two-sided p-value"},
     {label: "Runs Z (p)", value: tile(testResults.runs.z, testResults.runs.pValue),
@@ -1024,6 +1068,19 @@ viewof testTraces = {
     {label: "KS √N·D (p)", value: tile(testResults.ks.statistic, testResults.ks.pValue),
       title: "√N times the largest gap between the empirical CDF and the uniform CDF and, in brackets, the probability of a value at least this large"}
   ])
+  // Each tile is marked by its verdict at level 0.05, from the p-value it shows.
+  const pValues = [testResults.chi.upper, testResults.monobit.pValue, testResults.runs.pValue, testResults.ks.pValue]
+  const tiles = row.querySelectorAll(".vm-stat")
+  for (let i = 0; i < pValues.length; i++) {
+    if (pValues[i] < 0.05) {
+      tiles[i].classList.add("test-rejected")
+      tiles[i].title += ". Rejected at level 0.05."
+    } else {
+      tiles[i].classList.add("test-passed")
+      tiles[i].title += ". Not rejected at level 0.05."
+    }
+  }
+  return row
 }
 ```
 
@@ -1038,6 +1095,7 @@ testUrlSync = VM.ui.syncUrlParams({
   test_gen: [testGenerator, testDefaults.generator],
   test_bit: [testBit, testDefaults.bit],
   test_n: [testN, testDefaults.n],
+  test_k: [testK, testDefaults.k],
   test_seed: [testSeed, testDefaults.seed]
 })
 ```
@@ -1045,7 +1103,7 @@ testUrlSync = VM.ui.syncUrlParams({
 
 ::: {#exr-chi-app}
 ## Too good to be true
-In [the app](#test-app), the tile *Chi-squared (p)* shows the statistic $\chi^2$ of the $k = 16$ bin counts, followed in brackets by its p-value: the probability that a chi-squared variable with 15 degrees of freedom is at least that large.
+In [the app](#test-app), the tile *Chi-squared (p)* shows the statistic $\chi^2$ of the bin counts, followed in brackets by its p-value. Keep *Bins k* at 16, so that $\chi^2$ has 15 degrees of freedom.
 
 a. Set *Generator* to *mulberry32* and *Numbers N* to 1,000. Does the generator pass the test at level $0.05$? Click *New seed* a few times. Around which value does $\chi^2$ move, and why?
 b. Now set *Generator* to *LCG, m = 2¹⁶* and *Numbers N* to 65,536. This is the full-period generator of @fig-lcg-bits, and $N$ is its whole period. What is $\chi^2$? Explain the value without any computation.
