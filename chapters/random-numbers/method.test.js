@@ -14,7 +14,7 @@ import {
   mulMod, lcgStep, lcgSequence, lcgOrbit, gcd, primeFactors, hullDobell, lineSpacing, planeSpacing,
   randuMultiplier, randuModulus, smallLcg, generators, drawSample, consecutiveTriples, planeWaveEstimate,
   lcgBits, sequencePeriod, chiSquareTest, monobitTest, countRuns, runsTest, ksStatistic, kolmogorovTail, ksTest,
-  testBattery, blockPValues
+  testBattery
 } from './method.js'
 
 const VM = loadVM()
@@ -187,6 +187,7 @@ test('chiSquareTest: exact on a hand example, and mean k - 1 over many samples',
   // Counts 3, 1 in two bins of expected 2: (1 + 1) / 2 = 1.
   const hand = chiSquareTest([0.1, 0.2, 0.3, 0.7], 2)
   assert.deepEqual(hand.counts, [3, 1])
+  assert.deepEqual(hand.terms, [0.5, 0.5])
   assert.equal(hand.statistic, 1)
   assert.equal(hand.dof, 1)
   // E[chi^2] = k - 1 exactly; its variance is close to 2(k - 1), so the mean
@@ -199,6 +200,16 @@ test('chiSquareTest: exact on a hand example, and mean k - 1 over many samples',
     total += chiSquareTest(us, 16).statistic
   }
   assert.ok(Math.abs(total / 2000 - 15) < 0.5, `mean ${total / 2000}`)
+})
+
+test('chiSquareTest: the worked example the chi-squared figure and its text quote', () => {
+  // 100 numbers of mulberry32 (seed 2) in 5 bins of expected 20. The text
+  // quotes these counts; (1 + 4 + 9 + 4 + 36) / 20 = 2.7, and a chi-squared
+  // variable with 4 degrees of freedom exceeds 2.7 with probability 0.61.
+  const example = chiSquareTest(drawSample('mulberry32', 2, 100).us, 5)
+  assert.deepEqual(example.counts, [21, 18, 17, 18, 26])
+  assert.ok(Math.abs(example.statistic - 2.7) < 1e-12)
+  assert.ok(Math.abs(example.upper - 0.61) < 0.005, `upper ${example.upper}`)
 })
 
 test('chiSquareTest: a full period of the small LCG fills every bin equally', () => {
@@ -305,25 +316,4 @@ test('testBattery: the readouts the exercises quote, with the page seed', () => 
   const lcg = testBattery('lcg16', 1, 10000, 16, 'last')
   assert.equal(lcg.monobit.z, 0)
   assert.equal(lcg.runs.z.toFixed(2), '99.99')
-})
-
-test('blockPValues: uniform for mulberry32, 4 repeated values for the small LCG', () => {
-  // 400 p-values of a perfect generator: the count below 0.05 is
-  // Binomial(400, 0.05), mean 20 and sd 4.4; and a KS test of their
-  // uniformity should pass.
-  const good = blockPValues('mulberry32', 1, 4096, 16, 400)
-  let below = 0
-  for (const p of good) {
-    if (p < 0.05) below++
-  }
-  assert.ok(below >= 8 && below <= 34, `below ${below}`)
-  assert.ok(ksTest(good).pValue > 0.01)
-  // 400 * 4096 numbers are 25 periods of the 2^16-state generator: the same
-  // 16 blocks, 25 times each. And a^(2^14) = 1 (mod 2^16) for a = 1 (mod 4),
-  // so x_{n + 2^14} = x_n + const, with const an odd multiple of 2^14: the
-  // block four blocks later is the same block shifted by 1/4 or 3/4, which
-  // rotates the 16 bins and leaves chi-squared unchanged. So only 4 values.
-  const xs = lcgSequence(smallLcg.a, smallLcg.c, smallLcg.m, 1, 16385)
-  assert.equal(((xs[16384] - xs[0]) % 65536 + 65536) % 16384, 0)
-  assert.equal(new Set(blockPValues('lcg16', 1, 4096, 16, 400)).size, 4)
 })

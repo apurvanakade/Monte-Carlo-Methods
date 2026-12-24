@@ -284,16 +284,22 @@ function twoSided(lower, upper) {
 // bins against the expected n / k. Under the hypothesis the statistic is
 // about chi-squared with k - 1 degrees of freedom. upper is the probability
 // of a statistic at least this large (a poor fit), lower of one at least this
-// small (a fit too good to be random).
+// small (a fit too good to be random). terms[i] is what bin i adds to the
+// statistic.
 export function chiSquareTest(us, k) {
   const n = us.length
   const counts = new Array(k).fill(0)
   for (const u of us) counts[Math.min(k - 1, Math.floor(u * k))]++
   const expected = n / k
+  const terms = []
   let statistic = 0
-  for (const count of counts) statistic += (count - expected) * (count - expected) / expected
+  for (const count of counts) {
+    const term = (count - expected) * (count - expected) / expected
+    terms.push(term)
+    statistic += term
+  }
   const lower = globalThis.VM.distributions.chiSquaredCdf(statistic, k - 1)
-  return {counts, expected, statistic, dof: k - 1, lower, upper: 1 - lower, pValue: twoSided(lower, 1 - lower)}
+  return {counts, expected, terms, statistic, dof: k - 1, lower, upper: 1 - lower, pValue: twoSided(lower, 1 - lower)}
 }
 
 // The monobit test: the number of ones among n fair bits is Binomial(n, 1/2),
@@ -398,16 +404,4 @@ export function testBattery(name, seed, n, k, bit) {
     monobit: monobitTest(bits),
     runs: runsTest(bits)
   }
-}
-
-// The chi-squared test repeated on `blocks` consecutive blocks of n numbers
-// from one stream: the upper-tail p-value of each block. From independent
-// uniform numbers these p-values are themselves uniform on [0, 1].
-export function blockPValues(name, seed, n, k, blocks) {
-  const us = drawSample(name, seed, n * blocks).us
-  const pValues = []
-  for (let b = 0; b < blocks; b++) {
-    pValues.push(chiSquareTest(us.slice(b * n, (b + 1) * n), k).upper)
-  }
-  return pValues
 }

@@ -6,7 +6,8 @@ Instructions for writing or redoing a chapter of these notes. Read this whole fi
 
 - `chapters/estimating-pi/index.qmd` is the reference. Read it in full before starting, and match its tone, structure and density.
 - `chapters/estimating-integrals/` is the first chapter rewritten toward it, and the source of the procedure below.
-- Rewritten and under review, each marked by an "Under construction" callout under its title: `random-numbers`, `probability-review`, `inverse-transform`, `rejection-sampling`, `discrete-distributions`, `other-distributions`, `variance-reduction`, `bootstrap-method`, `stochastic-equations`, `markov-chains`, `metropolis-hastings`, `gibbs-sampling`, `ising-model`, `particle-filters`. Treat them as new-style; a review changes them in place, and the callout comes off once a page is reviewed.
+- `chapters/random-numbers/` is also rewritten and reviewed.
+- Rewritten and under review, each marked by an "Under construction" callout under its title: `probability-review`, `inverse-transform`, `rejection-sampling`, `discrete-distributions`, `other-distributions`, `variance-reduction`, `bootstrap-method`, `stochastic-equations`, `markov-chains`, `metropolis-hastings`, `gibbs-sampling`, `ising-model`, `particle-filters`. Treat them as new-style; a review changes them in place, and the callout comes off once a page is reviewed.
 - Not rewritten: the short introduction pages (`introduction`, `estimation-overview`, `sampling-overview`) and every page in `drafts/`.
 
 ## Readers

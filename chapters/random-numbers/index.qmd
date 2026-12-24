@@ -5,10 +5,6 @@ execute:
   echo: false
 ---
 
-::: {.callout-warning title="Under construction"}
-This chapter is being rewritten in a question-first format and is currently being reviewed.
-:::
-
 Every estimate in the last two chapters began with the words "draw $N$ independent uniform points". But a computer program is a deterministic mathematical function — for every input it produces a fixed output. Nothing in it is random. The numbers always come from a formula, but they *appear* to be random. What does it mean for a set of points to *appear* random?
 
 ::: {.callout-important title="Random enough"}
@@ -212,6 +208,8 @@ cubeTriples = consecutiveTriples("randu", 1, cubeCount)
 
 ::: {#fig-randu}
 
+<div class="vm-app" id="randu-cube-app">
+
 <div class="ojs-chart-block">
 
 ```{ojs}
@@ -239,7 +237,10 @@ cubeTriples = consecutiveTriples("randu", 1, cubeCount)
 
 ```{ojs}
 viewof cubeCount = {
-  const slider = Inputs.range([100, 10000], {step: 100, value: cubeTripleCount, label: "Points"})
+  let initial = Math.round(Number(VM.ui.urlParam("cube_n", cubeTripleCount)) / 100) * 100
+  if (!(initial >= 100)) initial = 100
+  if (initial > 10000) initial = 10000
+  const slider = Inputs.range([100, 10000], {step: 100, value: initial, label: "Points"})
   slider.classList.add("ojs-fill")
   return slider
 }
@@ -248,6 +249,13 @@ viewof cubeCount = {
 </div>
 
 </div>
+
+</div>
+
+```{ojs}
+//| output: false
+cubeUrlSync = VM.ui.syncUrlParams({cube_n: [cubeCount, cubeTripleCount]})
+```
 
 Consecutive triples $(u_n, u_{n+1}, u_{n+2})$ of RANDU.
 
@@ -279,7 +287,7 @@ chartColors = VM.plotting.colors(vmTheme)
 // The generators and the tests live in method.js, where method.test.js
 // checks them against theory.
 import {lcgOrbit, lineSpacing, lcgBits, smallLcg, generators, drawSample, consecutiveTriples,
-  testBattery, ksStatistic, blockPValues} from "./method.js"
+  chiSquareTest, testBattery, ksStatistic} from "./method.js"
 ```
 
 ```{ojs}
@@ -621,200 +629,81 @@ d. What sequence of heads and tails does the coin above produce?
 
 Only the leading bits enjoy the long period. So libraries built on an LCG return only its leading bits: Java's `java.util.Random`, for example, keeps a state of 48 bits and hands out at most the top 32 of them.
 
-We found this defect because we knew where to look. How do we find defects that we haven't thought of?
-
+Next, we need a general framework for detecting patterns in seemingly random sequences.
 
 ## Testing a generator {#sec-tests}
 
-We cannot prove that a sequence of numbers is random, since ours is not. What we can do is try to catch it. Take some quantity $T$ computed from the numbers, a *test statistic*, whose distribution we know when the numbers really are independent and uniform. Then compute $T$ from the generator's numbers. If the value lands where that distribution says it almost never should, we have caught the generator.
+We treat a generator's output $u_1, \ldots, u_N$ as data, and test the null hypothesis $H_0$ that it is a sample of independent uniform numbers on $[0, 1)$. A test can reject this hypothesis but never confirm it. So no generator is proved random: we trust one only after many different tests have failed to reject it.
 
-We have in fact done this already. The circle estimator of [Estimating $\pi$](../estimating-pi/) computes $\hat\pi_N$ from $2N$ numbers, and we know both its mean $\pi$ and its standard error. Had [its app](../estimating-pi/#pi-app) reported an estimate ten standard errors away from $\pi$, we would have blamed the generator, not the mathematics.
-
-::: {.callout-important title="A test is a Monte Carlo experiment with a known answer"}
-To test a generator, use its numbers to estimate a quantity that we can also compute exactly, and measure the error in standard errors.
-:::
-
-The usual language for this is that of hypothesis testing. The *null hypothesis* $H_0$ says that the numbers are independent and uniform on $[0, 1)$. The *p-value* of an observed statistic is the probability, under $H_0$, of a value at least as extreme as the one observed. A test *at level* $\alpha$ rejects $H_0$ when the p-value is below $\alpha$; we use $\alpha = 0.05$ throughout.
-
-The app below draws $N$ numbers from a generator and runs four tests on them, which the rest of this section explains one at a time. The first and the last test the numbers $u_n$ themselves. The middle two test a single binary digit of each number, either the first or the last, chosen by *Bit tested*. The chart shows how many of the numbers fall in each of 16 equal bins.
-
-
-```{ojs}
-//| output: false
-testDefaults = ({generator: "mulberry32", bit: "first", n: 1000, seed: 1})
-testBins = 16
-testGeneratorKeys = ["mulberry32", "lcg16", "randu"]
-testBitOptions = new Map([["First bit", "first"], ["Last bit", "last"]])
-testNOptions = [100, 1000, 10000, 65536]
-
-testTraceOptions = ["Count in each bin", "Expected count", "95% band"]
-testTraceColors = new Map([
-  ["Count in each bin", chartColors.fn],
-  ["Expected count", chartColors.ink],
-  ["95% band", chartColors.muted]
-])
-```
-
-
-<div class="vm-app" id="test-app">
-
-<div class="ojs-panel ojs-grid">
-
-```{ojs}
-// The URL holds each choice by its key; an unknown value falls back.
-viewof testGenerator = {
-  let initial = testDefaults.generator
-  const param = String(VM.ui.urlParam("test_gen", testDefaults.generator))
-  for (const key of testGeneratorKeys) {
-    if (key === param) initial = key
-  }
-  return Inputs.select(testGeneratorKeys, {value: initial, label: "Generator", format: key => generators[key].label})
-}
-```
-
-```{ojs}
-viewof testBit = {
-  let initial = testDefaults.bit
-  if (String(VM.ui.urlParam("test_bit", testDefaults.bit)) === "last") initial = "last"
-  return Inputs.select(testBitOptions, {value: initial, label: "Bit tested"})
-}
-```
-
-```{ojs}
-viewof testN = {
-  let initial = testDefaults.n
-  const param = Number(VM.ui.urlParam("test_n", testDefaults.n))
-  for (const option of testNOptions) {
-    if (option === param) initial = option
-  }
-  return Inputs.select(testNOptions, {value: initial, label: "Numbers N", format: n => n.toLocaleString()})
-}
-```
-
-```{ojs}
-// Starts the generator from a fresh seed. The first draw (on page load) uses
-// the seed in the URL, so a shared link reproduces the same numbers.
-viewof testRedraw = {
-  const button = Inputs.button("New seed", {value: 0, reduce: v => v + 1})
-  button.classList.add("ojs-end")
-  return button
-}
-```
-
-</div>
-
-
-```{ojs}
-//| output: false
-testSeed = {
-  if (testRedraw === 0) return VM.ui.urlParam("test_seed", testDefaults.seed)
-  return Math.floor(Math.random() * 1e9)
-}
-```
-
-```{ojs}
-//| output: false
-// The four tests on the N numbers from this generator and seed.
-testResults = testBattery(testGenerator, testSeed, testN, testBins, testBit)
-```
-
-```{ojs}
-//| output: false
-testPlot = VM.plotting.persistentPlot({height: "380px"})
-```
-
-```{ojs}
-//| output: false
-testShow = new Set(testTraces)
-```
-
-<div class="ojs-chart-block">
-
-```{ojs}
-{
-  // Each count is Binomial(N, 1/k) under the hypothesis: mean N/k, and a
-  // band of 1.96 standard deviations either side.
-  const expected = testResults.chi.expected
-  const sd = Math.sqrt(testN / testBins * (1 - 1 / testBins))
-  const centers = []
-  for (let i = 0; i < testBins; i++) centers.push((i + 0.5) / testBins)
-
-  const data = []
-  if (testShow.has("95% band")) {
-    data.push({x: [0, 1, 1, 0, 0], y: [expected - 1.96 * sd, expected - 1.96 * sd, expected + 1.96 * sd, expected + 1.96 * sd, expected - 1.96 * sd],
-      type: "scatter", mode: "lines", fill: "toself", fillcolor: VM.plotting.alpha(chartColors.muted, 0.2),
-      line: {width: 0}, name: "95% band", showlegend: false, hoverinfo: "skip"})
-  }
-  if (testShow.has("Expected count")) {
-    data.push({x: [0, 1], y: [expected, expected], type: "scatter", mode: "lines", name: "Expected count", showlegend: false,
-      line: {color: chartColors.ink, width: 1.5, dash: "dash"}, hoverinfo: "skip"})
-  }
-  if (testShow.has("Count in each bin")) {
-    data.push({x: centers, y: testResults.chi.counts, type: "scatter", mode: "markers", name: "Count in each bin", showlegend: false,
-      marker: {color: chartColors.fn, size: 9}, hovertemplate: "%{y}<extra></extra>"})
-  }
-
-  // The axis follows N: five standard deviations either side of the expected
-  // count, so the band looks the same at every N.
-  return testPlot(data, {
-    xaxis: {range: [0, 1], title: "u", zeroline: false},
-    yaxis: {range: [expected - 5 * sd, expected + 5 * sd], title: "count", zeroline: false},
-    uirevision: `n${testN}`,
-    autosize: true
-  })
-}
-```
-
-```{ojs}
-viewof testTraces = {
-  const items = []
-  for (const label of testTraceOptions) items.push({label, color: testTraceColors.get(label)})
-  return VM.ui.legendOverlay(items, {value: testTraceOptions})
-}
-```
-
-```{ojs}
-{
-  // Each tile: the statistic, then its p-value in brackets. Kept short, since
-  // a tile shows about 12 characters.
-  const tile = (statistic, p) => {
-    let digits = 2
-    if (Math.abs(statistic) >= 100) digits = 0
-    return `${statistic.toFixed(digits)} (${p.toFixed(2)})`
-  }
-  return VM.ui.statRow([
-    {label: "Chi-squared (p)", value: tile(testResults.chi.statistic, testResults.chi.upper),
-      title: "the chi-squared statistic of the 16 bin counts and, in brackets, the probability of a value at least this large"},
-    {label: "Monobit Z (p)", value: tile(testResults.monobit.z, testResults.monobit.pValue),
-      title: "the number of ones among the tested bits, standardized, and in brackets its two-sided p-value"},
-    {label: "Runs Z (p)", value: tile(testResults.runs.z, testResults.runs.pValue),
-      title: "the number of runs among the tested bits, standardized, and in brackets its two-sided p-value"},
-    {label: "KS √N·D (p)", value: tile(testResults.ks.statistic, testResults.ks.pValue),
-      title: "√N times the largest gap between the empirical CDF and the uniform CDF and, in brackets, the probability of a value at least this large"}
-  ])
-}
-```
-
-</div>
-
-</div>
-
-
-```{ojs}
-//| output: false
-testUrlSync = VM.ui.syncUrlParams({
-  test_gen: [testGenerator, testDefaults.generator],
-  test_bit: [testBit, testDefaults.bit],
-  test_n: [testN, testDefaults.n],
-  test_seed: [testSeed, testDefaults.seed]
-})
-```
-
+We define four tests, and then [run them](#sec-test-app) on three generators. Each test is a statistic $T(u_1, \ldots, u_N)$ whose distribution under $H_0$ is known. The generator *fails* the test if the p-value of the observed $T$ is below $0.05$, the level we use throughout, and *passes* it otherwise.
 
 ### Uniformity: the chi-squared test {#sec-chi}
 
-The simplest thing to ask of numbers that claim to be uniform is that every part of $[0, 1)$ gets its fair share of them. Divide $[0, 1)$ into $k$ bins of equal width, and let $O_i$ be the number of $u_1, \ldots, u_N$ that fall in bin $i$. Under $H_0$ each bin expects $N/k$ numbers. The *chi-squared statistic* adds up the squared deviations from this, each measured against its expected size:
+Divide $[0, 1)$ into $k$ bins of equal width, and let $O_i$ be the number of $u_1, \ldots, u_N$ that fall in bin $i$. Under $H_0$ each bin expects $N/k$ numbers. The *chi-squared statistic* is
 $$\chi^2 = \sum_{i=1}^{k} \frac{(O_i - N/k)^2}{N/k}.$$
+
+@fig-chi works an example with $N = 100$ numbers and $k = 5$ bins, so each bin expects $20$ numbers. The last bin holds $26$, which is $6$ more than expected, and it adds $6^2/20 = 1.80$ to the sum. Altogether
+$$
+\begin{aligned}
+\chi^2 &= \frac{1^2}{20} + \frac{(-2)^2}{20} + \frac{(-3)^2}{20} + \frac{(-2)^2}{20} + \frac{6^2}{20} \\
+&= 0.05 + 0.20 + 0.45 + 0.20 + 1.80 \\
+&= 2.70.
+\end{aligned}
+$$
+
+```{ojs}
+//| output: false
+// The worked example: 100 numbers of mulberry32 in 5 bins. The text quotes
+// its counts, which method.test.js pins.
+chiExample = chiSquareTest(drawSample("mulberry32", 2, 100).us, 5)
+```
+
+::: {#fig-chi}
+
+```{ojs}
+{
+  const k = chiExample.counts.length
+  const expected = chiExample.expected
+  // On a narrow screen a term does not fit its bar on one line.
+  const divide = width < 480 ? "\n/ " : " / "
+  const bars = []
+  for (let i = 0; i < k; i++) {
+    const count = chiExample.counts[i]
+    const deviation = count - expected
+    let sign = ""
+    if (deviation > 0) sign = "+"
+    if (deviation < 0) sign = "−"
+    bars.push({
+      x1: i / k, x2: (i + 1) / k, center: (i + 0.5) / k, count,
+      top: Math.max(count, expected),
+      countLabel: `${count}`,
+      termLabel: `(${sign}${Math.abs(deviation)})²${divide}${expected}\n= ${chiExample.terms[i].toFixed(2)}`
+    })
+  }
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: 320, marginLeft: 46, marginBottom: 40,
+    x: {domain: [0, 1], ticks: [0, 0.2, 0.4, 0.6, 0.8, 1], label: "u", labelAnchor: "center"},
+    y: {domain: [0, 30], label: "count"},
+    marks: [
+      Plot.rectY(bars, {x1: "x1", x2: "x2", y: "count", fill: VM.plotting.alpha(chartColors.fn, 0.35), inset: 2}),
+      Plot.ruleY([expected], {stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4"}),
+      // From the expected count to the bin's count: the distance that is squared.
+      Plot.ruleX(bars, {x: "center", y1: expected, y2: "count", stroke: chartColors.warn, strokeWidth: 4}),
+      Plot.text(bars, {x: "center", y: "top", text: "countLabel", dy: -10, fill: chartColors.ink, fontSize: 14, fontWeight: 600}),
+      Plot.text(bars, {x: "center", y: 0, text: "termLabel", dy: -8, lineAnchor: "bottom", fill: chartColors.ink, fontSize: 12})
+    ]
+  }))
+  return VM.ui.staticFigure(chart, {key: [
+    {label: "Count in each bin", mark: "area", fill: VM.plotting.alpha(chartColors.fn, 0.35)},
+    {label: "Expected count N/k", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4"},
+    {label: "Distance from the expected count", stroke: chartColors.warn, strokeWidth: 4}
+  ]})
+}
+```
+
+Computing $\chi^2$ for 100 numbers in 5 bins.
+
+:::
 
 ::: {#exr-chi-mean}
 ## The chi-squared statistic
@@ -826,32 +715,25 @@ c. Are the counts $O_1, \ldots, O_k$ independent?
 d. Take $k = 2$. Show that $\chi^2 = Z^2$, where $Z = (O_1 - N/2)/\sqrt{N/4}$ is the standardized count of the first bin. What is the approximate distribution of $Z$ for large $N$?
 :::
 
-Part (d) shows what is going on in general. With two bins there is only one free count, because $O_2 = N - O_1$, and $\chi^2$ is the square of one approximately standard normal variable. With $k$ bins there are $k - 1$ free counts, and the statistic behaves like a sum of $k - 1$ such squares. This is the distribution called *chi-squared with $k - 1$ degrees of freedom*, whose mean $k - 1$ you found in (b).
+With two bins there is one free count, because $O_2 = N - O_1$, and by (d) $\chi^2$ is the square of one approximately standard normal variable. With $k$ bins there are $k - 1$ free counts, and $\chi^2$ behaves like a sum of $k - 1$ such squares: the *chi-squared distribution with $k - 1$ degrees of freedom*, whose mean is the $k - 1$ of (b).
 
 ::: {#thm-pearson}
 ## Pearson
 Under $H_0$, as $N \to \infty$ the distribution of $\chi^2$ converges to the chi-squared distribution with $k - 1$ degrees of freedom [@pearson1900].
 :::
 
-A large value of $\chi^2$ says that the counts are too far from $N/k$. With $k = 16$ bins there are 15 degrees of freedom, and a chi-squared variable with 15 degrees of freedom exceeds $25.0$ with probability $0.05$. So the test at level $0.05$ rejects when $\chi^2 > 25.0$. The approximation needs every bin to expect a fair number of points; a common rule asks for $N/k \ge 5$.
-
-::: {#exr-chi-app}
-## Too good to be true
-In [the app](#test-app), the tile *Chi-squared (p)* shows the statistic $\chi^2$ of the $k = 16$ bin counts, followed in brackets by its p-value: the probability that a chi-squared variable with 15 degrees of freedom is at least that large.
-
-a. Set *Generator* to *mulberry32* and *Numbers N* to 1,000. Does the generator pass the test at level $0.05$? Click *New seed* a few times. Around which value does $\chi^2$ move, and why?
-b. Now set *Generator* to *LCG, m = 2¹⁶* and *Numbers N* to 65,536. This is the full-period generator of @fig-lcg-bits, and $N$ is its whole period. What is $\chi^2$? Explain the value without any computation.
-c. A chi-squared variable with 15 degrees of freedom is below $6.26$ with probability only $0.025$. Would truly random numbers produce the chart you see in (b)? Which tail of the distribution should a test of a generator look at?
-d. Draw $N$ numbers independently and uniformly from $\{0, 1, \ldots, m - 1\}$. By the birthday problem, a value is drawn twice once $N$ reaches about $\sqrt{\pi m/2}$. Evaluate this for $m = 2^{32}$. How many repeated values does a full-period LCG with this modulus produce among its first $N < m$ states?
+::: {#def-chi-test}
+## Chi-squared test
+- *Statistic*: $\chi^2 = \displaystyle\sum_{i=1}^{k} \frac{(O_i - N/k)^2}{N/k}$, where $O_i$ is the number of $u_1, \ldots, u_N$ in the $i$-th of $k$ equal bins.
+- *Distribution under $H_0$*: for large $N$, approximately chi-squared with $k - 1$ degrees of freedom (@thm-pearson).
+- *p-value*: $P(X \ge \chi^2)$, where $X$ is chi-squared with $k - 1$ degrees of freedom.
 :::
 
-You should find $\chi^2 = 0$ in (b): the generator visits each of its $2^{16}$ states exactly once, so every bin receives exactly $4096$ numbers. Random numbers are never this even! A generator can fail by being too uniform as well as by being too uneven, so the test should reject in both tails. Part (d) puts a number on it: truly random 32-bit numbers repeat after about 82,000 draws, and a full-period LCG with $m = 2^{32}$ does not repeat until it has produced all four billion. This is one more reason to use only a small part of a generator's period.
+The example of @fig-chi has $k = 5$ bins, so 4 degrees of freedom, and $\chi^2 = 2.70$. Its p-value is $0.61$, so the numbers pass the test.
 
 ### Single bits: the monobit and runs tests {#sec-bits}
 
-We saw in [The low bits](#sec-low-bits) that the binary digits of a generator's output deserve a look of their own. Take one binary digit from each number, the first or the last, to get a sequence of bits $B_1, \ldots, B_N$. Under $H_0$ these are independent fair coin flips.
-
-The *monobit test* counts the ones. Let $S = B_1 + \cdots + B_N$.
+Take one binary digit from each number, the first or the last, to get a sequence of bits $B_1, \ldots, B_N$. Under $H_0$ these are independent fair coin flips. The *monobit test* counts the ones, $S = B_1 + \cdots + B_N$.
 
 ::: {#exr-monobit}
 ## The monobit test
@@ -859,29 +741,40 @@ Let $B_1, \ldots, B_N$ be independent bits, each 0 or 1 with probability $1/2$, 
 
 a. Find the mean and variance of $S$, and write down the standardized count $Z$, which is approximately standard normal for large $N$.
 b. For which values of $Z$ does the two-sided test at level $0.05$ reject?
-c. Open [the app with RANDU, its first bit and $N = 1{,}000$](?test_gen=randu#test-app). The tile *Monobit Z (p)* shows $Z$ and, in brackets, its two-sided p-value. Is the test passed? Now click *New seed* 20 times and count how often the test fails. How many failures would you expect from perfect coin flips?
-d. Switch *Bit tested* to *Last bit*. What is $Z$ now, in terms of $N$? What does this say about the last bit of every RANDU state, and why is it so?
-e. Keep *Last bit* and set *Generator* to *LCG, m = 2¹⁶*. Explain the value of $Z$ using @exr-lcg-bits. Does the monobit test catch the defect of this bit?
 :::
 
-A single failed test does not condemn a generator, and we return to this in [Reading a p-value](#sec-pvalues). The monobit test counts ones, and it cannot see the order they come in.
+::: {#def-monobit-test}
+## Monobit test
+- *Statistic*: $Z = \dfrac{S - N/2}{\sqrt{N/4}}$, where $S$ is the number of ones among the bits $B_1, \ldots, B_N$.
+- *Distribution under $H_0$*: for large $N$, approximately standard normal.
+- *p-value*: $P(|X| \ge |Z|)$, where $X$ is standard normal.
+:::
 
-The *runs test* looks at the order. A *run* is a maximal block of equal consecutive bits: the sequence $0011100110$ has the five runs $00$, $111$, $00$, $11$, $0$. Too few runs means the bits stick together, and too many means they alternate too eagerly.
+The monobit test cannot see the order of the bits. The *runs test* can. A *run* is a maximal block of equal consecutive bits: the sequence $0011100110$ has the five runs $00$, $111$, $00$, $11$, $0$. Too few runs means the bits stick together, and too many means they alternate too eagerly.
 
 ::: {#exr-runs}
 ## The runs test
-Let $B_1, \ldots, B_N$ be independent bits, each 0 or 1 with probability $1/2$. For $1 \le i \le N - 1$ let $C_i = 1$ if $B_{i+1} \ne B_i$ and $C_i = 0$ otherwise, and let $R$ be the number of runs in the sequence.
+Let $B_1, \ldots, B_N$ be independent bits, each 0 or 1 with probability $1/2$. Let $R$ be the number of runs in the sequence, and for $1 \le i \le N - 1$ let
+$$
+C_i = \begin{cases}
+1 & \text{if } B_{i+1} \ne B_i, \\
+0 & \text{otherwise.}
+\end{cases}
+$$
 
 a. Show that $R = 1 + \sum_{i=1}^{N-1} C_i$.
 b. Show that each $C_i$ is 0 or 1 with probability $1/2$.
-c. $C_i$ and $C_{i+1}$ both depend on the bit $B_{i+1}$. Show that they are independent all the same, by computing $P(C_i = 1, C_{i+1} = 1)$. Would this still hold if the bits were 1 with probability $p \ne 1/2$?
+c. $C_i$ and $C_{i+1}$ both depend on the bit $B_{i+1}$. Show that they are independent all the same. Would this still hold if the bits were 1 with probability $p \ne 1/2$?
 d. In fact $C_1, \ldots, C_{N-1}$ are mutually independent. Use this to find $\mathbb{E}[R]$ and $\text{Var}(R)$, and write down the standardized number of runs $Z$.
-e. Compute $R$ and $Z$ for the alternating sequence $0, 1, 0, 1, \ldots$ of length $N$. Check your formula in [the app](#test-app) with *Generator* on *LCG, m = 2¹⁶*, *Bit tested* on *Last bit* and *Numbers N* on 10,000, where the tile *Runs Z (p)* shows $Z$.
+e. Compute $R$ and $Z$ for the alternating sequence $0, 1, 0, 1, \ldots$ of length $N$.
 :::
 
-You should find
-$$\mathbb{E}[R] = \frac{N + 1}{2}, \qquad \text{Var}(R) = \frac{N - 1}{4},$$
-and $Z = \sqrt{N - 1}$ for the alternating sequence: about a hundred standard deviations at $N = 10{,}000$. The runs test catches at once the defect that the monobit test waved through. Each test sees one kind of failure, and that is why generators are tested with many.
+::: {#def-runs-test}
+## Runs test
+- *Statistic*: $Z = \dfrac{R - (N + 1)/2}{\sqrt{(N - 1)/4}}$, where $R$ is the number of runs among the bits $B_1, \ldots, B_N$.
+- *Distribution under $H_0$*: for large $N$, approximately standard normal.
+- *p-value*: $P(|X| \ge |Z|)$, where $X$ is standard normal.
+:::
 
 ### The whole distribution: the Kolmogorov-Smirnov test {#sec-ks}
 
@@ -940,19 +833,24 @@ The empirical distribution function of 20 numbers.
 Let $F_N$ be the empirical distribution function of $u_1, \ldots, u_N \in [0, 1)$ (@def-ecdf), and let $D_N = \sup_{0 \le x \le 1} |F_N(x) - x|$. Write $u_{(1)} \le u_{(2)} \le \cdots \le u_{(N)}$ for the numbers sorted in increasing order.
 
 a. Sketch $F_5$ for the five numbers $0.23,\ 0.67,\ 0.12,\ 0.89,\ 0.45$.
-b. Between two neighboring sample points $F_N$ is constant and $x$ increases. Use this to explain why the largest gap is reached at a sample point, either just before the jump there or just after it.
-c. Deduce that
-$$D_N = \max_{1 \le i \le N} \max\left(\frac{i}{N} - u_{(i)},\ u_{(i)} - \frac{i - 1}{N}\right).$$
-d. Compute $D_5$ for the five numbers of (a).
+b. Between two consecutive sample points, for $u_{(i)} \le x < u_{(i+1)}$, the staircase is flat: $F_N(x) = i/N$. Use this to explain why the largest gap is reached at a sample point, either just before the jump there or just after it.
+c. Compute $D_5$ for the five numbers of (a).
 :::
 
-You should find $D_5 = 0.17$, reached just after the jump at $0.23$. The supremum over all $x$ has become a maximum over $2N$ numbers, which a computer finds by sorting. What is the distribution of $D_N$ under $H_0$? This is a hard question, and Kolmogorov answered it in 1933.
+So the supremum over all $x$ is a maximum over $2N$ numbers, which a computer finds by sorting. The distribution of $D_N$ under $H_0$ is due to Kolmogorov.
 
 ::: {#thm-kolmogorov}
 ## Kolmogorov
 Under $H_0$, for every $z > 0$,
 $$P\left(\sqrt{N}\, D_N > z\right) \longrightarrow 2\sum_{j=1}^{\infty} (-1)^{j-1} e^{-2 j^2 z^2} \qquad \text{as } N \to \infty$$
 [@kolmogorov1933].
+:::
+
+::: {#def-ks-test}
+## Kolmogorov-Smirnov test
+- *Statistic*: $\sqrt{N}\,D_N$, where $D_N = \sup_{0 \le x \le 1} |F_N(x) - x|$ is the largest gap between the empirical distribution function of $u_1, \ldots, u_N$ and the diagonal.
+- *Distribution under $H_0$*: for large $N$, approximately the limit in @thm-kolmogorov.
+- *p-value*: $2\displaystyle\sum_{j=1}^{\infty} (-1)^{j-1} e^{-2 j^2 z^2}$ at $z = \sqrt{N}\,D_N$.
 :::
 
 ::: {#exr-ks-critical}
@@ -962,138 +860,82 @@ Let $D_N$ be the Kolmogorov-Smirnov statistic of $N$ independent uniform numbers
 a. Keep only the first term of the series, and solve for the value $z_\alpha$ that $\sqrt{N}\,D_N$ exceeds with probability $\alpha$.
 b. Evaluate $z_{0.05}$ and $z_{0.01}$.
 c. How large is the second term of the series at $z = z_{0.05}$? Was it safe to drop it?
-d. The test rejects when $D_N > z_\alpha/\sqrt{N}$. So the gap between $F_N$ and the diagonal shrinks like $N^{-1/2}$. Fix a point $x$. Of what probability is $F_N(x)$ a Monte Carlo estimate, and what is its standard error? Can you now explain the rate?
+d. Fix a point $x$ in $[0, 1]$. The value $F_N(x)$ is the fraction of $u_1, \ldots, u_N$ that are at most $x$. Find its mean and its standard error. Why does the statistic multiply the gap $D_N$ by $\sqrt{N}$?
 e. For the five numbers of @exr-ks-compute, compute $\sqrt{N}\,D_N$. Do they pass the test at level $0.05$?
 :::
 
-You should find
-$$z_\alpha = \sqrt{\tfrac{1}{2}\ln\frac{2}{\alpha}}, \qquad z_{0.05} \approx 1.36, \qquad z_{0.01} \approx 1.63.$$
-Part (d) says that this test is our callout once more. At each $x$, the value $F_N(x)$ is a Monte Carlo estimate of the probability $P(U \le x) = x$, an average of $N$ indicators with standard error $\sqrt{x(1 - x)/N}$. The Kolmogorov-Smirnov statistic checks all of these estimates at once, and the $N^{-1/2}$ rate of every Monte Carlo estimate appears again.
+Why $\sqrt{N}$? At each $x$, the value $F_N(x)$ is a Monte Carlo estimate of $x$, with standard error $\sqrt{x(1 - x)/N}$. So the gap $D_N$ shrinks like $N^{-1/2}$, and multiplying it by $\sqrt{N}$ gives a statistic whose distribution does not depend on $N$.
 
 ::: {#rem-ks-free .remark}
 ## Other distributions
-The test is not special to the uniform distribution. To test whether $X_1, \ldots, X_N$ come from a continuous distribution function $F$, compare their empirical distribution function with $F$. The limit in @thm-kolmogorov is the same for every continuous $F$, because the numbers $F(X_i)$ are uniform on $[0, 1]$ exactly when the $X_i$ have distribution function $F$. That fact, read backwards, is the subject of [Inverse transform sampling](../inverse-transform/).
+The test is not special to the uniform distribution. To test whether $X_1, \ldots, X_N$ come from a continuous distribution function $F$, compare their empirical distribution function with $F$. If the $X_i$ have distribution function $F$, then the numbers $F(X_i)$ are uniform on $[0, 1]$. So this is the test above applied to the numbers $F(X_i)$, and the limit in @thm-kolmogorov is the same for every continuous $F$. That $F(X_i)$ is uniform is the subject of [Inverse transform sampling](../inverse-transform/).
 :::
 
-### Reading a p-value {#sec-pvalues}
+### Running the tests {#sec-test-app}
 
-In @exr-monobit a perfectly good bit failed a test. How should we read a failed test, then?
-
-::: {#exr-pvalue-uniform}
-## P-values are uniform
-Let $T$ be a test statistic whose distribution function $G(t) = P(T \le t)$ under $H_0$ is continuous and strictly increasing. A large value of $T$ counts against $H_0$, so the p-value of an observed $T$ is $P = 1 - G(T)$.
-
-a. Show that, under $H_0$, the p-value $P$ is uniformly distributed on $[0, 1]$.
-b. A perfect generator is put through 100 independent tests, each at level $0.05$. How many does it fail on average? What is the probability that it passes all 100?
-c. One generator fails a test with p-value $0.03$, and another with p-value $10^{-12}$. How would you treat the two cases?
-:::
-
-You should find that a perfect generator fails 5 of the 100 tests on average, and passes all of them with probability $0.95^{100} \approx 0.006$. A p-value of $0.03$ is therefore no evidence against a generator; it is a reason to run the test again on new numbers. A p-value of $10^{-12}$ needs no second run.
-
-Part (a) suggests something better than running a test once. Run it many times, on consecutive blocks of the generator's numbers, and look at all the p-values together. They should be uniform on $[0, 1]$, and that is itself something we can test! @fig-pvalues applies the chi-squared test with 16 bins to 400 consecutive blocks of 4,096 numbers, and shows the histogram of the 400 p-values.
-
-
-<div class="ojs-panel ojs-grid">
-
-```{ojs}
-viewof pvGenerator = Inputs.select(testGeneratorKeys, {value: "mulberry32", label: "Generator", format: key => generators[key].label})
-```
-
-</div>
-
-```{ojs}
-//| output: false
-// Fixed seed, so the same generator always draws the same histogram.
-pvBlocks = 400
-pvBlockSize = 4096
-pvBinCount = 20
-pvValues = blockPValues(pvGenerator, 1, pvBlockSize, testBins, pvBlocks)
-```
-
-::: {#fig-pvalues}
-
-<div class="ojs-chart-block ojs-svg-block">
-
-```{ojs}
-{
-  const counts = new Array(pvBinCount).fill(0)
-  for (const p of pvValues) counts[Math.min(pvBinCount - 1, Math.floor(p * pvBinCount))]++
-  const bars = []
-  let tallest = 0
-  for (let i = 0; i < pvBinCount; i++) {
-    bars.push({x1: i / pvBinCount, x2: (i + 1) / pvBinCount, count: counts[i]})
-    tallest = Math.max(tallest, counts[i])
-  }
-  const expected = pvBlocks / pvBinCount
-  const chart = Plot.plot(VM.plotting.plotOptions({
-    width, height: 280, marginLeft: 46, marginBottom: 40,
-    x: {domain: [0, 1], label: "p-value", labelAnchor: "center"},
-    y: {domain: [0, Math.max(2.2 * expected, 1.05 * tallest)], label: "blocks"},
-    marks: [
-      Plot.rectY(bars, {x1: "x1", x2: "x2", y: "count", fill: VM.plotting.alpha(chartColors.fn, 0.6), inset: 1}),
-      Plot.ruleY([expected], {stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4"})
-    ]
-  }))
-  return VM.ui.staticFigure(chart, {key: [
-    {label: "Blocks with a p-value in each interval", mark: "area", fill: VM.plotting.alpha(chartColors.fn, 0.6)},
-    {label: "Expected", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4"}
-  ]})
-}
-```
-
-```{ojs}
-{
-  let below = 0
-  const distinct = new Set()
-  for (const p of pvValues) {
-    if (p < 0.05) below++
-    distinct.add(p)
-  }
-  return VM.ui.statRow([
-    {label: "Blocks", value: pvBlocks.toLocaleString()},
-    {label: "p-value below 0.05", value: below.toLocaleString()},
-    {label: "Distinct p-values", value: distinct.size.toLocaleString()}
-  ])
-}
-```
-
-</div>
-
-P-values of the chi-squared test on 400 consecutive blocks of 4,096 numbers.
-
-:::
-
-::: {#exr-pvalue-blocks}
-## Testing the tests
-@fig-pvalues runs the chi-squared test on 400 consecutive blocks of 4,096 numbers from one generator, and counts the p-values in each of 20 intervals of width $0.05$.
-
-a. If the p-values are uniform on $[0, 1]$, how many of the 400 do you expect below $0.05$? Give a range that the count should fall in about 95% of the time, and compare it with *mulberry32* and with *RANDU*.
-b. Set *Generator* to *LCG, m = 2¹⁶*. The histogram is now a few tall spikes. How many numbers does the figure ask this generator for, and how does that compare with its period? Explain why there can be at most 16 *Distinct p-values*.
-:::
-
-You should find that the count should be $20 \pm 9$ or so, and that the generator with $2^{16}$ states is asked for $25$ times its period, so it serves the same 16 blocks over and over. This is @exr-rng-period (d) in a picture. There are in fact only 4 distinct p-values, not 16: the block that comes four blocks later turns out to be the same block with a constant added to every number, modulo 1, and this moves the numbers from bin to bin without changing $\chi^2$.
-
-
-## A generator that passes {#sec-randu}
-
-Let us now put RANDU through [the app](#test-app). Its numbers pass the chi-squared test and the Kolmogorov-Smirnov test, and its first bit passes the monobit and runs tests, about as often as mulberry32 does. Its last bit is stuck at 1 (@exr-monobit), but the low bits of every generator with a power of 2 for a modulus are poor, and we know to avoid them. By every test we have, RANDU is a good generator.
-
-All four tests look at the numbers one at a time, or at one bit of each. None of them looks at how consecutive numbers sit together, and we saw in @exr-rng-counter that this is where a generator can hide its worst behavior. So let us look again at @fig-randu, which plots 3,000 consecutive triples $(u_n, u_{n+1}, u_{n+2})$ of RANDU as points in the unit cube. From most directions the cloud looks as random as one could wish. Now drag it until you see the planes edge on. For comparison, @fig-mulberry-cube plots 3,000 consecutive triples of mulberry32, the generator behind these notes. Drag the cube to turn it.
+The app below runs all four tests on $N$ numbers from a generator: the chi-squared and Kolmogorov-Smirnov tests on the numbers $u_n$ themselves, and the monobit and runs tests on one binary digit of each number, the first or the last, chosen by *Bit tested*. The chart shows how many of the numbers fall in each of $k$ equal bins: every bin is a level segment at its count, between the vertical lines that mark its edges.
 
 
 ```{ojs}
 //| output: false
-mulCubePlot = VM.plotting.persistentPlot3d({height: "520px"})
-// Fixed seed, so the figure always shows the same points.
-mulCubeTriples = consecutiveTriples("mulberry32", 1, cubeTripleCount)
+testDefaults = ({generator: "mulberry32", bit: "first", n: 1000, k: 16, seed: 1})
+testKRange = [2, 32]
+testGeneratorKeys = ["mulberry32", "lcg16", "randu"]
+testBitOptions = new Map([["First bit", "first"], ["Last bit", "last"]])
+testNRange = [100, 65536]
+
+testTraceOptions = ["Count in each bin", "Expected count", "95% band"]
+testTraceColors = new Map([
+  ["Count in each bin", chartColors.fn],
+  ["Expected count", chartColors.ink],
+  ["95% band", chartColors.muted]
+])
 ```
 
-<div class="ojs-panel">
+
+```{=html}
+<style>
+/* The four-test app's tiles: a tile is tinted by its test's verdict. */
+#test-app .vm-stat.test-passed {
+  border-left: 4px solid var(--vm-color-ok);
+  background: color-mix(in srgb, var(--vm-color-ok) 12%, var(--vm-surface));
+}
+#test-app .vm-stat.test-rejected {
+  border-left: 4px solid var(--vm-color-warn);
+  background: color-mix(in srgb, var(--vm-color-warn) 12%, var(--vm-surface));
+}
+</style>
+```
+
+<div class="vm-app" id="test-app">
+
+<div class="ojs-panel ojs-row">
 
 ```{ojs}
-// Turns the cube to the view that shows RANDU's planes edge on.
-viewof mulCubeTurn = {
-  const button = Inputs.button("Look along RANDU's planes", {value: 0, reduce: v => v + 1})
+// The URL holds each choice by its key; an unknown value falls back.
+viewof testGenerator = {
+  let initial = testDefaults.generator
+  const param = String(VM.ui.urlParam("test_gen", testDefaults.generator))
+  for (const key of testGeneratorKeys) {
+    if (key === param) initial = key
+  }
+  return Inputs.select(testGeneratorKeys, {value: initial, label: "Generator", format: key => generators[key].label})
+}
+```
+
+```{ojs}
+viewof testBit = {
+  let initial = testDefaults.bit
+  if (String(VM.ui.urlParam("test_bit", testDefaults.bit)) === "last") initial = "last"
+  return Inputs.select(testBitOptions, {value: initial, label: "Bit tested"})
+}
+```
+
+```{ojs}
+// Starts the generator from a fresh seed. The first draw (on page load) uses
+// the seed in the URL, so a shared link reproduces the same numbers.
+viewof testRedraw = {
+  const button = Inputs.button("New seed", {value: 0, reduce: v => v + 1})
   button.classList.add("ojs-end")
   return button
 }
@@ -1101,20 +943,220 @@ viewof mulCubeTurn = {
 
 </div>
 
-::: {#fig-mulberry-cube}
+
+```{ojs}
+//| output: false
+testSeed = {
+  if (testRedraw === 0) return VM.ui.urlParam("test_seed", testDefaults.seed)
+  return Math.floor(Math.random() * 1e9)
+}
+```
+
+```{ojs}
+//| output: false
+// The four tests on the N numbers from this generator and seed.
+testResults = testBattery(testGenerator, testSeed, testN, testK, testBit)
+```
+
+```{ojs}
+//| output: false
+testPlot = VM.plotting.persistentPlot({height: "500px"})
+```
+
+```{ojs}
+//| output: false
+testShow = new Set(testTraces)
+```
 
 <div class="ojs-chart-block">
 
 ```{ojs}
 {
+  // Each count is Binomial(N, 1/k) under the hypothesis: mean N/k, and a
+  // band of 1.96 standard deviations either side.
+  const expected = testResults.chi.expected
+  const sd = Math.sqrt(testN / testK * (1 - 1 / testK))
+  // Each bin is drawn as a level segment across its width, at its count,
+  // with a marker at its center to hover.
+  const centers = [], segmentX = [], segmentY = [], edges = []
+  for (let i = 0; i < testK; i++) {
+    const count = testResults.chi.counts[i]
+    centers.push((i + 0.5) / testK)
+    segmentX.push(i / testK, (i + 1) / testK, null)
+    segmentY.push(count, count, null)
+    if (i > 0) {
+      edges.push({type: "line", xref: "x", yref: "paper", x0: i / testK, x1: i / testK, y0: 0, y1: 1,
+        line: {color: VM.plotting.alpha(chartColors.muted, 0.45), width: 1}, layer: "below"})
+    }
+  }
+
+  const data = []
+  if (testShow.has("95% band")) {
+    data.push({x: [0, 1, 1, 0, 0], y: [expected - 1.96 * sd, expected - 1.96 * sd, expected + 1.96 * sd, expected + 1.96 * sd, expected - 1.96 * sd],
+      type: "scatter", mode: "lines", fill: "toself", fillcolor: VM.plotting.alpha(chartColors.muted, 0.2),
+      line: {width: 0}, name: "95% band", showlegend: false, hoverinfo: "skip"})
+  }
+  if (testShow.has("Expected count")) {
+    data.push({x: [0, 1], y: [expected, expected], type: "scatter", mode: "lines", name: "Expected count", showlegend: false,
+      line: {color: chartColors.ink, width: 1.5, dash: "dash"}, hoverinfo: "skip"})
+  }
+  if (testShow.has("Count in each bin")) {
+    data.push({x: segmentX, y: segmentY, type: "scatter", mode: "lines", name: "Count in each bin", showlegend: false,
+      line: {color: chartColors.fn, width: 3}, hoverinfo: "skip"})
+    data.push({x: centers, y: testResults.chi.counts, type: "scatter", mode: "markers", name: "Count in each bin", showlegend: false,
+      marker: {color: chartColors.fn, size: 7}, hovertemplate: "%{y}<extra></extra>"})
+  }
+
+  // The axis follows N and k: six standard deviations of a count either side
+  // of the expected count, so the band looks the same at every setting and
+  // the legend sits above it. The vertical lines are the edges of the bins.
+  return testPlot(data, {
+    xaxis: {range: [0, 1], title: "u", zeroline: false, showgrid: false},
+    yaxis: {range: [expected - 6 * sd, expected + 6 * sd], title: "count", zeroline: false},
+    shapes: edges,
+    uirevision: `n${testN}k${testK}`,
+    autosize: true
+  })
+}
+```
+
+<div class="ojs-chart-controls ojs-grid">
+
+```{ojs}
+// A logarithmic track from 100 to 65,536, the period of the small LCG; the
+// number field beside it takes an exact value. A value in the URL outside
+// the range is clamped.
+viewof testN = {
+  let initial = Math.round(Number(VM.ui.urlParam("test_n", testDefaults.n)))
+  if (!(initial >= testNRange[0])) initial = testNRange[0]
+  if (initial > testNRange[1]) initial = testNRange[1]
+  const slider = Inputs.range(testNRange, {label: "Numbers N", step: 1, transform: Math.log, value: initial})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+```{ojs}
+viewof testK = {
+  let initial = Math.round(Number(VM.ui.urlParam("test_k", testDefaults.k)))
+  if (!(initial >= testKRange[0])) initial = testKRange[0]
+  if (initial > testKRange[1]) initial = testKRange[1]
+  const slider = Inputs.range(testKRange, {label: "Bins k", step: 1, value: initial})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+</div>
+
+```{ojs}
+viewof testTraces = {
+  const items = []
+  for (const label of testTraceOptions) items.push({label, color: testTraceColors.get(label)})
+  return VM.ui.legendOverlay(items, {value: testTraceOptions})
+}
+```
+
+```{ojs}
+{
+  // Each tile: the statistic, then its p-value in brackets. Kept short, since
+  // a tile shows about 12 characters.
+  const tile = (statistic, p) => {
+    let digits = 2
+    if (Math.abs(statistic) >= 100) digits = 0
+    return `${statistic.toFixed(digits)} (${p.toFixed(2)})`
+  }
+  const row = VM.ui.statRow([
+    {label: "Chi-squared (p)", value: tile(testResults.chi.statistic, testResults.chi.upper),
+      title: "the chi-squared statistic of the k bin counts and, in brackets, the probability of a value at least this large"},
+    {label: "Monobit Z (p)", value: tile(testResults.monobit.z, testResults.monobit.pValue),
+      title: "the number of ones among the tested bits, standardized, and in brackets its two-sided p-value"},
+    {label: "Runs Z (p)", value: tile(testResults.runs.z, testResults.runs.pValue),
+      title: "the number of runs among the tested bits, standardized, and in brackets its two-sided p-value"},
+    {label: "KS √N·D (p)", value: tile(testResults.ks.statistic, testResults.ks.pValue),
+      title: "√N times the largest gap between the empirical CDF and the uniform CDF and, in brackets, the probability of a value at least this large"}
+  ])
+  // Each tile is marked by its verdict at level 0.05, from the p-value it shows.
+  const pValues = [testResults.chi.upper, testResults.monobit.pValue, testResults.runs.pValue, testResults.ks.pValue]
+  const tiles = row.querySelectorAll(".vm-stat")
+  for (let i = 0; i < pValues.length; i++) {
+    if (pValues[i] < 0.05) {
+      tiles[i].classList.add("test-rejected")
+      tiles[i].title += ". Rejected at level 0.05."
+    } else {
+      tiles[i].classList.add("test-passed")
+      tiles[i].title += ". Not rejected at level 0.05."
+    }
+  }
+  return row
+}
+```
+
+</div>
+
+</div>
+
+
+```{ojs}
+//| output: false
+testUrlSync = VM.ui.syncUrlParams({
+  test_gen: [testGenerator, testDefaults.generator],
+  test_bit: [testBit, testDefaults.bit],
+  test_n: [testN, testDefaults.n],
+  test_k: [testK, testDefaults.k],
+  test_seed: [testSeed, testDefaults.seed]
+})
+```
+
+
+::: {#exr-chi-app}
+## Too good to be true
+In [the app](#test-app), keep *Bins k* at 16, so that $\chi^2$ has 15 degrees of freedom.
+
+a. Set *Generator* to *mulberry32* and *Numbers N* to 1,000. Does the generator pass the test at level $0.05$? Click *New seed* 10 times and write down $\chi^2$ each time. Compare the average of the 10 values with $\mathbb{E}[\chi^2]$ from @exr-chi-mean (b).
+b. Now set *Generator* to *LCG, m = 2¹⁶* and *Numbers N* to 65,536. This is the full-period generator of @fig-lcg-bits, and $N$ is its whole period. What is $\chi^2$? Explain the value without any computation.
+c. Does the generator pass the chi-squared test in (b)? What do you think is the issue here?
+:::
+
+A generator can fail by being too uniform as well as by being too uneven, so the test should reject in both tails.
+
+::: {#exr-bits-app}
+## One bit at a time
+
+a. Open [the app](?test_gen=randu#test-app) with RANDU, its first bit and $N = 1{,}000$. Is the monobit test passed? Now click *New seed* 20 times and count how often it fails. How many failures would you expect from perfect coin flips?
+b. Switch *Bit tested* to *Last bit*. What is the monobit $Z$ now, in terms of $N$? What does this say about the last bit of every RANDU state?
+c. Keep *Last bit* and set *Generator* to *LCG, m = 2¹⁶*. By @exr-lcg-bits the last bit of this generator alternates: $0, 1, 0, 1, \ldots$. Explain the value of the monobit $Z$. Does the monobit test catch the defect?
+d. Set *Numbers N* to 10,000. Compare the runs $Z$ with the value $\sqrt{N - 1}$ that @exr-runs (e) gives for an alternating sequence.
+:::
+
+The runs test catches the defect that the monobit test let through. Each test sees one kind of failure, and that is why generators are tested with many. A fixed collection of such tests, run together, is called a *battery*. A classic one is Marsaglia's *Diehard* battery [@marsaglia1995], which runs more than a dozen tests on a file of a generator's output. [Generators in practice](#sec-practice) describes the batteries in use today.
+
+## A generator that passes {#sec-randu}
+
+Let us now put RANDU through [the app](#test-app). Its numbers pass the chi-squared test and the Kolmogorov-Smirnov test, and its first bit passes the monobit and runs tests, about as often as mulberry32 does. Its last bit is stuck at 1 (@exr-bits-app), but the low bits of every generator with a power of 2 for a modulus are poor, and we know to avoid them. By every test we have, RANDU is a good generator.
+
+All four tests look at the numbers one at a time, or at one bit of each. None of them looks at how consecutive numbers sit together, and we saw in @exr-rng-counter that this is where a generator can hide its worst behavior. So let us look again at the cube of @fig-randu. @fig-cubes plots 3,000 consecutive triples $(u_n, u_{n+1}, u_{n+2})$ of RANDU beside 3,000 of mulberry32, the generator behind these notes, as points in the unit cube. Drag a cube to turn it. From most directions both clouds look as random as one could wish. Now click *Look along RANDU's planes*, which turns both cubes to the same view.
+
+
+```{ojs}
+//| output: false
+// One square cube per generator, side by side.
+cubesRanduPlot = VM.plotting.persistentPlot3d({aspectRatio: 1})
+cubesMulberryPlot = VM.plotting.persistentPlot3d({aspectRatio: 1})
+// Fixed seeds, so the figure always shows the same points.
+cubesRanduTriples = consecutiveTriples("randu", 1, cubeTripleCount)
+cubesMulberryTriples = consecutiveTriples("mulberry32", 1, cubeTripleCount)
+// Draws one generator's triples, seen from the view the button last set.
+cubesDraw = (plot, triples, title) => {
   let eye = cubeEyeGeneral
-  if (mulCubeTurn > 0) eye = cubeEyeAlong
-  const axis = title => ({title: {text: title}, range: [0, 1], tickvals: [0, 0.5, 1]})
-  return mulCubePlot([
-    {x: mulCubeTriples.xs, y: mulCubeTriples.ys, z: mulCubeTriples.zs, type: "scatter3d", mode: "markers", showlegend: false,
-      marker: {color: chartColors.fn, size: 1.8}, hoverinfo: "skip"}
+  if (cubesTurn > 0) eye = cubeEyeAlong
+  const axis = text => ({title: {text}, range: [0, 1], tickvals: [0, 0.5, 1]})
+  return plot([
+    {x: triples.xs, y: triples.ys, z: triples.zs, type: "scatter3d", mode: "markers", showlegend: false,
+      marker: {color: chartColors.fn, size: 1.5}, hoverinfo: "skip"}
   ], {
-    margin: {l: 0, r: 0, t: 0, b: 0},
+    title: {text: title},
+    margin: {l: 0, r: 0, t: 40, b: 0},
     scene: {
       xaxis: axis("uₙ"), yaxis: axis("uₙ₊₁"), zaxis: axis("uₙ₊₂"),
       aspectmode: "cube",
@@ -1122,17 +1164,65 @@ viewof mulCubeTurn = {
       camera: {eye, projection: {type: "orthographic"}}
     },
     // The button resets the reader's rotation.
-    uirevision: `turn${mulCubeTurn}`,
+    uirevision: `turn${cubesTurn}`,
     autosize: true
   })
 }
 ```
 
+<!-- One chart block per panel, which lets the chart shrink with its
+layout-ncol column. -->
+
+:::: {#fig-cubes}
+
+<div class="vm-app" id="cubes-app">
+
+<div class="ojs-panel">
+
+```{ojs}
+// Turns both cubes to the view that shows RANDU's planes edge on. A shared
+// link opens on that view once the button has been clicked.
+viewof cubesTurn = {
+  let initial = 0
+  if (Number(VM.ui.urlParam("cubes_view", 0)) > 0) initial = 1
+  const button = Inputs.button("Look along RANDU's planes", {value: initial, reduce: v => v + 1})
+  button.classList.add("ojs-end")
+  return button
+}
+```
+
 </div>
 
-Consecutive triples $(u_n, u_{n+1}, u_{n+2})$ of mulberry32.
+::: {layout-ncol=2}
+
+<div class="ojs-chart-block">
+
+```{ojs}
+cubesDraw(cubesRanduPlot, cubesRanduTriples, "RANDU")
+```
+
+</div>
+
+<div class="ojs-chart-block">
+
+```{ojs}
+cubesDraw(cubesMulberryPlot, cubesMulberryTriples, "mulberry32")
+```
+
+</div>
 
 :::
+
+</div>
+
+```{ojs}
+//| output: false
+cubesUrlSync = VM.ui.syncUrlParams({cubes_view: [Math.min(cubesTurn, 1), 0]})
+```
+
+Consecutive triples $(u_n, u_{n+1}, u_{n+2})$ of RANDU and of mulberry32.
+
+::::
 
 ::: {#exr-randu-planes}
 ## Fifteen planes
@@ -1144,7 +1234,7 @@ $$9\,u_n - 6\,u_{n+1} + u_{n+2} = k$$
 for some integer $k$.
 c. Each of $u_n, u_{n+1}, u_{n+2}$ lies strictly between 0 and 1. Which integers $k$ are possible? On how many planes do the triples lie?
 d. Find the distance between two neighboring planes $9x - 6y + z = k$ and $9x - 6y + z = k + 1$.
-e. Turn @fig-randu until you see the planes edge on, and count them. Then click *Look along RANDU's planes* in @fig-mulberry-cube.
+e. Click *Look along RANDU's planes* in @fig-cubes and count the planes of RANDU. What do you see in the cube of mulberry32?
 :::
 
 You should find that $k$ runs from $-5$ to $9$: the triples of RANDU lie on $15$ parallel planes, a distance $1/\sqrt{118} \approx 0.092$ apart. Between the planes there are wide slabs of the cube that no triple ever enters, however long we run the generator. Does this matter in a computation? It depends on the computation, exactly as the principle at the top of the chapter says.
@@ -1159,7 +1249,7 @@ b. We estimate $I$ by the sample mean of $\cos\bigl(2\pi(9\,u_n - 6\,u_{n+1} + u
 c. What is the sample variance of the $N$ values, and the estimated standard error? What 95% confidence interval for $I$ would we report?
 :::
 
-You should find the estimate $1$ with an estimated standard error of exactly $0$: a wrong answer, reported with complete confidence. Nothing in the output warns us. This integrand was built to catch RANDU, of course. But a real integrand needs no malice to resonate with 15 planes.
+You should find the estimate $1$ with an estimated standard error of exactly $0$: a wrong answer, reported with complete confidence. Nothing in the output warns us. This integrand was built to catch RANDU, of course. But the same can happen by accident: RANDU evaluates every integrand only on its 15 planes, so an integrand that varies a lot between the planes gets a wrong estimate too.
 
 ### Every LCG has a lattice {#sec-lattice}
 
@@ -1170,7 +1260,7 @@ RANDU is a spectacular case of something that every linear congruential generato
 Let $x_{n+1} = (a\,x_n + c) \bmod m$ and $u_n = x_n/m$.
 
 a. Show that $u_{n+1} = a\,u_n + c/m - j$ for some integer $j$. Which values can $j$ take? So the pairs $(u_n, u_{n+1})$ lie on a family of parallel lines of slope $a$: about how many?
-b. In [the app](#lcg-app), set *Modulus m* to 1024, *Increment c* to 1, *Seed x₀* to 0 and *Multiplier a* to 5. Count the lines. The tile *Largest gap* shows the distance between neighboring lines: derive its value from (a).
+b. Open [the app](?lcg_m=1024&lcg_a=5&lcg_c=1&lcg_seed=0#lcg-app) with $m = 1024$, $a = 5$, $c = 1$ and $x_0 = 0$. Count the lines. The tile *Largest gap* shows the distance between neighboring lines: derive its value from (a).
 c. Now set *Multiplier a* to 1021. Does this generator have full period? You should see only a few lines, far fewer than (a) allows. Explain them, using $1021 \equiv -3 \pmod{1024}$, and derive the *Largest gap*.
 d. Set *Multiplier a* to 529. How large is the gap now? Now drag the *Multiplier a* slider slowly, or press its play button, and watch the lines form and dissolve. Can you find a multiplier with $a \equiv 1 \pmod 4$ that beats 529?
 :::
@@ -1181,20 +1271,6 @@ All three generators have full period, yet one of them spreads its points far be
 ## Marsaglia
 The points $(u_n, u_{n+1}, \ldots, u_{n+d-1})$ formed by $d$ consecutive outputs of a linear congruential generator with modulus $m$ all lie on at most $(d!\,m)^{1/d}$ parallel hyperplanes [@marsaglia1968].
 :::
-
-Marsaglia proved this for generators with $c = 0$. An increment only shifts the whole pattern, so the same bound holds with one.
-
-::: {#exr-marsaglia}
-## Random numbers fall mainly in the planes
-By @thm-marsaglia, the points formed by $d$ consecutive outputs of a linear congruential generator with modulus $m$ lie on at most $(d!\,m)^{1/d}$ parallel hyperplanes.
-
-a. Evaluate the bound for $m = 2^{31}$ and $d = 3$, and compare it with RANDU's 15 planes. Is the bound a guarantee of quality?
-b. Evaluate the bound for $m = 2^{32}$ and $d = 10$.
-c. A grid with $m = 2^{32}$ points in dimension 10 has $m^{1/10}$ points along each axis. Compare this with (b). What does the comparison say about using a 32-bit LCG for a 10-dimensional integral?
-d. Repeat (b) for $m = 2^{64}$.
-:::
-
-You should find about 2,344 planes for $d = 3$, so RANDU falls short of what its modulus allows by a factor of more than 150. In dimension 10 a 32-bit generator can have at most 41 hyperplanes, the same order as the 9 points per axis of a grid. We met this in [the last chapter](../estimating-integrals/) as the curse of dimensionality: in high dimension, the points of a small LCG are spread scarcely better than a grid. With $m = 2^{64}$ the count rises only to 382.
 
 ::: {#rem-spectral .remark}
 ## The spectral test
@@ -1218,10 +1294,10 @@ None of this makes a generator safe for cryptography. Passing statistical tests 
 
 ## Summary
 
-- In [Random numbers from a formula](#sec-prng) we saw that a generator is a deterministic walk on a finite set of states, so it must repeat, and that a long period with uniform outputs still says nothing about independence.
-- In [Linear congruential generators](#sec-lcg) we used the Hull-Dobell theorem to read the period off $a$, $c$ and $m$, and found that the last $k$ bits of a power-of-2 LCG repeat with period only $2^k$.
-- In [Testing a generator](#sec-tests) we saw that a test is a Monte Carlo experiment with a known answer. The chi-squared and Kolmogorov-Smirnov tests check uniformity, and the monobit and runs tests check single bits. A generator can fail by being too uniform, and since p-values are uniform under $H_0$, a perfect generator fails a test at level $0.05$ one time in twenty.
-- In [A generator that passes](#sec-randu) we saw RANDU pass all four tests while its triples lie on 15 planes, and return a wrong integral with standard error zero. The points of every LCG form a lattice, with at most $(d!\,m)^{1/d}$ hyperplanes in dimension $d$.
+- In [Pseudo-random number generators](#sec-prng) we saw that a generator is a deterministic walk on a finite set of states, so it must repeat, and that a long period with uniform outputs still says nothing about independence.
+- In [Linear congruential generators](#sec-lcg) we used the Hull-Dobell theorem to tell from $a$, $c$ and $m$ whether the period is full, and found that the last $k$ bits of a power-of-2 LCG repeat with period only $2^k$.
+- In [Testing a generator](#sec-tests) we tested the hypothesis that a generator's numbers are independent and uniform. The chi-squared and Kolmogorov-Smirnov tests check uniformity, and the monobit and runs tests check single bits. A generator can fail by being too uniform, and a perfect generator fails a test at level $0.05$ one time in twenty.
+- In [A generator that passes](#sec-randu) we saw RANDU pass all four tests, the bit tests on its first bit, while its triples lie on 15 planes, and return a wrong integral with standard error zero. The points of every LCG form a lattice, with at most $(d!\,m)^{1/d}$ hyperplanes in dimension $d$.
 - In [Generators in practice](#sec-practice) we saw that modern generators are tested against large batteries, and that statistical quality is not cryptographic security.
 
 From here on we take a supply of independent uniform numbers for granted. The next chapter, [Discrete distributions](../discrete-distributions/), begins turning them into samples from other distributions.
