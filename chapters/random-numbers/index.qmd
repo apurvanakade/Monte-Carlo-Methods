@@ -625,28 +625,12 @@ Next, we need a general framework for detecting patterns in seemingly random seq
 
 ## Testing a generator {#sec-tests}
 
-We cannot prove that a sequence of numbers is random; we can only disprove it, with a hypothesis test.
-
 ::: {#def-generator-test}
 ## Test of a generator
-A *test* of a generator on its numbers $u_1, \ldots, u_N$ has three parts.
-
-- The *null hypothesis* $H_0$: the numbers $u_1, \ldots, u_N$ are independent and uniform on $[0, 1)$.
-- A *test statistic* $T = T(u_1, \ldots, u_N)$ whose distribution under $H_0$ is known.
-- The *p-value*: the probability, under $H_0$, of a value of $T$ at least as extreme as the one observed.
-
-The generator *fails* the test at level $\alpha$ if the p-value is below $\alpha$, and *passes* it otherwise. We use $\alpha = 0.05$ throughout.
+The *null hypothesis* $H_0$ is that $u_1, \ldots, u_N$ are independent and uniform on $[0, 1)$. A *test* is a statistic $T(u_1, \ldots, u_N)$ whose distribution under $H_0$ is known. The generator *fails* the test at level $\alpha$ if the p-value of the observed $T$ is below $\alpha$. We use $\alpha = 0.05$ throughout.
 :::
 
-We have met one such statistic already. The circle estimator $\hat\pi_N$ of [Estimating $\pi$](../estimating-pi/) is computed from $2N$ numbers, and under $H_0$ it is approximately normal with mean $\pi$ and standard error $\sqrt{\pi(4 - \pi)/N}$.
-
-::: {.callout-important title="A test is a Monte Carlo experiment with a known answer"}
-Let $\hat\theta_N$ be a Monte Carlo estimator of a quantity $\theta$ that we know exactly, with known standard error $\text{SE}(\hat\theta_N)$. Under $H_0$, for large $N$,
-$$Z = \frac{\hat\theta_N - \theta}{\text{SE}(\hat\theta_N)}$$
-is approximately standard normal. So $Z$ is a test statistic, with two-sided p-value $P(|N(0, 1)| \ge |Z|)$: the generator fails at level $0.05$ when $|Z| > 1.96$.
-:::
-
-The app below draws $N$ numbers from a generator and runs four tests on them, which the rest of this section explains one at a time. The first and the last test the numbers $u_n$ themselves. The middle two test a single binary digit of each number, either the first or the last, chosen by *Bit tested*. The chart shows how many of the numbers fall in each of 16 equal bins.
+The app below runs four tests on $N$ numbers from a generator: the chi-squared and Kolmogorov-Smirnov tests on the numbers $u_n$ themselves, and the monobit and runs tests on one binary digit of each number, the first or the last, chosen by *Bit tested*. The chart shows how many of the numbers fall in each of 16 equal bins.
 
 
 ```{ojs}
@@ -823,7 +807,7 @@ testUrlSync = VM.ui.syncUrlParams({
 
 ### Uniformity: the chi-squared test {#sec-chi}
 
-The simplest thing to ask of numbers that claim to be uniform is that every part of $[0, 1)$ gets its fair share of them. Divide $[0, 1)$ into $k$ bins of equal width, and let $O_i$ be the number of $u_1, \ldots, u_N$ that fall in bin $i$. Under $H_0$ each bin expects $N/k$ numbers. The *chi-squared statistic* adds up the squared deviations from this, each measured against its expected size:
+Divide $[0, 1)$ into $k$ bins of equal width, and let $O_i$ be the number of $u_1, \ldots, u_N$ that fall in bin $i$. Under $H_0$ each bin expects $N/k$ numbers. The *chi-squared statistic* is
 $$\chi^2 = \sum_{i=1}^{k} \frac{(O_i - N/k)^2}{N/k}.$$
 
 ::: {#exr-chi-mean}
@@ -836,14 +820,14 @@ c. Are the counts $O_1, \ldots, O_k$ independent?
 d. Take $k = 2$. Show that $\chi^2 = Z^2$, where $Z = (O_1 - N/2)/\sqrt{N/4}$ is the standardized count of the first bin. What is the approximate distribution of $Z$ for large $N$?
 :::
 
-Part (d) shows what is going on in general. With two bins there is only one free count, because $O_2 = N - O_1$, and $\chi^2$ is the square of one approximately standard normal variable. With $k$ bins there are $k - 1$ free counts, and the statistic behaves like a sum of $k - 1$ such squares. This is the distribution called *chi-squared with $k - 1$ degrees of freedom*, whose mean $k - 1$ you found in (b).
+With two bins there is one free count, because $O_2 = N - O_1$, and by (d) $\chi^2$ is the square of one approximately standard normal variable. With $k$ bins there are $k - 1$ free counts, and $\chi^2$ behaves like a sum of $k - 1$ such squares: the *chi-squared distribution with $k - 1$ degrees of freedom*, whose mean is the $k - 1$ of (b).
 
 ::: {#thm-pearson}
 ## Pearson
 Under $H_0$, as $N \to \infty$ the distribution of $\chi^2$ converges to the chi-squared distribution with $k - 1$ degrees of freedom [@pearson1900].
 :::
 
-A large value of $\chi^2$ says that the counts are too far from $N/k$. With $k = 16$ bins there are 15 degrees of freedom, and a chi-squared variable with 15 degrees of freedom exceeds $25.0$ with probability $0.05$. So the test at level $0.05$ rejects when $\chi^2 > 25.0$. The approximation needs every bin to expect a fair number of points; a common rule asks for $N/k \ge 5$.
+A chi-squared variable with 15 degrees of freedom exceeds $25.0$ with probability $0.05$. So with $k = 16$ bins the test at level $0.05$ rejects when $\chi^2 > 25.0$. The approximation needs $N/k \ge 5$ or so.
 
 ::: {#exr-chi-app}
 ## Too good to be true
@@ -855,13 +839,11 @@ c. A chi-squared variable with 15 degrees of freedom is below $6.26$ with probab
 d. Draw $N$ numbers independently and uniformly from $\{0, 1, \ldots, m - 1\}$. By the birthday problem, a value is drawn twice once $N$ reaches about $\sqrt{\pi m/2}$. Evaluate this for $m = 2^{32}$. How many repeated values does a full-period LCG with this modulus produce among its first $N < m$ states?
 :::
 
-You should find $\chi^2 = 0$ in (b): the generator visits each of its $2^{16}$ states exactly once, so every bin receives exactly $4096$ numbers. Random numbers are never this even! A generator can fail by being too uniform as well as by being too uneven, so the test should reject in both tails. Part (d) puts a number on it: truly random 32-bit numbers repeat after about 82,000 draws, and a full-period LCG with $m = 2^{32}$ does not repeat until it has produced all four billion. This is one more reason to use only a small part of a generator's period.
+A generator can fail by being too uniform as well as by being too uneven, so the test should reject in both tails. Part (d) is one more reason to use only a small part of a generator's period.
 
 ### Single bits: the monobit and runs tests {#sec-bits}
 
-We saw in [The low bits](#sec-low-bits) that the binary digits of a generator's output deserve a look of their own. Take one binary digit from each number, the first or the last, to get a sequence of bits $B_1, \ldots, B_N$. Under $H_0$ these are independent fair coin flips.
-
-The *monobit test* counts the ones. Let $S = B_1 + \cdots + B_N$.
+Take one binary digit from each number, the first or the last, to get a sequence of bits $B_1, \ldots, B_N$. Under $H_0$ these are independent fair coin flips. The *monobit test* counts the ones, $S = B_1 + \cdots + B_N$.
 
 ::: {#exr-monobit}
 ## The monobit test
@@ -874,9 +856,7 @@ d. Switch *Bit tested* to *Last bit*. What is $Z$ now, in terms of $N$? What doe
 e. Keep *Last bit* and set *Generator* to *LCG, m = 2¹⁶*. Explain the value of $Z$ using @exr-lcg-bits. Does the monobit test catch the defect of this bit?
 :::
 
-A single failed test does not condemn a generator, and we return to this in [Reading a p-value](#sec-pvalues). The monobit test counts ones, and it cannot see the order they come in.
-
-The *runs test* looks at the order. A *run* is a maximal block of equal consecutive bits: the sequence $0011100110$ has the five runs $00$, $111$, $00$, $11$, $0$. Too few runs means the bits stick together, and too many means they alternate too eagerly.
+The monobit test cannot see the order of the bits. The *runs test* can. A *run* is a maximal block of equal consecutive bits: the sequence $0011100110$ has the five runs $00$, $111$, $00$, $11$, $0$. Too few runs means the bits stick together, and too many means they alternate too eagerly.
 
 ::: {#exr-runs}
 ## The runs test
@@ -889,9 +869,7 @@ d. In fact $C_1, \ldots, C_{N-1}$ are mutually independent. Use this to find $\m
 e. Compute $R$ and $Z$ for the alternating sequence $0, 1, 0, 1, \ldots$ of length $N$. Check your formula in [the app](#test-app) with *Generator* on *LCG, m = 2¹⁶*, *Bit tested* on *Last bit* and *Numbers N* on 10,000, where the tile *Runs Z (p)* shows $Z$.
 :::
 
-You should find
-$$\mathbb{E}[R] = \frac{N + 1}{2}, \qquad \text{Var}(R) = \frac{N - 1}{4},$$
-and $Z = \sqrt{N - 1}$ for the alternating sequence: about a hundred standard deviations at $N = 10{,}000$. The runs test catches at once the defect that the monobit test waved through. Each test sees one kind of failure, and that is why generators are tested with many.
+The runs test catches the defect that the monobit test let through in @exr-monobit (e). Each test sees one kind of failure, and that is why generators are tested with many.
 
 ### The whole distribution: the Kolmogorov-Smirnov test {#sec-ks}
 
@@ -956,7 +934,7 @@ $$D_N = \max_{1 \le i \le N} \max\left(\frac{i}{N} - u_{(i)},\ u_{(i)} - \frac{i
 d. Compute $D_5$ for the five numbers of (a).
 :::
 
-You should find $D_5 = 0.17$, reached just after the jump at $0.23$. The supremum over all $x$ has become a maximum over $2N$ numbers, which a computer finds by sorting. What is the distribution of $D_N$ under $H_0$? This is a hard question, and Kolmogorov answered it in 1933.
+So the supremum over all $x$ is a maximum over $2N$ numbers, which a computer finds by sorting. The distribution of $D_N$ under $H_0$ is due to Kolmogorov.
 
 ::: {#thm-kolmogorov}
 ## Kolmogorov
@@ -976,9 +954,7 @@ d. The test rejects when $D_N > z_\alpha/\sqrt{N}$. So the gap between $F_N$ and
 e. For the five numbers of @exr-ks-compute, compute $\sqrt{N}\,D_N$. Do they pass the test at level $0.05$?
 :::
 
-You should find
-$$z_\alpha = \sqrt{\tfrac{1}{2}\ln\frac{2}{\alpha}}, \qquad z_{0.05} \approx 1.36, \qquad z_{0.01} \approx 1.63.$$
-Part (d) says that this test is our callout once more. At each $x$, the value $F_N(x)$ is a Monte Carlo estimate of the probability $P(U \le x) = x$, an average of $N$ indicators with standard error $\sqrt{x(1 - x)/N}$. The Kolmogorov-Smirnov statistic checks all of these estimates at once, and the $N^{-1/2}$ rate of every Monte Carlo estimate appears again.
+So the test at level $0.05$ rejects when $\sqrt{N}\,D_N > z_{0.05} \approx 1.36$. Part (d) explains the rate $N^{-1/2}$: at each $x$, the value $F_N(x)$ is a Monte Carlo estimate of the probability $P(U \le x) = x$, an average of $N$ indicators with standard error $\sqrt{x(1 - x)/N}$. The Kolmogorov-Smirnov statistic checks all of these estimates at once.
 
 ::: {#rem-ks-free .remark}
 ## Other distributions
@@ -998,9 +974,9 @@ b. A perfect generator is put through 100 independent tests, each at level $0.05
 c. One generator fails a test with p-value $0.03$, and another with p-value $10^{-12}$. How would you treat the two cases?
 :::
 
-You should find that a perfect generator fails 5 of the 100 tests on average, and passes all of them with probability $0.95^{100} \approx 0.006$. A p-value of $0.03$ is therefore no evidence against a generator; it is a reason to run the test again on new numbers. A p-value of $10^{-12}$ needs no second run.
+A p-value of $0.03$ is no evidence against a generator, only a reason to run the test again on new numbers. A p-value of $10^{-12}$ needs no second run.
 
-Part (a) suggests something better than running a test once. Run it many times, on consecutive blocks of the generator's numbers, and look at all the p-values together. They should be uniform on $[0, 1]$, and that is itself something we can test! @fig-pvalues applies the chi-squared test with 16 bins to 400 consecutive blocks of 4,096 numbers, and shows the histogram of the 400 p-values.
+By (a) we can do better than run a test once: run it on many consecutive blocks of the generator's numbers, and test whether the p-values are uniform on $[0, 1]$. @fig-pvalues applies the chi-squared test with 16 bins to 400 consecutive blocks of 4,096 numbers, and shows the histogram of the 400 p-values.
 
 
 <div class="ojs-panel ojs-grid">
@@ -1081,7 +1057,7 @@ a. If the p-values are uniform on $[0, 1]$, how many of the 400 do you expect be
 b. Set *Generator* to *LCG, m = 2¹⁶*. The histogram is now a few tall spikes. How many numbers does the figure ask this generator for, and how does that compare with its period? Explain why there can be at most 16 *Distinct p-values*.
 :::
 
-You should find that the count should be $20 \pm 9$ or so, and that the generator with $2^{16}$ states is asked for $25$ times its period, so it serves the same 16 blocks over and over. This is @exr-rng-period (d) in a picture. There are in fact only 4 distinct p-values, not 16: the block that comes four blocks later turns out to be the same block with a constant added to every number, modulo 1, and this moves the numbers from bin to bin without changing $\chi^2$.
+In (b) there are in fact only 4 distinct p-values, not 16: the block that comes four blocks later turns out to be the same block with a constant added to every number, modulo 1, and this moves the numbers from bin to bin without changing $\chi^2$.
 
 
 ## A generator that passes {#sec-randu}
@@ -1230,7 +1206,7 @@ None of this makes a generator safe for cryptography. Passing statistical tests 
 
 - In [Random numbers from a formula](#sec-prng) we saw that a generator is a deterministic walk on a finite set of states, so it must repeat, and that a long period with uniform outputs still says nothing about independence.
 - In [Linear congruential generators](#sec-lcg) we used the Hull-Dobell theorem to read the period off $a$, $c$ and $m$, and found that the last $k$ bits of a power-of-2 LCG repeat with period only $2^k$.
-- In [Testing a generator](#sec-tests) we saw that a test is a Monte Carlo experiment with a known answer. The chi-squared and Kolmogorov-Smirnov tests check uniformity, and the monobit and runs tests check single bits. A generator can fail by being too uniform, and since p-values are uniform under $H_0$, a perfect generator fails a test at level $0.05$ one time in twenty.
+- In [Testing a generator](#sec-tests) we tested the hypothesis that a generator's numbers are independent and uniform. The chi-squared and Kolmogorov-Smirnov tests check uniformity, and the monobit and runs tests check single bits. A generator can fail by being too uniform, and since p-values are uniform under $H_0$, a perfect generator fails a test at level $0.05$ one time in twenty.
 - In [A generator that passes](#sec-randu) we saw RANDU pass all four tests while its triples lie on 15 planes, and return a wrong integral with standard error zero. The points of every LCG form a lattice, with at most $(d!\,m)^{1/d}$ hyperplanes in dimension $d$.
 - In [Generators in practice](#sec-practice) we saw that modern generators are tested against large batteries, and that statistical quality is not cryptographic security.
 
