@@ -212,6 +212,8 @@ cubeTriples = consecutiveTriples("randu", 1, cubeCount)
 
 ::: {#fig-randu}
 
+<div class="vm-app" id="randu-cube-app">
+
 <div class="ojs-chart-block">
 
 ```{ojs}
@@ -239,7 +241,10 @@ cubeTriples = consecutiveTriples("randu", 1, cubeCount)
 
 ```{ojs}
 viewof cubeCount = {
-  const slider = Inputs.range([100, 10000], {step: 100, value: cubeTripleCount, label: "Points"})
+  let initial = Math.round(Number(VM.ui.urlParam("cube_n", cubeTripleCount)) / 100) * 100
+  if (!(initial >= 100)) initial = 100
+  if (initial > 10000) initial = 10000
+  const slider = Inputs.range([100, 10000], {step: 100, value: initial, label: "Points"})
   slider.classList.add("ojs-fill")
   return slider
 }
@@ -248,6 +253,13 @@ viewof cubeCount = {
 </div>
 
 </div>
+
+</div>
+
+```{ojs}
+//| output: false
+cubeUrlSync = VM.ui.syncUrlParams({cube_n: [cubeCount, cubeTripleCount]})
+```
 
 Consecutive triples $(u_n, u_{n+1}, u_{n+2})$ of RANDU.
 
@@ -1160,23 +1172,28 @@ cubesDraw = (plot, triples, title) => {
 }
 ```
 
+<!-- One chart block per panel, which lets the chart shrink with its
+layout-ncol column. -->
+
+:::: {#fig-cubes}
+
+<div class="vm-app" id="cubes-app">
+
 <div class="ojs-panel">
 
 ```{ojs}
-// Turns both cubes to the view that shows RANDU's planes edge on.
+// Turns both cubes to the view that shows RANDU's planes edge on. A shared
+// link opens on that view once the button has been clicked.
 viewof cubesTurn = {
-  const button = Inputs.button("Look along RANDU's planes", {value: 0, reduce: v => v + 1})
+  let initial = 0
+  if (Number(VM.ui.urlParam("cubes_view", 0)) > 0) initial = 1
+  const button = Inputs.button("Look along RANDU's planes", {value: initial, reduce: v => v + 1})
   button.classList.add("ojs-end")
   return button
 }
 ```
 
 </div>
-
-<!-- One chart block per panel, which lets the chart shrink with its
-layout-ncol column. -->
-
-:::: {#fig-cubes}
 
 ::: {layout-ncol=2}
 
@@ -1197,6 +1214,13 @@ cubesDraw(cubesMulberryPlot, cubesMulberryTriples, "mulberry32")
 </div>
 
 :::
+
+</div>
+
+```{ojs}
+//| output: false
+cubesUrlSync = VM.ui.syncUrlParams({cubes_view: [Math.min(cubesTurn, 1), 0]})
+```
 
 Consecutive triples $(u_n, u_{n+1}, u_{n+2})$ of RANDU and of mulberry32.
 
