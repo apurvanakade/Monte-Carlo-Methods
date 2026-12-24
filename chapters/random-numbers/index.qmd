@@ -641,7 +641,6 @@ The app below computes $\chi^2$ for $N$ numbers from a generator. The upper char
 //| output: false
 chiDefaults = ({generator: "mulberry32", n: 100, k: 8, seed: 1})
 chiGeneratorKeys = ["mulberry32", "lcg16", "randu"]
-chiNOptions = [20, 100, 1000, 10000]
 chiKOptions = [2, 4, 8, 16]
 
 chiTraceOptions = ["Count in each bin", "Expected count", "Term of chi-squared"]
@@ -666,17 +665,6 @@ viewof chiGenerator = {
     if (key === param) initial = key
   }
   return Inputs.select(chiGeneratorKeys, {value: initial, label: "Generator", format: key => generators[key].label})
-}
-```
-
-```{ojs}
-viewof chiN = {
-  let initial = chiDefaults.n
-  const param = Number(VM.ui.urlParam("chi_n", chiDefaults.n))
-  for (const option of chiNOptions) {
-    if (option === param) initial = option
-  }
-  return Inputs.select(chiNOptions, {value: initial, label: "Numbers N", format: n => n.toLocaleString()})
 }
 ```
 
@@ -730,6 +718,16 @@ chiShow = new Set(chiTraces)
 
 <div class="ojs-chart-block">
 
+<div class="ojs-chart-controls">
+
+```{ojs}
+// The first N numbers of the same sequence, so moving the slider adds
+// numbers to the bins without redrawing the earlier ones.
+viewof chiN = Inputs.range([10, 5000], {label: "Numbers N", step: 10, value: VM.ui.urlParam("chi_n", chiDefaults.n)})
+```
+
+</div>
+
 ```{ojs}
 {
   // Two charts over one axis of bins: the counts above (y), the terms of the
@@ -762,7 +760,7 @@ chiShow = new Set(chiTraces)
     yaxis: {domain: [0.48, 1], range: [0, 1.15 * top], title: "count", zeroline: false, fixedrange: true},
     yaxis2: {domain: [0, 0.36], rangemode: "tozero", title: "term", zeroline: false, fixedrange: true},
     bargap: 0,
-    uirevision: `n${chiN}k${chiK}`,
+    uirevision: `k${chiK}`,
     autosize: true
   })
 }
