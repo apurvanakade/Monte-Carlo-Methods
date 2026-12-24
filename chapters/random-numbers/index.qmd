@@ -664,6 +664,8 @@ chiExample = chiSquareTest(drawSample("mulberry32", 2, 100).us, 5)
 {
   const k = chiExample.counts.length
   const expected = chiExample.expected
+  // On a narrow screen a term does not fit its bar on one line.
+  const divide = width < 480 ? "\n/ " : " / "
   const bars = []
   for (let i = 0; i < k; i++) {
     const count = chiExample.counts[i]
@@ -675,7 +677,7 @@ chiExample = chiSquareTest(drawSample("mulberry32", 2, 100).us, 5)
       x1: i / k, x2: (i + 1) / k, center: (i + 0.5) / k, count,
       top: Math.max(count, expected),
       countLabel: `${count}`,
-      termLabel: `(${sign}${Math.abs(deviation)})² / ${expected}\n= ${chiExample.terms[i].toFixed(2)}`
+      termLabel: `(${sign}${Math.abs(deviation)})²${divide}${expected}\n= ${chiExample.terms[i].toFixed(2)}`
     })
   }
   const chart = Plot.plot(VM.plotting.plotOptions({
