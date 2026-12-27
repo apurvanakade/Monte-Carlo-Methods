@@ -21,7 +21,7 @@
 // Distributions
 // ---------------------------------------------------------------------------
 
-// The distributions of the two apps. Keys are the apps' URL values.
+// The distributions of the app. Keys are the app's URL values.
 export const examples = {
   three: {label: "0.2, 0.3, 0.5", probs: [0.2, 0.3, 0.5]},
   die: {label: "A loaded die", probs: [0.10, 0.05, 0.40, 0.15, 0.10, 0.20]},
@@ -131,7 +131,7 @@ export function entropy(probs) {
   return total
 }
 
-// `count` samples by linear search, for the first app. The pieces lie along
+// `count` samples by linear search, for the app. The pieces lie along
 // [0, 1] in `order` (see searchOrder); pieces[j] = {outcome, lo, hi} is the
 // j-th from the left. us[i] is sample i's uniform number and outcomes[i] the
 // outcome whose piece it lands in. comparisons[i] sums the pieces examined

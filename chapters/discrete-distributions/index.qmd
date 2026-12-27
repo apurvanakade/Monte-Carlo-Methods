@@ -554,7 +554,7 @@ Can we avoid searching altogether? We can. The *alias method* [@walker1977] prep
 
 ### Comparing the searches {#sec-disc-compare}
 
-@fig-disc-cost puts the three searches side by side on the vocabulary of the introduction, with the number of words $n$ running from 10 to 100,000. Each dot is the number of comparisons per sample, averaged over 20,000 samples, and each line is the exact expectation.
+@fig-disc-cost puts the three searches side by side on the vocabulary of the introduction, with the number of words $n$ running from 10 to 100,000. The linear search appears twice, with the words in decreasing order of probability and in a random order. The random order stands in for the alphabetical order of @exr-disc-zipf (b), since both ignore the probabilities. Each dot is the number of comparisons per sample, averaged over 20,000 samples, and each line is the exact expectation.
 
 
 ```{ojs}
@@ -618,7 +618,7 @@ Comparisons per sample from Zipf's distribution on $n$ outcomes.
 Compare the three readouts under @fig-disc-cost with your answers to @exr-disc-zipf (a), (b) and @exr-disc-binary (b). Why is the binary search's readout a little under 17?
 :::
 
-So which search should we use? It depends on how many samples we need. Both searches compare $U$ with the cumulative sums $F_1, \ldots, F_n$, so these have to be computed and stored before the first sample. Computing them takes $n$ additions, and sorting the pieces first takes more. For a single sample, then, every method costs about $n$ operations, and a linear search through the probabilities as they come is as good as anything. Computing the sums in advance pays off when we draw many samples from the *same* distribution. @devroye1986 [chap. 3] is the standard reference for these methods and many variations of them.
+So which search should we use? It depends on how many samples we need. A binary search jumps around among the cumulative sums $F_1, \ldots, F_n$, so all of them have to be computed and stored before the first sample, which takes $n$ additions. Sorting the pieces in decreasing order also has to be done before the first sample, and takes even more work. A linear search through the probabilities as they come needs neither: it can add up the $p_i$ as it walks, and stop when it finds the piece. For a single sample, then, this plain linear search is as good as anything, since it takes at most $n$ additions and $n$ comparisons. Preparing the sums or the order in advance pays off when we draw many samples from the *same* distribution. @devroye1986 [chap. 3] is the standard reference for these methods and many variations of them.
 
 
 ## Using the structure of the distribution {#sec-disc-structure}
