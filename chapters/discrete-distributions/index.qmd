@@ -9,15 +9,15 @@ execute:
 This chapter is being rewritten in a question-first format and is currently being reviewed.
 :::
 
-Suppose we want to write random text, one word at a time, choosing each word as often as it occurs in English. Take a vocabulary of 100,000 words. Their frequencies are very uneven: roughly, the $k$-th most common word occurs with probability proportional to $1/k$, a pattern known as *Zipf's law*. How much work does it take to choose one word? If we keep the words in alphabetical order, the simplest method looks at about 50,000 of them for every word it chooses. If we keep them in order of frequency instead, the same method looks at about 8,000. A smarter search needs 17, and the best method looks at just one, however large the vocabulary!
+In the [last chapter](../random-numbers/) we saw how a computer produces numbers $U$ that behave like independent samples from the uniform distribution on $[0, 1]$. A simulation usually needs something else: a choice from a list, such as the face of a loaded die or the next word of a sentence, where each item has its own probability. In this chapter we turn a uniform number into such a choice.
 
-All of these methods start from the same raw material. In the [last chapter](../random-numbers/) we saw how a computer produces numbers $U$ that behave like independent samples from the uniform distribution on $[0, 1]$. A sample from any other distribution has to be built out of these, and for a distribution with finitely many outcomes there is one idea behind every method:
+For example, suppose we want to write random text, one word at a time, choosing each word as often as it occurs in English. Take a vocabulary of 100,000 words, and let $p_k$ be the probability of the $k$-th most common word. In English text these probabilities roughly follow [*Zipf's law*](https://en.wikipedia.org/wiki/Zipf%27s_law){target="_blank"},
+$$
+p_k \propto \frac{1}{k},
+$$
+so the second most common word occurs half as often as the first, the third a third as often, and so on. Each word of our text is then one sample from this distribution. How do we produce such a sample from a uniform number $U$?
 
-::: {.callout-important title="Sampling is searching"}
-Cut the interval $[0, 1]$ into pieces whose lengths are the probabilities of the outcomes. A uniform random number lands in exactly one piece, and that piece is the sample. The lengths of the pieces decide the distribution; how we find the piece decides only the cost.
-:::
-
-In this chapter we look for the piece in three ways, each faster than the last, and then see what can be done when the distribution has too much structure, or too many outcomes, to be treated as a list of numbers.
+In this chapter we build a sampler that works for every distribution with finitely many outcomes, look for ways of making it faster, and then see what can be done when the distribution has too much structure, or too many outcomes, to be treated as a list of numbers.
 
 
 ```{ojs}
@@ -123,7 +123,57 @@ Let $X$ be a random variable with $n$ possible outcomes, which we simply call $1
 $$
 F_i = p_1 + p_2 + \cdots + p_i, \qquad F_0 = 0, \quad F_n = 1,
 $$
-for the cumulative sums. The points $F_1, \ldots, F_{n-1}$ cut the interval $[0, 1]$ into $n$ pieces, and the $i$-th piece, from $F_{i-1}$ to $F_i$, has length exactly $p_i$.
+for the cumulative sums. The points $F_1, \ldots, F_{n-1}$ cut the interval $[0, 1]$ into $n$ pieces, and the $i$-th piece, from $F_{i-1}$ to $F_i$, has length exactly $p_i$. @fig-disc-pieces shows the pieces for three outcomes with probabilities $0.2, 0.3, 0.5$.
+
+```{ojs}
+//| output: false
+// The probabilities drawn in the figure of the pieces (the example in the
+// text beside it), and the uniform number marked on it.
+discPiecesProbs = [0.2, 0.3, 0.5]
+discPiecesU = 0.65
+```
+
+::: {#fig-disc-pieces}
+
+```{ojs}
+{
+  // One rectangle per piece, in its outcome's color, with its length written
+  // inside it and the cumulative sums written under the cuts. A vertical
+  // line marks the uniform number U.
+  const subscripts = ["₀", "₁", "₂", "₃"]
+  const n = discPiecesProbs.length
+  const marks = []
+  const cuts = [{x: 0, label: "F₀\n0"}]
+  let left = 0
+  for (let k = 0; k < n; k++) {
+    let right = Math.round((left + discPiecesProbs[k]) * 100) / 100
+    if (k === n - 1) right = 1
+    const color = discOutcomeColor(k)
+    marks.push(Plot.rect([{x1: left, x2: right}], {x1: "x1", x2: "x2", y1: 0, y2: 1,
+      fill: VM.plotting.alpha(color, 0.22), stroke: color, strokeWidth: 1.5}))
+    marks.push(Plot.text([{x: (left + right) / 2}], {x: "x", y: 0.5,
+      text: () => "p" + subscripts[k + 1] + " = " + discPiecesProbs[k],
+      fill: chartColors.ink, fontSize: 14}))
+    cuts.push({x: right, label: "F" + subscripts[k + 1] + "\n" + right})
+    left = right
+  }
+  marks.push(Plot.text(cuts, {x: "x", y: 0, text: "label", dy: 8, lineAnchor: "top", fill: chartColors.ink, fontSize: 13}))
+  marks.push(Plot.ruleX([discPiecesU], {y1: 0, y2: 1, stroke: chartColors.ink, strokeWidth: 2}))
+  marks.push(Plot.text([{x: discPiecesU}], {x: "x", y: 1, text: () => "U", dy: -10, fill: chartColors.ink, fontSize: 15, fontWeight: 600}))
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width: Math.min(width, 640), height: 128, marginTop: 24, marginBottom: 44, marginLeft: 24, marginRight: 24,
+    grid: false,
+    x: {domain: [0, 1], axis: null},
+    y: {domain: [0, 1], axis: null},
+    marks
+  }))
+  return VM.ui.staticFigure(chart, {})
+}
+```
+
+The pieces for the probabilities $0.2, 0.3, 0.5$, and a $U$ that gives $X = 3$.
+
+:::
 
 ::: {#def-disc-inversion}
 ## The inversion sampler
@@ -131,10 +181,13 @@ Draw $U$ uniformly from $[0, 1]$, and return the outcome whose piece contains $U
 $$
 X = i \quad\text{when}\quad F_{i-1} < U \le F_i .
 $$
-In other words, $X$ is the smallest $i$ with $U \le F_i$.
+In other words, $X$ is the smallest $i$ with $U \le F_i$:
+$$
+X = \min\{\, i : U \le F_i \,\} .
+$$
 :::
 
-For example, let $X$ take the values $1, 2, 3$ with probabilities $0.2, 0.3, 0.5$. The cumulative sums are $0.2$, $0.5$ and $1$, so we return $1$ when $U \le 0.2$, we return $2$ when $0.2 < U \le 0.5$, and we return $3$ when $U > 0.5$.
+For example, let $X$ take the values $1, 2, 3$ with probabilities $0.2, 0.3, 0.5$, as in @fig-disc-pieces. The cumulative sums are $0.2$, $0.5$ and $1$, so we return $1$ when $U \le 0.2$, we return $2$ when $0.2 < U \le 0.5$, and we return $3$ when $U > 0.5$.
 
 ::: {#exr-disc-correct}
 ## The sampler is correct
@@ -142,11 +195,8 @@ Let $p_1, \ldots, p_n$ be positive numbers that add up to 1, with cumulative sum
 
 a. For the probabilities $0.2, 0.3, 0.5$, which outcome does the sampler return for $U = 0.37$, for $U = 0.5$ and for $U = 0.93$?
 b. Show that $P(X = i) = p_i$ for every $i$. Which property of the uniform distribution do you use?
-c. A point where two pieces meet belongs to the piece on its left. Would anything change if it belonged to the piece on its right?
-d. In (b) you never used the order of the pieces. Suppose we lay the same pieces along $[0, 1]$ in a different order. Do we still sample from the right distribution? Does the same $U$ still give the same outcome?
+c. Now put the pieces along $[0, 1]$ in a different order. For the probabilities $0.2, 0.3, 0.5$, say, put the piece of outcome 3 first, so that the pieces are $[0, 0.5]$, $(0.5, 0.7]$ and $(0.7, 1]$ for the outcomes $3, 1, 2$. Which outcome does $U = 0.37$ give now? Is $P(X = i) = p_i$ still true for every $i$, and does your argument in (b) change?
 :::
-
-You should find that the only fact we need is that a uniform number lands in an interval with probability equal to its length. The order of the pieces is ours to choose, and we will use this freedom more than once.
 
 The app below draws $N$ uniform numbers and shows them as dots along $[0, 1]$, above the pieces they land in. The heights of the dots mean nothing: they only spread the dots out. Under the interval, a bar for each outcome shows the fraction of the samples that returned it, next to a tick at its probability. The *Order* control rearranges the pieces, and we will come to it [in a moment](#sec-disc-cost).
 
@@ -382,11 +432,15 @@ c. In [the app](#inv-app), choose the probabilities $0.2, 0.3, 0.5$, set $N = 10
 d. How many samples would it take to make the frequencies ten times closer to the probabilities?
 :::
 
-You should find that each frequency is an average of indicators, just like the [circle estimator](../estimating-pi/#exr-pi-variance) of $\pi$, so its standard error is $\sqrt{p_i(1 - p_i)/N}$. Checking a sampler is itself a Monte Carlo computation, and it converges at the same slow [$N^{-1/2}$ rate](../estimating-pi/#sec-pi-uncertainty).
-
 ### The cost of a sample {#sec-disc-cost}
 
-@def-disc-inversion says which piece to return, but not how to find it. The simplest way is to walk along the pieces from the left: compare $U$ with $F_1$, then with $F_2$, and so on, and stop at the first $i$ with $U \le F_i$. This is a *linear search*. Each piece we examine costs one comparison, so if the sample is $X = i$ we have made $i$ comparisons. Let us write $C$ for the number of comparisons. The uniform number $U$ costs the same whatever we do with it, so $C$ is a fair measure of the work in one sample.
+@def-disc-inversion says which piece to return, but not how to find it. Finding it is a search, and the rest of this chapter is about that search:
+
+::: {.callout-important title="Sampling is searching"}
+Cut the interval $[0, 1]$ into pieces whose lengths are the probabilities of the outcomes. A uniform random number lands in exactly one piece, and that piece is the sample. The lengths of the pieces decide the distribution; how we find the piece decides only the cost.
+:::
+
+The simplest way to find the piece is to walk along the pieces from the left: compare $U$ with $F_1$, then with $F_2$, and so on, and stop at the first $i$ with $U \le F_i$. This is a *linear search*. Each piece we examine costs one comparison, so if the sample is $X = i$ we have made $i$ comparisons. Let us write $C$ for the number of comparisons. The uniform number $U$ costs the same whatever we do with it, so $C$ is a fair measure of the work in one sample.
 
 ::: {#exr-disc-linear}
 ## The cost of a linear search
@@ -398,7 +452,7 @@ c. Check (a) and (b) in [the app](#inv-app): with $N = 5000$, compare *Mean comp
 d. Compute $\mathbb{E}[C]$ for $n$ equally likely outcomes.
 :::
 
-You should find $\mathbb{E}[C] = \sum_i i\,p_i$, which is $2.3$ for the pieces as given and $1.7$ when the longest piece comes first. The order of the pieces does not change the distribution of the sample (@exr-disc-correct (d)), but it does change the cost! So which order is the best?
+The order of the pieces does not change the distribution of the sample (@exr-disc-correct (c)), but it does change the cost! So which order is the best?
 
 ::: {#exr-disc-order}
 ## The best order
@@ -414,7 +468,7 @@ d. Suppose we choose the order of the pieces uniformly at random, as we do, in e
 A linear search through pieces of lengths $q_1, \ldots, q_n$ makes $\sum_j j\,q_j$ comparisons on average. This is smallest when the pieces are in decreasing order of probability.
 :::
 
-We can now work out the first two numbers of the introduction.
+Let us see what this means for the vocabulary of the introduction.
 
 ::: {#exr-disc-zipf}
 ## A vocabulary
@@ -429,7 +483,7 @@ c. What fraction of the samples is the most common word? What fraction is one of
 d. In (a), how does $\mathbb{E}[C]$ grow with $n$? Recall that $H_n \approx \ln n + 0.577$ for large $n$.
 :::
 
-You should find $n/H_n \approx 8{,}271$ comparisons in decreasing order and about $50{,}000$ in alphabetical order. Sorting the pieces saves a factor of six, and it does so because the common words are very common: the top hundred words make up 43% of all samples. But even in the best order, a linear search still makes thousands of comparisons to choose one word, and the cost $n/H_n$ grows almost in proportion to $n$. Can we do better?
+Even in the best order, a linear search makes thousands of comparisons to choose one word, and its cost grows almost in proportion to $n$. Can we do better?
 
 
 ## Binary search {#sec-disc-binary}
@@ -446,7 +500,7 @@ c. If we double the number of outcomes, how many more comparisons does a binary 
 d. Does the number of comparisons depend on the probabilities $p_i$? Does it depend on the order of the pieces?
 :::
 
-You should find 17 comparisons at most, where the best linear search needed 8,271 on average. Notice that the answer to (d) is no: binary search takes about $\log_2 n$ comparisons whatever the probabilities are. This is its strength, since it cannot be slow, but it is also a weakness, because it cannot take advantage of a distribution that puts most of its mass on a few outcomes. And such distributions are common.
+Notice that a binary search takes about $\log_2 n$ comparisons whatever the probabilities are. This is its strength, since it cannot be slow, but it is also a weakness, because it cannot take advantage of a distribution that puts most of its mass on a few outcomes. And such distributions are common.
 
 ::: {#exr-disc-halving}
 ## When linear search wins
@@ -462,7 +516,7 @@ c. For $n = 21$, compare $\mathbb{E}[C]$ with the number of comparisons of a bin
 d. In [the app](#inv-app), choose the probabilities $1/2, 1/4, 1/8, \ldots$ with *Order* on *As given*. Does *Mean comparisons* agree with (b)? A binary search needs 2 or 3 comparisons for six outcomes.
 :::
 
-You should find $\mathbb{E}[C] = 2 - 2^{-(n-1)}$: fewer than two comparisons, however many outcomes there are! So it is not true that binary search always beats linear search. What is true is that the *worst case* of binary search, $\lceil \log_2 n \rceil$, is far better than the worst case of linear search, which is $n$. The *average* case of a linear search depends on the distribution, and for a distribution concentrated on a few outcomes it can be much smaller than $\log_2 n$.
+Here a linear search makes fewer than two comparisons on average, however many outcomes there are! So it is not true that binary search always beats linear search. What is true is that the *worst case* of binary search, $\lceil \log_2 n \rceil$, is far better than the worst case of linear search, which is $n$. The *average* case of a linear search depends on the distribution, and for a distribution concentrated on a few outcomes it can be much smaller than $\log_2 n$.
 
 ::: {#rem-disc-entropy .remark}
 ## How good can a search be?
@@ -492,7 +546,7 @@ c. For each column $j$, record the fraction $q_j$ of it that still belongs to it
 d. The loaded die of the apps has probabilities $0.10, 0.05, 0.40, 0.15, 0.10, 0.20$. Which columns are short? At the first step you have a choice of donor. Is the table unique? Does it matter?
 :::
 
-You should find that columns 1 and 2 are topped up from column 3, by $0.4$ and by $0.1$, which leaves column 3 with height exactly 1. So $q_1 = 0.6$ and $q_2 = 0.9$, both with alias $a_1 = a_2 = 3$, and $q_3 = 1$. Did we just get lucky that everything fit? The next exercise shows that the construction always succeeds.
+Did we just get lucky that everything fit? The next exercise shows that the construction always succeeds.
 
 ::: {#exr-disc-alias-proof}
 ## The construction always works
@@ -866,8 +920,6 @@ c. Find the expected number of comparisons, and evaluate it for $n = 1000$ and $
 d. The Poisson distribution with parameter $\lambda$ has $P(k) = e^{-\lambda}\lambda^k/k!$ for $k = 0, 1, 2, \ldots$, infinitely many outcomes. Find $P(k+1)/P(k)$ and the expected number of comparisons of the same search. Could we have used a binary search, or the alias method?
 :::
 
-You should find $np + 1$ comparisons on average, which is $301$ for $n = 1000$ and $p = 0.3$, and a single uniform number in place of a thousand. Notice also that a linear search that produces its probabilities as it goes does not care how many outcomes there are. It works for infinitely many, where no table can be built.
-
 But there is a trap in starting from $P(0) = q^n$, and it is a nasty one because nothing announces it.
 
 ::: {#exr-disc-underflow}
@@ -879,7 +931,7 @@ b. For this $n$, what are $P(1), P(2), \ldots$ as the search computes them? What
 c. What are the mean and the standard deviation of the distribution we wanted to sample from? Is the outcome $0$ anywhere near where the samples should be?
 :::
 
-You should find that from $n = 1075$ on, every probability the search computes is $0$. The cumulative sums never reach $U$, and the search runs off the end: depending on how the loop is written, it returns $n$ every time or it never stops. There is no error message. The cause is that we started the search at $k = 0$, some thirty standard deviations away from where the samples are. But we already know where a linear search should start: [likely outcomes first](#sec-disc-cost)!
+So the search fails without any error message, and the cause is that we started it at $k = 0$, far away from where the samples are. But we already know where a linear search should start: [likely outcomes first](#sec-disc-cost)!
 
 ::: {#exr-disc-mode}
 ## Start at the mode
@@ -892,7 +944,7 @@ d. By the central limit theorem, $X$ is approximately $np + \sigma Z$ with $Z$ s
 e. Evaluate your answer for $n = 1000$ and $p = 0.3$, and compare with @exr-disc-recursion (c). How does each grow with $n$?
 :::
 
-You should find about $1 + 2\sigma\sqrt{2/\pi} \approx 1 + 1.6\,\sigma$ comparisons, which is about $24$ for $n = 1000$ and $p = 0.3$ (the exact value is $23.6$), where the search from $0$ needed $301$. More importantly, the cost now grows like $\sqrt n$ instead of $n$. The trap of @exr-disc-underflow is gone as well: the search starts from $P(m)$, which is about $1/(\sigma\sqrt{2\pi})$ and nowhere near zero, and which we can compute safely through its logarithm.
+The trap of @exr-disc-underflow is gone as well: the search starts from $P(m)$, which is about $1/(\sigma\sqrt{2\pi})$ and nowhere near zero, and which we can compute safely through its logarithm.
 
 @fig-disc-binomial shows the cost of the three methods as $n$ grows: the number of uniform numbers for counting successes, and the number of comparisons for the two searches, each averaged over 2000 samples. Move the slider to change $p$.
 
@@ -998,7 +1050,7 @@ d. Why may we replace $1 - U$ by $U$ in (c)? Does the same $U$ then give the sam
 e. Compare the cost of (c) at $p = 0.001$ with your answer to (a).
 :::
 
-You should find that running the trials uses $1/p$ uniform numbers on average, a thousand of them for $p = 0.001$, whereas the formula in (c) uses one uniform number and two logarithms, whatever $p$ is. This is the best kind of structure a distribution can have. The search for the piece containing $U$ has been carried out once and for all, by algebra, and what is left is a formula.
+This is the best kind of structure a distribution can have: the search for the piece containing $U$ has been carried out once and for all, by algebra, and what is left is a formula.
 
 The geometric distribution also gives us one more way to sample a binomial.
 
