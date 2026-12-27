@@ -32,7 +32,7 @@ chartColors = VM.plotting.colors(vmTheme)
 
 // The samplers themselves live in method.js, where method.test.js checks
 // them against theory.
-import {examples, inversionSample, largestFrequencyError, aliasTable, aliasSample, sizes, zipfSearchCosts, binomialCosts, growthFit} from "./method.js"
+import {examples, inversionSample, largestFrequencyError, sizes, zipfSearchCosts, binomialCosts, growthFit} from "./method.js"
 ```
 
 <style>
@@ -43,8 +43,8 @@ import {examples, inversionSample, largestFrequencyError, aliasTable, aliasSampl
 
 ```{ojs}
 //| output: false
-// One palette color per outcome, shared by the two apps, so outcome 3 has
-// the same color in both. ink and alt are left for the points and the
+// One palette color per outcome, shared by the app and the figure of the
+// pieces, so outcome 3 has the same color in both. ink and alt are left for the points and the
 // reference marks drawn over them.
 discOutcomeTokens = ["fn", "warn", "ok", "accent2", "accent3", "muted"]
 
@@ -471,19 +471,28 @@ The order of the pieces does not change the distribution of the sample (@exr-dis
 
 ::: {#exr-disc-order}
 ## The best order
-Lay $n$ pieces along $[0, 1]$ in some order, and let $q_1, \ldots, q_n$ be their lengths from left to right. Let $C$ be the number of comparisons of a linear search, which is $j$ when $U$ lands in the $j$-th piece from the left.
+Put $n$ pieces along $[0, 1]$ in some order, and call their lengths $q_1, q_2, \ldots, q_n$ from left to right. A linear search makes $C = j$ comparisons when $U$ lands in the $j$-th piece from the left.
 
-a. Suppose $q_j < q_{j+1}$ for some $j$. Swap these two neighbors and leave the other pieces alone. Show that $\mathbb{E}[C]$ goes down by $q_{j+1} - q_j$.
-b. Conclude that $\mathbb{E}[C]$ is smallest when the pieces are in decreasing order of length.
-c. Show that reversing the order of the pieces changes $\mathbb{E}[C]$ into $n + 1 - \mathbb{E}[C]$. Which order is the worst?
-d. Suppose we choose the order of the pieces uniformly at random, as we do, in effect, whenever we order the outcomes without looking at their probabilities. Show that the expected number of comparisons, averaged over the order as well, is $(n+1)/2$, whatever the probabilities are.
+a. Suppose the $j$-th piece is shorter than the piece to its right, so that $q_j < q_{j+1}$. Swap these two pieces and leave the others where they are. Which terms of $\mathbb{E}[C]$ change? Show that $\mathbb{E}[C]$ goes down by $q_{j+1} - q_j$.
+b. If the pieces are not in decreasing order of length, then some piece is shorter than the piece to its right. Use (a) to conclude that $\mathbb{E}[C]$ is smallest when the pieces are in decreasing order of length.
+c. Now reverse the order, so that the piece in position $j$ moves to position $n + 1 - j$. Show that the expected number of comparisons becomes $n + 1 - \mathbb{E}[C]$. Which order is the worst?
 :::
+
+So whenever a longer piece sits to the right of a shorter one, swapping the two saves comparisons, and we can keep swapping until the pieces are sorted. This gives a simple rule for a linear search:
 
 ::: {.callout-important title="Likely outcomes first"}
 A linear search through pieces of lengths $q_1, \ldots, q_n$ makes $\sum_j j\,q_j$ comparisons on average. This is smallest when the pieces are in decreasing order of probability.
 :::
 
-Let us see what this means for the vocabulary of the introduction.
+### A vocabulary of 100,000 words {#sec-disc-vocabulary}
+
+Let us go back to the problem of the introduction: we want to write random text, one word at a time, where each word comes up as often as it does in English. There are $n = 100{,}000$ words, and by Zipf's law the $k$-th most common word has probability proportional to $1/k$. The probabilities have to add up to 1, and this fixes the constant:
+$$
+p_k = \frac{1}{k\,H_n}, \qquad\text{where}\quad H_n = 1 + \frac12 + \frac13 + \cdots + \frac1n .
+$$
+Each word we write is one sample from this distribution. The inversion sampler (@def-disc-inversion) cuts $[0, 1]$ into 100,000 pieces, one for each word, draws $U$, and has to find the piece that $U$ lies in.
+
+We have just seen that the cost of a linear search depends on the order of the pieces. The point of the next exercise is to see how much this matters for a distribution of realistic size, with many outcomes and very unequal probabilities. We count the comparisons a linear search makes when the words are sorted by frequency, and when they are in an order that ignores the frequencies. We also ask whether sorting alone makes the search fast enough.
 
 ::: {#exr-disc-zipf}
 ## A vocabulary
@@ -493,7 +502,7 @@ p_k = \frac{1}{k\,H_n}, \qquad H_n = 1 + \frac12 + \cdots + \frac1n \approx 12.0
 $$
 
 a. Lay the pieces in decreasing order, the most common word first. Compute the expected number of comparisons $\mathbb{E}[C]$ of a linear search. The sum is easier than it looks!
-b. Now lay them in alphabetical order, which has nothing to do with the probabilities. Use @exr-disc-order (d) to estimate $\mathbb{E}[C]$.
+b. Now lay them in alphabetical order, which has nothing to do with the probabilities: the word we are looking for is as likely to be near the end of the list as near the beginning. Roughly how many comparisons does a linear search make on average?
 c. What fraction of the samples is the most common word? What fraction is one of the 100 most common words? Use $H_{100} \approx 5.187$.
 d. In (a), how does $\mathbb{E}[C]$ grow with $n$? Recall that $H_n \approx \ln n + 0.577$ for large $n$.
 :::
@@ -515,7 +524,7 @@ c. If we double the number of outcomes, how many more comparisons does a binary 
 d. Does the number of comparisons depend on the probabilities $p_i$? Does it depend on the order of the pieces?
 :::
 
-Notice that a binary search takes about $\log_2 n$ comparisons whatever the probabilities are. This is its strength, since it cannot be slow, but it is also a weakness, because it cannot take advantage of a distribution that puts most of its mass on a few outcomes. And such distributions are common.
+Notice that a binary search takes about $\log_2 n$ comparisons whatever the probabilities are. This is its strength, since it cannot be slow, but it is also a weakness, because it cannot take advantage of a distribution that puts most of its mass on a few outcomes. And such distributions are not uncommon.
 
 ::: {#exr-disc-halving}
 ## When linear search wins
@@ -542,293 +551,14 @@ $$
 Any method that finds the piece by yes-or-no questions asks at least $H$ of them on average, and a cleverly chosen sequence of questions, built from *Huffman's code*, asks fewer than $H + 1$ [@cover2006, chap. 5]. For $n$ equally likely outcomes $H = \log_2 n$, so binary search is the best possible. For the distribution of @exr-disc-halving, $H < 2$, and the linear search is the best possible. The vocabulary of @exr-disc-zipf lies in between, with $H \approx 11.5$: no search by comparisons can choose a word with fewer than eleven of them on average.
 :::
 
-So if we want to do better than the entropy, we have to stop comparing. Fortunately, a computer can do something that a sequence of comparisons cannot: it can jump straight to the $j$-th entry of a table.
-
-
-## The alias method {#sec-disc-alias}
-
-For $n$ equally likely outcomes there is nothing to search for. The pieces all have length $1/n$, so $U$ lies in piece number $\lceil nU \rceil$, and one multiplication finds it. It is a remarkable fact, discovered by @walker1977, that *every* distribution on $n$ outcomes can be reduced to this case, at the price of one extra coin flip.
-
-To see how, let us draw the distribution as $n$ columns of width 1, where the column of outcome $i$ has height $h_i = n\,p_i$. The heights add up to $n$, so the *average* height is 1, but some columns are shorter than 1 and some are taller. We now even them out. Take a column that is shorter than 1, and top it up to height exactly 1 with material cut from a column that is taller than 1. The short column is now finished: it has height 1, and it holds at most two outcomes, its own at the bottom and the donor's on top. We set it aside and repeat with the remaining columns.
-
-::: {#exr-disc-alias-hand}
-## Building the table by hand
-Take the probabilities $0.2, 0.3, 0.5$, so that $n = 3$.
-
-a. Compute the heights $h_i = n\,p_i$ of the three columns.
-b. Carry out the construction: which columns are topped up, from which column, and by how much?
-c. For each column $j$, record the fraction $q_j$ of it that still belongs to its own outcome, and the outcome $a_j$ on top of it, called its *alias*.
-d. The loaded die of the apps has probabilities $0.10, 0.05, 0.40, 0.15, 0.10, 0.20$. Which columns are short? At the first step you have a choice of donor. Is the table unique? Does it matter?
-:::
-
-Did we just get lucky that everything fit? The next exercise shows that the construction always succeeds.
-
-::: {#exr-disc-alias-proof}
-## The construction always works
-Let $h_1, \ldots, h_n$ be the heights $h_i = n\,p_i$ of the columns of a distribution on $n$ outcomes, so that $h_1 + \cdots + h_n = n$.
-
-a. Show that if the heights are not all equal to 1, then there is a column $s$ with $h_s < 1$ and a column $l$ with $h_l > 1$.
-b. Top up column $s$ to height 1 from column $l$. What height is column $l$ left with? Check that it is positive. Can it be less than 1?
-c. Set column $s$ aside. Show that the heights of the other $n - 1$ columns add up to $n - 1$, so that (a) applies to them again.
-d. After how many steps, at most, is every column finished? How does the work of building the table grow with $n$?
-e. Explain why each finished column holds at most two outcomes.
-:::
-
-::: {.callout-important title="Every distribution is a mixture of coins"}
-Any distribution on $n$ outcomes can be sampled in two steps: choose one of $n$ columns, each with probability $1/n$, and then flip that column's biased coin to choose between its two outcomes.
-:::
-
-The numbers $q_j$ and $a_j$ are called an *alias table*. Once we have the table, a sample takes no searching at all.
-
-::: {#def-disc-alias}
-## The alias sampler
-Let $(q_j, a_j)$, $j = 1, \ldots, n$, be an alias table. Draw a column $J$ uniformly from $\{1, \ldots, n\}$ and, independently, $V$ uniformly from $[0, 1]$. Return
-$$
-X = \begin{cases}
-J & \text{if } V \le q_J, \\
-a_J & \text{otherwise.}
-\end{cases}
-$$
-:::
-
-::: {#exr-disc-alias-correct}
-## The alias sampler is correct
-Let $(q_j, a_j)$ be the alias table of a distribution $p_1, \ldots, p_n$, built as in @exr-disc-alias-proof, and let $X$ be the output of the alias sampler (@def-disc-alias).
-
-a. For the table you found in @exr-disc-alias-hand, compute $P(X = 3)$ by conditioning on the column $J$, and check that it is $0.5$.
-b. In general, explain from the picture of the columns why $P(X = i) = p_i$.
-c. Let $U$ be uniform on $[0, 1]$. Show that $J = \lceil nU \rceil$ is uniform on $\{1, \ldots, n\}$.
-d. Show that $V = nU - (J - 1)$ is uniform on $[0, 1]$ and independent of $J$. How many uniform numbers does one sample need?
-e. What is the probability that the sampler returns an alias rather than the outcome of its own column, in terms of the $q_j$? Evaluate it for the table of @exr-disc-alias-hand.
-:::
-
-You should find that one uniform number is enough: its integer part, after multiplying by $n$, chooses the column, and its fractional part flips the coin. So a sample costs one multiplication, one look at the table and one comparison, and this does not depend on $n$ at all!
-
-The app below shows the construction and the sampler. The upper panel has the columns of heights $n\,p_i$, and the lower panel has the finished alias table, each column colored by the outcomes it holds. The dots are $N$ points drawn uniformly from the table; each one returns the outcome whose color it lands on.
-
-
-```{ojs}
-//| output: false
-aliasMaxN = 5000
-aliasDefaultSeed = 1
-aliasDefaultN = 500
-aliasDefaultKey = "three"
-```
-
-
-<div class="vm-app" id="alias-app">
-
-<div class="ojs-panel ojs-row">
-
-```{ojs}
-// aliasKey: a key of `examples`. An unknown URL value falls back.
-viewof aliasKey = {
-  const keys = Object.keys(examples)
-  let initial = String(VM.ui.urlParam("alias_p", aliasDefaultKey))
-  if (!keys.includes(initial)) initial = aliasDefaultKey
-  return Inputs.select(keys, {value: initial, label: "Probabilities", format: key => examples[key].label})
-}
-```
-
-```{ojs}
-// Draws a fresh set of points. The first draw (on page load) uses the seed
-// in the URL, so a shared link reproduces the same sample.
-viewof aliasRedraw = {
-  const button = Inputs.button("Draw new points", {value: 0, reduce: v => v + 1})
-  button.classList.add("ojs-end")
-  return button
-}
-```
-
-</div>
-
-
-```{ojs}
-//| output: false
-aliasSeed = {
-  if (aliasRedraw === 0) return VM.ui.urlParam("alias_seed", aliasDefaultSeed)
-  return Math.floor(Math.random() * 1e9)
-}
-```
-
-```{ojs}
-//| output: false
-aliasProbs = examples[aliasKey].probs
-```
-
-```{ojs}
-//| output: false
-// keep[j] is q_j, the part of column j that belongs to its own outcome, and
-// alias[j] the outcome on top of it (both indexed from 0).
-aliasColumns = aliasTable(aliasProbs)
-```
-
-```{ojs}
-//| output: false
-// All aliasMaxN points of the table. The N slider only chooses how many to
-// show.
-aliasPoints = aliasSample(VM.sampling.seededRandom(aliasSeed), aliasColumns, aliasMaxN)
-```
-
-```{ojs}
-//| output: false
-aliasStats = {
-  const counts = []
-  for (let k = 0; k < aliasProbs.length; k++) counts.push(aliasPoints.counts[k][aliasN])
-  return {
-    aliased: aliasPoints.aliased[aliasN],
-    largestError: largestFrequencyError(counts, aliasProbs, aliasN)
-  }
-}
-```
-
-```{ojs}
-//| output: false
-aliasPlot = VM.plotting.persistentPlot({height: "480px"})
-```
-
-```{ojs}
-//| output: false
-aliasTraceItems = [
-  {label: "Random points", color: chartColors.ink},
-  {label: "Height 1", color: chartColors.alt}
-]
-```
-
-```{ojs}
-//| output: false
-aliasShow = new Set(aliasTraces)
-```
-
-
-<div class="ojs-chart-block">
-
-```{ojs}
-{
-  const n = aliasProbs.length
-  const data = []
-  const annotations = []
-  // A filled rectangle in an outcome's color, on the upper or lower panel.
-  const box = (x0, x1, y0, y1, outcome, yaxis) => {
-    const color = discOutcomeColor(outcome)
-    data.push({x: [x0, x1, x1, x0, x0], y: [y0, y0, y1, y1, y0], type: "scatter", mode: "lines", fill: "toself", yaxis,
-      fillcolor: VM.plotting.alpha(color, 0.3), line: {color, width: 1.5}, showlegend: false, hoverinfo: "skip"})
-  }
-  const label = (x, y, outcome, yref) => {
-    // On a plate of the page's background, so the points under it don't
-    // hide the number.
-    annotations.push({x, y, xref: "x", yref, text: String(outcome + 1), showarrow: false, font: {color: chartColors.ink},
-      bgcolor: VM.plotting.alpha(chartColors.halo, 0.8), borderpad: 2})
-  }
-
-  // Upper panel: the columns of heights n p_i, and the level 1 they are
-  // evened out to.
-  let tallest = 1
-  for (let j = 0; j < n; j++) {
-    const height = n * aliasProbs[j]
-    tallest = Math.max(tallest, height)
-    box(j + 0.08, j + 0.92, 0, height, j, "y")
-    label(j + 0.5, height / 2, j, "y")
-  }
-  if (aliasShow.has("Height 1")) {
-    data.push({x: [0, n], y: [1, 1], type: "scatter", mode: "lines", name: "Height 1", yaxis: "y", showlegend: false,
-      line: {color: chartColors.alt, width: 2, dash: "dash"}, hoverinfo: "skip"})
-  }
-
-  // Lower panel: the alias table, its columns side by side so that they
-  // tile the n by 1 rectangle the points are drawn from. Column j keeps its
-  // own outcome up to height q_j and holds its alias above that. A part too
-  // thin to hold a label goes without one.
-  for (let j = 0; j < n; j++) {
-    const keep = Math.min(1, aliasColumns.keep[j])
-    box(j, j + 1, 0, keep, j, "y2")
-    if (keep > 0.14) label(j + 0.5, keep / 2, j, "y2")
-    if (keep < 1) {
-      box(j, j + 1, keep, 1, aliasColumns.alias[j], "y2")
-      if (1 - keep > 0.14) label(j + 0.5, (1 + keep) / 2, aliasColumns.alias[j], "y2")
-    }
-  }
-  if (aliasShow.has("Random points")) {
-    data.push({x: aliasPoints.xs.slice(0, aliasN), y: aliasPoints.ys.slice(0, aliasN), type: "scattergl", mode: "markers", name: "Random points",
-      yaxis: "y2", showlegend: false, marker: {color: chartColors.ink, size: 3.5, opacity: 0.55}, hoverinfo: "skip"})
-  }
-
-  const tickvals = [], ticktext = []
-  for (let j = 0; j < n; j++) {
-    tickvals.push(j + 0.5)
-    ticktext.push(String(j + 1))
-  }
-  return aliasPlot(data, {
-    xaxis: {anchor: "y2", range: [-0.1, n + 0.1], title: "column", tickmode: "array", tickvals, ticktext,
-      zeroline: false, showgrid: false, fixedrange: true},
-    yaxis: {domain: [0.6, 1], range: [0, 1.08 * tallest], title: "n pᵢ", zeroline: false, fixedrange: true},
-    yaxis2: {domain: [0, 0.48], range: [0, 1], title: "v", zeroline: false, showgrid: false, fixedrange: true,
-      tickmode: "array", tickvals: [0, 0.5, 1]},
-    annotations,
-    margin: {t: discLegendRoom},
-    hovermode: false,
-    uirevision: aliasKey,
-    autosize: true
-  })
-}
-```
-
-```{ojs}
-viewof aliasTraces = {
-  const labels = []
-  for (const item of aliasTraceItems) labels.push(item.label)
-  return VM.ui.legendOverlay(aliasTraceItems, {value: labels})
-}
-```
-
-<div class="ojs-chart-controls">
-
-```{ojs}
-viewof aliasN = {
-  const initial = Math.min(aliasMaxN, Math.max(10, Math.round(VM.ui.urlParam("alias_n", aliasDefaultN))))
-  const slider = Inputs.range([10, aliasMaxN], {step: 10, value: initial, label: "Samples N"})
-  slider.classList.add("ojs-fill")
-  return slider
-}
-```
-
-</div>
-
-```{ojs}
-discOutcomeStat(VM.ui.statRow([
-  {label: "Samples N", value: aliasN.toLocaleString()},
-  {label: "Returned an alias", value: aliasStats.aliased.toLocaleString(),
-    title: "samples that landed in the upper part of their column"},
-  {label: "Largest |freq − p|", value: aliasStats.largestError.error.toFixed(4),
-    title: `the largest gap between an outcome's frequency and its probability: here outcome ${aliasStats.largestError.outcome + 1}, in its color`}
-]), 2, aliasStats.largestError.outcome)
-```
-
-</div>
-
-</div>
-
-
-```{ojs}
-//| output: false
-aliasUrlSync = VM.ui.syncUrlParams({
-  alias_p: [aliasKey, aliasDefaultKey],
-  alias_n: [aliasN, aliasDefaultN],
-  alias_seed: [aliasSeed, aliasDefaultSeed]
-})
-```
-
-
-::: {#exr-disc-alias-app}
-## Counting aliases
-a. In [the app](#alias-app), choose the probabilities $0.2, 0.3, 0.5$ and set $N = 3000$. Use @exr-disc-alias-correct (e) to predict *Returned an alias*, then compare.
-b. Choose the fair die. What does the table look like, and what does the sampler reduce to?
-c. Choose the loaded die. Is the table in the app the one you built in @exr-disc-alias-hand (d)?
+::: {#rem-disc-alias .remark}
+## The alias method
+Can we avoid searching altogether? We can. The *alias method* [@walker1977] prepares a table before the first sample, which takes about $n$ operations, and after that every sample takes the same small number of steps, however large $n$ is. In other words, a sample costs $O(1)$, at the price of $O(n)$ preprocessing. This does not contradict the entropy bound of @rem-disc-entropy, because the alias method does not find the outcome by yes-or-no questions: it jumps straight to an entry of its table. We will not use it in this course; the [Wikipedia article](https://en.wikipedia.org/wiki/Alias_method){target="_blank"} explains how it works.
 :::
 
 ### Comparing the searches {#sec-disc-compare}
 
-@fig-disc-cost puts the four methods side by side on the vocabulary of the introduction, with the number of words $n$ running from 10 to 100,000. Each dot is the number of comparisons per sample, averaged over 20,000 samples, and each line is the exact expectation.
+@fig-disc-cost puts the three searches side by side on the vocabulary of the introduction, with the number of words $n$ running from 10 to 100,000. Each dot is the number of comparisons per sample, averaged over 20,000 samples, and each line is the exact expectation.
 
 
 ```{ojs}
@@ -845,8 +575,7 @@ discZipfSeries = {
   const methods = [
     {label: "Linear search, random order", token: "alt", cost: "unsorted", exact: "unsortedExact"},
     {label: "Linear search, decreasing order", token: "warn", cost: "sorted", exact: "sortedExact"},
-    {label: "Binary search", token: "fn", cost: "binary", exact: "binaryExact"},
-    {label: "Alias method", token: "ok", cost: "alias", exact: "alias"}
+    {label: "Binary search", token: "fn", cost: "binary", exact: "binaryExact"}
   ]
   const series = []
   for (const m of methods) {
@@ -866,7 +595,7 @@ discZipfSeries = {
 <div class="ojs-chart-block ojs-svg-block">
 
 ```{ojs}
-discCostFigure({series: discZipfSeries, xDomain: [10, 1e5], yDomain: [0.6, 1e5],
+discCostFigure({series: discZipfSeries, xDomain: [10, 1e5], yDomain: [1, 1e5],
   xLabel: "Outcomes (n)", yLabel: "comparisons per sample"})
 ```
 
@@ -877,8 +606,7 @@ discCostFigure({series: discZipfSeries, xDomain: [10, 1e5], yDomain: [0.6, 1e5],
   return VM.ui.statRow([
     {label: "Random order", value: Math.round(last.unsorted).toLocaleString(), title},
     {label: "Decreasing order", value: Math.round(last.sorted).toLocaleString(), title},
-    {label: "Binary search", value: last.binary.toFixed(2), title},
-    {label: "Alias method", value: last.alias.toFixed(0), title}
+    {label: "Binary search", value: last.binary.toFixed(2), title}
   ])
 }
 ```
@@ -891,11 +619,11 @@ Comparisons per sample from Zipf's distribution on $n$ outcomes.
 
 ::: {#exr-disc-compare}
 ## Reading the figure
-a. Compare the four readouts under @fig-disc-cost with your answers to @exr-disc-zipf (a), (b) and @exr-disc-binary (b). Why is the binary search's readout a little under 17?
-b. On log-log axes a power $n^r$ is a straight line of slope $r$. Which of the four curves are straight lines, and what are their slopes? Why does the curve for the decreasing order bend?
+a. Compare the three readouts under @fig-disc-cost with your answers to @exr-disc-zipf (a), (b) and @exr-disc-binary (b). Why is the binary search's readout a little under 17?
+b. On log-log axes a power $n^r$ is a straight line of slope $r$. Which of the three curves are straight lines, and what are their slopes? Why does the curve for the decreasing order bend?
 :::
 
-So should we always use the alias method? It depends on how many samples we need. Every method in this chapter prepares a table before the first sample: the cumulative sums take $n$ additions, sorting the pieces takes more, and the alias table takes a few times $n$ operations (@exr-disc-alias-proof (d)). For a single sample, then, every method costs about $n$ operations, and a linear search through the probabilities as they come is as good as anything. The tables pay off when we draw many samples from the *same* distribution. @devroye1986 [chap. 3] is the standard reference for these methods and many variations of them.
+So which search should we use? It depends on how many samples we need. Each of them prepares a table before the first sample: the cumulative sums take $n$ additions, and sorting the pieces takes more. For a single sample, then, every method costs about $n$ operations, and a linear search through the probabilities as they come is as good as anything. The tables pay off when we draw many samples from the *same* distribution. @devroye1986 [chap. 3] is the standard reference for these methods and many variations of them.
 
 
 ## Using the structure of the distribution {#sec-disc-structure}
@@ -932,7 +660,7 @@ $$
 $$
 b. Describe a linear search that starts from $P(0) = q^n$ and uses (a) to produce each probability from the one before, just when it is needed. How many comparisons does it make when the sample is $X = k$?
 c. Find the expected number of comparisons, and evaluate it for $n = 1000$ and $p = 0.3$. Compare with @exr-disc-trials (b).
-d. The Poisson distribution with parameter $\lambda$ has $P(k) = e^{-\lambda}\lambda^k/k!$ for $k = 0, 1, 2, \ldots$, infinitely many outcomes. Find $P(k+1)/P(k)$ and the expected number of comparisons of the same search. Could we have used a binary search, or the alias method?
+d. The Poisson distribution with parameter $\lambda$ has $P(k) = e^{-\lambda}\lambda^k/k!$ for $k = 0, 1, 2, \ldots$, infinitely many outcomes. Find $P(k+1)/P(k)$ and the expected number of comparisons of the same search. Could we have used a binary search?
 :::
 
 But there is a trap in starting from $P(0) = q^n$, and it is a nasty one because nothing announces it.
@@ -1084,7 +812,6 @@ d. Take $n = 10^6$ and $p = 10^{-5}$. Compare the cost of this method with count
 
 - In [Cutting up the unit interval](#sec-disc-interval) we sampled a discrete distribution by cutting $[0, 1]$ into pieces of lengths $p_i$ and returning the piece a uniform number lands in. A linear search for the piece makes $\sum_i i\,p_i$ comparisons on average, and [the best order](#sec-disc-cost) puts the likely outcomes first.
 - In [Binary search](#sec-disc-binary) we found the piece in at most $\lceil \log_2 n \rceil$ comparisons, whatever the probabilities. That is far better in the worst case, but a linear search can still win on average when the distribution is concentrated on a few outcomes.
-- In [The alias method](#sec-disc-alias) we wrote every distribution on $n$ outcomes as a choice among $n$ equally likely columns followed by one coin flip. After a table that takes about $n$ operations to build, a sample costs one comparison, however many outcomes there are.
 - In [Using the structure of the distribution](#sec-disc-structure) we sampled the binomial distribution without a table, at a cost of $n$ by counting successes, $np + 1$ by a search from zero and about $1.6\sqrt{npq}$ by a search from the mode, and we inverted the geometric distribution by a formula.
 
 The next chapter, [Inverse transform sampling](../inverse-transform/), carries the idea of this chapter over to continuous distributions, where the pieces shrink to points and the search becomes the inversion of a function.

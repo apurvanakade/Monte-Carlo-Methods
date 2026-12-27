@@ -6,8 +6,8 @@
 
 // The methods behind chapters/discrete-distributions/index.qmd: sampling a
 // discrete distribution by cutting [0, 1] into pieces and searching for the
-// piece a uniform number lands in (linear search, binary search, the alias
-// method), and the samplers that use the structure of the binomial and
+// piece a uniform number lands in (linear search, binary search), and the
+// samplers that use the structure of the binomial and
 // geometric distributions. Imported by the page's OJS cells and by
 // method.test.js. Functions of numbers and a random source `rng` (a function
 // returning uniforms on [0, 1), e.g. from VM.sampling.seededRandom); the
@@ -185,96 +185,6 @@ export function largestFrequencyError(counts, probs, n) {
 }
 
 // ---------------------------------------------------------------------------
-// The alias method
-// ---------------------------------------------------------------------------
-
-// The alias table of probs (Walker 1977, in Vose's 1991 form). Column j
-// keeps its own outcome j with probability keep[j] and otherwise returns
-// alias[j]. Built by repeatedly taking a column with n p < 1 and topping it
-// up to height 1 from a column with n p >= 1; each step finishes one column,
-// so there are at most n - 1 of them.
-export function aliasTable(probs) {
-  const n = probs.length
-  const scaled = [], keep = [], alias = [], small = [], large = []
-  for (let i = 0; i < n; i++) {
-    scaled.push(n * probs[i])
-    keep.push(1)
-    alias.push(i)
-    if (scaled[i] < 1) small.push(i)
-    else large.push(i)
-  }
-  while (small.length > 0 && large.length > 0) {
-    const s = small.pop()
-    const l = large.pop()
-    keep[s] = scaled[s]
-    alias[s] = l
-    scaled[l] = scaled[l] + scaled[s] - 1
-    if (scaled[l] < 1) small.push(l)
-    else large.push(l)
-  }
-  // Whatever is left has height 1 up to rounding, and keeps its own outcome.
-  return {keep, alias}
-}
-
-// The distribution an alias table samples from: each column has probability
-// 1 / n, split between its own outcome and its alias.
-export function aliasProbabilities(table) {
-  const n = table.keep.length
-  const probs = []
-  for (let i = 0; i < n; i++) probs.push(0)
-  for (let j = 0; j < n; j++) {
-    probs[j] += table.keep[j] / n
-    probs[table.alias[j]] += (1 - table.keep[j]) / n
-  }
-  return probs
-}
-
-// One sample from an alias table with a single uniform number u: the integer
-// part of n u picks the column, and its fractional part, which is uniform
-// and independent of the column, decides between the column's two outcomes.
-export function aliasDraw(table, u) {
-  const n = table.keep.length
-  const x = n * u
-  const column = Math.min(n - 1, Math.floor(x))
-  if (x - column < table.keep[column]) return column
-  return table.alias[column]
-}
-
-// `count` samples from an alias table, for the second app, as points of the
-// n by 1 rectangle of columns: xs[i] = n u, uniform across the columns, and
-// ys[i] = v, a second uniform number, which gives the height. (aliasDraw
-// needs only one uniform; two put the points evenly over the picture.)
-// outcomes[i] is the outcome, counts[k][i] counts the outcome k among the
-// first i samples, and aliased[i] counts those of the first i samples that
-// landed in the upper part of their column and so returned its alias.
-export function aliasSample(rng, table, count) {
-  const n = table.keep.length
-  const xs = [], ys = [], outcomes = [], counts = [], aliased = [0]
-  for (let k = 0; k < n; k++) counts.push([0])
-  for (let i = 0; i < count; i++) {
-    const x = n * rng()
-    const y = rng()
-    const column = Math.min(n - 1, Math.floor(x))
-    let outcome = table.alias[column]
-    let viaAlias = aliased[i] + 1
-    if (y < table.keep[column]) {
-      outcome = column
-      viaAlias = aliased[i]
-    }
-    xs.push(x)
-    ys.push(y)
-    outcomes.push(outcome)
-    aliased.push(viaAlias)
-    for (let k = 0; k < n; k++) {
-      let c = counts[k][i]
-      if (k === outcome) c++
-      counts[k].push(c)
-    }
-  }
-  return {xs, ys, outcomes, counts, aliased}
-}
-
-// ---------------------------------------------------------------------------
 // Comparing the searches
 // ---------------------------------------------------------------------------
 
@@ -311,8 +221,7 @@ export function sizes(max, perDecade = 4) {
 //   unsorted  linear search, pieces in a random order: `orders` shuffles
 //             per n, which stand in for an order that ignores the
 //             probabilities, such as the alphabetical one;
-//   binary    binary search;
-//   alias     the alias method, which examines one column whatever n.
+//   binary    binary search.
 // Each shuffle gets `drawsPerOrder` samples. The exact expectations come
 // along as sortedExact, unsortedExact (averaged over all orders, (n + 1) / 2)
 // and binaryExact.
@@ -341,7 +250,7 @@ export function zipfSearchCosts(rng, ns, orders, drawsPerOrder) {
     const draws = orders * drawsPerOrder
     points.push({
       n,
-      sorted: sorted / draws, unsorted: unsorted / draws, binary: binary / draws, alias: 1,
+      sorted: sorted / draws, unsorted: unsorted / draws, binary: binary / draws,
       sortedExact: expectedLinearCost(probs), unsortedExact: (n + 1) / 2, binaryExact: expectedBinaryCost(probs)
     })
   }
