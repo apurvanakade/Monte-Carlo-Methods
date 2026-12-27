@@ -6,7 +6,7 @@ execute:
 ---
 
 ::: {.callout-warning title="Under construction"}
-This appendix is being rewritten in a question-first format and is currently being reviewed.
+This chapter is being rewritten in a question-first format and is currently being reviewed.
 :::
 
 A walker stands on a cycle of 15 vertices. At every step it flips a fair coin and moves to one of its two neighbours. Suppose we let it take 5000 steps and write down where it is after each one. No vertex of the cycle is special, so in the long run the walker should spend $1/15$ of its time at each of them, and the 5000 positions should look like 5000 samples from the uniform distribution on the vertices. But they are certainly not independent samples: each position is one step away from the previous one. So how many steps does the walker need before it has forgotten where it started? And how many *independent* samples are its 5000 positions worth? We will see that the walker needs about 43 steps to forget its starting point, and that its 5000 positions are worth anywhere from about 226 independent samples to more than 450,000, depending on what we estimate with them!
@@ -17,7 +17,7 @@ These are the questions we have to ask of every Markov chain Monte Carlo method,
 To sample from a distribution $\pi$, run a Markov chain whose stationary distribution is $\pi$. In the long run the positions of the chain are distributed like $\pi$, and averages along its path estimate expectations under $\pi$.
 :::
 
-This appendix collects the theory behind this principle, which [Gibbs sampling](../gibbs-sampling/), [Metropolis--Hastings](../metropolis-hastings/) and the [Ising model](../ising-model/) rely on. We work with chains on a finite set of states, where every statement is a statement about a matrix, and at the end we say what changes on the continuous state spaces of those chapters.
+In this chapter we develop the theory behind this principle, which the next three chapters, [Gibbs sampling](../gibbs-sampling/), [Metropolis--Hastings](../metropolis-hastings/) and the [Ising model](../ising-model/), rely on. We work with chains on a finite set of states, where every statement is a statement about a matrix, and at the end we say what changes on the continuous state spaces of those chapters.
 
 ```{ojs}
 //| output: false
@@ -1243,7 +1243,7 @@ You should find that the naive interval misses about two times in three, where a
 
 ::: {#rem-mc-estimating-tau .remark}
 ## Estimating $\tau$ in practice
-For the cycle we know the eigenvalues, and so we know $\tau$. In practice we don't, and $\tau$ has to be estimated from the path itself, by summing the sample autocorrelations. The sum has to be cut off where the autocorrelations disappear into their own noise, and there are several rules for where to cut [@geyer1992]. The effective sample sizes shown in [Gibbs sampling](../gibbs-sampling/) and [Metropolis--Hastings](../metropolis-hastings/) are computed in this way.
+For the cycle we know the eigenvalues, and so we know $\tau$. In practice we don't, and $\tau$ has to be estimated from the path itself, by summing the sample autocorrelations. The sum has to be cut off where the autocorrelations disappear into their own noise, and there are several rules for where to cut [@geyer1992]. The effective sample sizes that we will see in [Gibbs sampling](../gibbs-sampling/) and [Metropolis--Hastings](../metropolis-hastings/) are computed in this way.
 :::
 
 @fig-mc-rate checks the callout above. It repeats the experiment of the app 400 times, with the walk started from the uniform distribution, and compares the walk with independent uniform samples of the vertices.
@@ -1371,7 +1371,7 @@ This is the limit of every convergence diagnostic. A plot of the path, a running
 ## Continuous state spaces {#sec-mc-kernels}
 
 []{#transition-kernels}
-The chains of [Gibbs sampling](../gibbs-sampling/) and [Metropolis--Hastings](../metropolis-hastings/) live on $\mathbb{R}^d$, not on a finite set. The transition matrix is then replaced by a *transition kernel* $K(x, y)$, the probability density of the next state $y$ given the current state $x$:
+The chains of the next two chapters, [Gibbs sampling](../gibbs-sampling/) and [Metropolis--Hastings](../metropolis-hastings/), live on $\mathbb{R}^d$, not on a finite set. The transition matrix is then replaced by a *transition kernel* $K(x, y)$, the probability density of the next state $y$ given the current state $x$:
 $$
 P(X_{n+1} \in A \mid X_n = x) = \int_A K(x, y)\,dy.
 $$
@@ -1498,7 +1498,7 @@ So on a continuous state space the effective sample size $n/\tau$ and the interv
 - In [Averages along a chain](#sec-mc-averages) we saw that the average over $n$ steps has standard error $\sigma\sqrt{\tau/n}$, so that the chain is worth $n/\tau$ independent samples. For an eigenfunction, $\tau = (1+\lambda)/(1-\lambda)$, which can be far above 1 or far below it. [Burn-in](#sec-mc-burn-in) removes a bias of order $1/n$, thinning never reduces the variance, and a chain that has [not mixed](#sec-mc-stuck) gives a wrong answer with no warning.
 - In [Continuous state spaces](#sec-mc-kernels) kernels replaced matrices and integrals replaced sums. The autoregressive chain showed the same formulas at work, and geometric ergodicity is the condition under which the central limit theorem holds.
 
-The chains that these notes run are built in [Gibbs sampling](../gibbs-sampling/) and [Metropolis--Hastings](../metropolis-hastings/), where detailed balance is what makes the target distribution stationary.
+So far the chain was given and we looked for its stationary distribution. The next chapter, [Gibbs sampling](../gibbs-sampling/), starts from the other end: given a distribution, it builds a chain that has it as its stationary distribution.
 
 ## References
 
