@@ -5,10 +5,6 @@ execute:
   echo: false
 ---
 
-::: {.callout-warning title="Under construction"}
-This chapter is being rewritten in a question-first format and is currently being reviewed.
-:::
-
 In the [last chapter](../random-numbers/) we saw how a computer produces numbers $U$ that behave like independent samples from the uniform distribution on $[0, 1]$. A simulation usually needs something else: a choice from a list, such as the face of a loaded die or the next word of a sentence, where each item has its own probability. In this chapter we turn a uniform number into such a choice.
 
 For example, suppose we want to write random text, one word at a time, choosing each word as often as it occurs in English. Take a vocabulary of 100,000 words, and let $p_k$ be the probability of the $k$-th most common word. In English text these probabilities roughly follow [*Zipf's law*](https://en.wikipedia.org/wiki/Zipf%27s_law){target="_blank"},
@@ -535,7 +531,7 @@ $$
 and lay the pieces in this order.
 
 a. Check that the probabilities add up to 1.
-b. Let $C$ be the number of comparisons of a linear search. Find $P(C > k)$ for $k = 0, 1, \ldots, n-1$, and use the *tail-sum formula* $\mathbb{E}[C] = \sum_{k \ge 0} P(C > k)$ to compute $\mathbb{E}[C]$. How does it grow with $n$?
+b. Let $C$ be the number of comparisons of a linear search. Find $P(C > k)$ for $k = 0, 1, \ldots, n-1$, and use the [*tail-sum formula*](../probability-review/#exr-pr-tail-sum) $\mathbb{E}[C] = \sum_{k \ge 0} P(C > k)$ to compute $\mathbb{E}[C]$. How does it grow with $n$?
 c. For $n = 21$, compare $\mathbb{E}[C]$ with the number of comparisons of a binary search.
 d. In [the app](#inv-app), choose the probabilities $1/2, 1/4, 1/8, \ldots$ with *Order* on *As given*. Does *Mean comparisons* agree with (b)? A binary search needs 2 or 3 comparisons for six outcomes.
 :::
@@ -619,16 +615,15 @@ Comparisons per sample from Zipf's distribution on $n$ outcomes.
 
 ::: {#exr-disc-compare}
 ## Reading the figure
-a. Compare the three readouts under @fig-disc-cost with your answers to @exr-disc-zipf (a), (b) and @exr-disc-binary (b). Why is the binary search's readout a little under 17?
-b. On log-log axes a power $n^r$ is a straight line of slope $r$. Which of the three curves are straight lines, and what are their slopes? Why does the curve for the decreasing order bend?
+Compare the three readouts under @fig-disc-cost with your answers to @exr-disc-zipf (a), (b) and @exr-disc-binary (b). Why is the binary search's readout a little under 17?
 :::
 
-So which search should we use? It depends on how many samples we need. Each of them prepares a table before the first sample: the cumulative sums take $n$ additions, and sorting the pieces takes more. For a single sample, then, every method costs about $n$ operations, and a linear search through the probabilities as they come is as good as anything. The tables pay off when we draw many samples from the *same* distribution. @devroye1986 [chap. 3] is the standard reference for these methods and many variations of them.
+So which search should we use? It depends on how many samples we need. Both searches compare $U$ with the cumulative sums $F_1, \ldots, F_n$, so these have to be computed and stored before the first sample. Computing them takes $n$ additions, and sorting the pieces first takes more. For a single sample, then, every method costs about $n$ operations, and a linear search through the probabilities as they come is as good as anything. Computing the sums in advance pays off when we draw many samples from the *same* distribution. @devroye1986 [chap. 3] is the standard reference for these methods and many variations of them.
 
 
 ## Using the structure of the distribution {#sec-disc-structure}
 
-So far a distribution has been a list of numbers $p_1, \ldots, p_n$. But the distributions we meet most often are given by a formula with a few parameters, and it would be a pity to throw the formula away. In this section we look at two of them, the binomial and the geometric distribution, and use what we know about each to avoid building a table at all.
+So far a distribution has been a list of numbers $p_1, \ldots, p_n$. But the distributions we meet most often are given by a formula with a few parameters, and it would be a pity to throw the formula away. In this section we look at two of them, the binomial and the geometric distribution, and use what we know about each to sample from it without first computing and storing all of its cumulative sums.
 
 ### The binomial distribution {#sec-disc-binomial}
 
@@ -648,22 +643,37 @@ a. Show that $X$ has the binomial distribution with parameters $n$ and $p$.
 b. How many uniform numbers does one sample of $X$ use? How many do a million samples with $n = 1000$ and $p = 0.3$ use?
 :::
 
-This uses $n$ uniform numbers for every sample, which is a lot of randomness to spend on a single integer. The inversion sampler needs only one. Its trouble is the table: it wants all $n + 1$ probabilities, and each of them contains a binomial coefficient. Fortunately we do not need to compute them one by one.
+Counting successes uses $n$ uniform numbers and $n$ comparisons for every sample, which is a lot of work to spend on a single integer. The inversion sampler (@def-disc-inversion) needs only one uniform number, and a linear search that starts at $0$ stops as soon as it reaches the sample, which is usually near $np$ and not near $n$. But there are two obstacles. Each probability $P(X = k)$ contains a binomial coefficient, which is expensive to compute, and we would rather not compute all $n + 1$ probabilities when the search only looks at the first few of them. The next exercise removes both obstacles: each probability can be obtained from the one before it by a single multiplication, so the search can compute the probabilities as it goes, and only as many as it needs.
 
 ::: {#exr-disc-recursion}
-## A search without a table
+## A search by recursion
 Let $X$ be binomial with parameters $n$ and $p$, and write $q = 1 - p$ and $P(k) = P(X = k)$.
 
 a. Show that
 $$
 \frac{P(k+1)}{P(k)} = \frac{n-k}{k+1}\cdot\frac{p}{q}.
 $$
-b. Describe a linear search that starts from $P(0) = q^n$ and uses (a) to produce each probability from the one before, just when it is needed. How many comparisons does it make when the sample is $X = k$?
-c. Find the expected number of comparisons, and evaluate it for $n = 1000$ and $p = 0.3$. Compare with @exr-disc-trials (b).
-d. The Poisson distribution with parameter $\lambda$ has $P(k) = e^{-\lambda}\lambda^k/k!$ for $k = 0, 1, 2, \ldots$, infinitely many outcomes. Find $P(k+1)/P(k)$ and the expected number of comparisons of the same search. Could we have used a binary search?
+b. Explain how to use (a) to run the linear search of the inversion sampler, starting from $P(0) = q^n$, without computing the binomial coefficients in advance.
+c. How many comparisons does the search make when the sample is $X = k$?
+d. Find the expected number of comparisons, and evaluate it for $n = 1000$ and $p = 0.3$. Compare with @exr-disc-trials (b).
 :::
 
-But there is a trap in starting from $P(0) = q^n$, and it is a nasty one because nothing announces it.
+The same search works for a distribution with infinitely many outcomes, where the probabilities could not all be computed in advance even if we wanted to.
+
+::: {#exr-disc-poisson}
+## The Poisson distribution
+The Poisson distribution with parameter $\lambda > 0$ has
+$$
+P(k) = e^{-\lambda}\,\frac{\lambda^k}{k!}, \qquad k = 0, 1, 2, \ldots,
+$$
+so it has infinitely many outcomes.
+
+a. Find the ratio $P(k+1)/P(k)$.
+b. As in @exr-disc-recursion, run a linear search that starts from $P(0) = e^{-\lambda}$ and computes each probability from the one before it. What is the expected number of comparisons?
+c. Could we have used a binary search?
+:::
+
+But there is a trap in starting the binomial search from $P(0) = q^n$, and it is a nasty one because nothing announces it.
 
 ::: {#exr-disc-underflow}
 ## A silent failure
@@ -671,21 +681,22 @@ The search of @exr-disc-recursion (b) for a binomial sample starts from $P(0) = 
 
 a. Take $p = 1/2$. What is the smallest $n$ for which the computer stores $P(0)$ as $0$?
 b. For this $n$, what are $P(1), P(2), \ldots$ as the search computes them? What does the search do, whatever the value of $U$?
-c. What are the mean and the standard deviation of the distribution we wanted to sample from? Is the outcome $0$ anywhere near where the samples should be?
 :::
 
 So the search fails without any error message, and the cause is that we started it at $k = 0$, far away from where the samples are. But we already know where a linear search should start: [likely outcomes first](#sec-disc-cost)!
 
 ::: {#exr-disc-mode}
 ## Start at the mode
-Let $X$ be binomial with parameters $n$ and $p$, with $P(k) = P(X = k)$, $q = 1 - p$ and $\sigma = \sqrt{npq}$.
+Let $X$ be binomial with parameters $n$ and $p$, and write $P(k) = P(X = k)$. For simplicity we take $p = 1/2$, so that $X$ has mean $n/2$ and standard deviation $\sigma = \sqrt{n}/2$.
 
-a. Use the ratio of @exr-disc-recursion (a) to show that $P(k)$ increases with $k$ up to $m = \lfloor (n+1)p \rfloor$ and decreases afterwards. The outcome $m$ is called the *mode*.
+a. Use the ratio of @exr-disc-recursion (a) to show that $P(k)$ increases with $k$ up to $m = \lfloor (n+1)/2 \rfloor$ and decreases afterwards. The outcome $m$ is called the *mode*.
 b. Start a search at $m$. Keep track of the interval of outcomes examined so far, and extend it by one outcome at a time, to the left or to the right, whichever of the two neighboring outcomes has the larger probability. Explain why this examines the outcomes in decreasing order of probability, the best order of @exr-disc-order, without sorting anything.
-c. For large $n$ the binomial distribution is nearly symmetric about its mode. Roughly how many outcomes has the search examined when the sample is $X = k$?
-d. By the central limit theorem, $X$ is approximately $np + \sigma Z$ with $Z$ standard normal. Compute $\mathbb{E}|Z|$, and use (c) to approximate the expected number of comparisons in terms of $\sigma$.
-e. Evaluate your answer for $n = 1000$ and $p = 0.3$, and compare with @exr-disc-recursion (c). How does each grow with $n$?
+c. The distribution is symmetric about $n/2$. Roughly how many outcomes has the search examined when the sample is $X = k$?
+d. By the central limit theorem, $X$ is approximately $n/2 + \sigma Z$ with $Z$ standard normal. Compute the expected distance of $Z$ from $0$, $\mathbb{E}\big[\,|Z|\,\big]$, and use (c) to approximate the expected number of comparisons in terms of $\sigma$.
+e. Evaluate your answer for $n = 1000$, and compare with the search from $0$ of @exr-disc-recursion (d) for the same $n$ and $p$. How does each grow with $n$?
 :::
+
+The same argument works for any $p$. The mode is then $m = \lfloor (n+1)p \rfloor$, the binomial distribution is nearly symmetric about it when $n$ is large, and the answer to (d) holds with $\sigma = \sqrt{npq}$, where $q = 1 - p$.
 
 The trap of @exr-disc-underflow is gone as well: the search starts from $P(m)$, which is about $1/(\sigma\sqrt{2\pi})$ and nowhere near zero, and which we can compute safely through its logarithm.
 
@@ -793,7 +804,7 @@ d. Why may we replace $1 - U$ by $U$ in (c)? Does the same $U$ then give the sam
 e. Compare the cost of (c) at $p = 0.001$ with your answer to (a).
 :::
 
-This is the best kind of structure a distribution can have: the search for the piece containing $U$ has been carried out once and for all, by algebra, and what is left is a formula.
+This is the best kind of structure a distribution can have: the search for the piece containing $U$ has been carried out once and for all, by algebra, and what is left is a formula. This is the idea behind [inverse transform sampling](../inverse-transform/), the subject of the next chapter: for a continuous distribution with cumulative distribution function $F$, we solve $F(x) = U$ for $x$.
 
 The geometric distribution also gives us one more way to sample a binomial.
 
@@ -812,7 +823,7 @@ d. Take $n = 10^6$ and $p = 10^{-5}$. Compare the cost of this method with count
 
 - In [Cutting up the unit interval](#sec-disc-interval) we sampled a discrete distribution by cutting $[0, 1]$ into pieces of lengths $p_i$ and returning the piece a uniform number lands in. A linear search for the piece makes $\sum_i i\,p_i$ comparisons on average, and [the best order](#sec-disc-cost) puts the likely outcomes first.
 - In [Binary search](#sec-disc-binary) we found the piece in at most $\lceil \log_2 n \rceil$ comparisons, whatever the probabilities. That is far better in the worst case, but a linear search can still win on average when the distribution is concentrated on a few outcomes.
-- In [Using the structure of the distribution](#sec-disc-structure) we sampled the binomial distribution without a table, at a cost of $n$ by counting successes, $np + 1$ by a search from zero and about $1.6\sqrt{npq}$ by a search from the mode, and we inverted the geometric distribution by a formula.
+- In [Using the structure of the distribution](#sec-disc-structure) we sampled the binomial distribution without computing its probabilities in advance, at a cost of $n$ by counting successes, $np + 1$ by a search from zero and about $1.6\sqrt{npq}$ by a search from the mode, and we inverted the geometric distribution by a formula.
 
 The next chapter, [Inverse transform sampling](../inverse-transform/), carries the idea of this chapter over to continuous distributions, where the pieces shrink to points and the search becomes the inversion of a function.
 
