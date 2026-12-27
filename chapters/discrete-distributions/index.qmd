@@ -35,6 +35,12 @@ chartColors = VM.plotting.colors(vmTheme)
 import {examples, inversionSample, largestFrequencyError, aliasTable, aliasSample, sizes, zipfSearchCosts, binomialCosts, growthFit} from "./method.js"
 ```
 
+<style>
+/* A readout about one outcome is written in that outcome's color, which
+   discOutcomeStat sets from the chart palette. */
+.disc-stat-outcome .vm-stat-value { color: var(--disc-stat-color, var(--vm-text)); }
+</style>
+
 ```{ojs}
 //| output: false
 // One palette color per outcome, shared by the two apps, so outcome 3 has
@@ -44,6 +50,15 @@ discOutcomeTokens = ["fn", "warn", "ok", "accent2", "accent3", "muted"]
 
 function discOutcomeColor(k) {
   return chartColors[discOutcomeTokens[k % discOutcomeTokens.length]]
+}
+
+// Writes tile number `index` of a statRow in the color of outcome k (0-based),
+// for a readout that is about that one outcome.
+function discOutcomeStat(row, index, k) {
+  const tile = row.children[index]
+  tile.classList.add("disc-stat-outcome")
+  tile.style.setProperty("--disc-stat-color", discOutcomeColor(k))
+  return row
 }
 
 // The analysis figures (cost against size, on log-log axes) are static
@@ -286,7 +301,7 @@ invHeights = {
 //| output: false
 // Each outcome's count among the first invN samples, the mean number of
 // pieces the linear search examined, and the largest gap between a
-// frequency and its probability.
+// frequency and its probability, as {error, outcome}.
 invStats = {
   const counts = []
   for (let k = 0; k < invProbs.length; k++) counts.push(invSample.counts[k][invN])
@@ -395,13 +410,13 @@ viewof invN = {
 </div>
 
 ```{ojs}
-VM.ui.statRow([
+discOutcomeStat(VM.ui.statRow([
   {label: "Samples N", value: invN.toLocaleString()},
   {label: "Mean comparisons", value: invStats.meanComparisons.toFixed(3),
     title: "pieces examined per sample by a search from the left, averaged over the N samples"},
-  {label: "Largest |freq − p|", value: invStats.largestError.toFixed(4),
-    title: "the largest gap between an outcome's frequency and its probability"}
-])
+  {label: "Largest |freq − p|", value: invStats.largestError.error.toFixed(4),
+    title: `the largest gap between an outcome's frequency and its probability: here outcome ${invStats.largestError.outcome + 1}, in its color`}
+]), 2, invStats.largestError.outcome)
 ```
 
 </div>
@@ -437,10 +452,10 @@ d. How many samples would it take to make the frequencies ten times closer to th
 @def-disc-inversion says which piece to return, but not how to find it. Finding it is a search, and the rest of this chapter is about that search:
 
 ::: {.callout-important title="Sampling is searching"}
-Cut the interval $[0, 1]$ into pieces whose lengths are the probabilities of the outcomes. A uniform random number lands in exactly one piece, and that piece is the sample. The lengths of the pieces decide the distribution; how we find the piece decides only the cost.
+Cut the interval $[0, 1]$ into pieces whose lengths are the probabilities of the outcomes. A uniform random number lands in exactly one piece, and that piece is the sample.
 :::
 
-The simplest way to find the piece is to walk along the pieces from the left: compare $U$ with $F_1$, then with $F_2$, and so on, and stop at the first $i$ with $U \le F_i$. This is a *linear search*. Each piece we examine costs one comparison, so if the sample is $X = i$ we have made $i$ comparisons. Let us write $C$ for the number of comparisons. The uniform number $U$ costs the same whatever we do with it, so $C$ is a fair measure of the work in one sample.
+The simplest way to find the piece is to walk along the pieces from the left: compare $U$ with $F_1$, then with $F_2$, and so on, and stop at the first $i$ with $U \le F_i$. This is a *linear search*. Each piece we examine costs one comparison, so if the sample is $X = i$ we have made $i$ comparisons. Let us write $C$ for the number of comparisons.
 
 ::: {#exr-disc-linear}
 ## The cost of a linear search
@@ -780,13 +795,13 @@ viewof aliasN = {
 </div>
 
 ```{ojs}
-VM.ui.statRow([
+discOutcomeStat(VM.ui.statRow([
   {label: "Samples N", value: aliasN.toLocaleString()},
   {label: "Returned an alias", value: aliasStats.aliased.toLocaleString(),
     title: "samples that landed in the upper part of their column"},
-  {label: "Largest |freq − p|", value: aliasStats.largestError.toFixed(4),
-    title: "the largest gap between an outcome's frequency and its probability"}
-])
+  {label: "Largest |freq − p|", value: aliasStats.largestError.error.toFixed(4),
+    title: `the largest gap between an outcome's frequency and its probability: here outcome ${aliasStats.largestError.outcome + 1}, in its color`}
+]), 2, aliasStats.largestError.outcome)
 ```
 
 </div>

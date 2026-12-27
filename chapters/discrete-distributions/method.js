@@ -169,11 +169,19 @@ export function inversionSample(rng, probs, order, count) {
 }
 
 // The largest |count_k / n - p_k| over the outcomes k, from the counts of
-// each outcome among n samples.
+// each outcome among n samples: {error, outcome}, the gap and the (0-based)
+// outcome that has it, the first one if several tie.
 export function largestFrequencyError(counts, probs, n) {
-  let worst = 0
-  for (let k = 0; k < probs.length; k++) worst = Math.max(worst, Math.abs(counts[k] / n - probs[k]))
-  return worst
+  let error = 0
+  let outcome = 0
+  for (let k = 0; k < probs.length; k++) {
+    const gap = Math.abs(counts[k] / n - probs[k])
+    if (gap > error) {
+      error = gap
+      outcome = k
+    }
+  }
+  return {error, outcome}
 }
 
 // ---------------------------------------------------------------------------

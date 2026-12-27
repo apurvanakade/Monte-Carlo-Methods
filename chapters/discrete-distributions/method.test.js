@@ -143,7 +143,10 @@ test('inversionSample: frequencies match the probabilities in every order, and t
     assert.equal(total, n)
     // Chi-square with 5 degrees of freedom: its 99.9% point is 20.5.
     assert.ok(chiSquare(counts, probs, n) < 20.5, `${order}: chi-square ${chiSquare(counts, probs, n)}`)
-    assert.ok(largestFrequencyError(counts, probs, n) < 4 * Math.sqrt(0.25 / n))
+    const worst = largestFrequencyError(counts, probs, n)
+    assert.ok(worst.error < 4 * Math.sqrt(0.25 / n))
+    // The outcome it names is the one with that gap.
+    assert.equal(Math.abs(counts[worst.outcome] / n - probs[worst.outcome]), worst.error)
     // Mean pieces examined: within 4 standard errors of sum of i p_i. A
     // position lies in 1..6, so its standard deviation is at most 2.5.
     const ordered = []
