@@ -13,7 +13,7 @@ import assert from 'node:assert/strict'
 import { loadVM } from '../../scripts/load-vm.mjs'
 import {
   examples, zipf, harmonic, searchOrder, cumulative, linearSearch, binarySearch, expectedLinearCost, expectedBinaryCost, entropy,
-  inversionSample, largestFrequencyError, aliasTable, aliasProbabilities, aliasDraw, aliasSample, shuffledOrder, sizes, zipfSearchCosts,
+  inversionSample, largestFrequencyError, shuffledOrder, sizes, zipfSearchCosts,
   binomialBernoulli, binomialFromZero, binomialMode, binomialFromMode, binomialModeCost, geometricTrials, geometricInverse,
   binomialGeometric, binomialCosts, growthFit
 } from './method.js'
@@ -143,7 +143,10 @@ test('inversionSample: frequencies match the probabilities in every order, and t
     assert.equal(total, n)
     // Chi-square with 5 degrees of freedom: its 99.9% point is 20.5.
     assert.ok(chiSquare(counts, probs, n) < 20.5, `${order}: chi-square ${chiSquare(counts, probs, n)}`)
-    assert.ok(largestFrequencyError(counts, probs, n) < 4 * Math.sqrt(0.25 / n))
+    const worst = largestFrequencyError(counts, probs, n)
+    assert.ok(worst.error < 4 * Math.sqrt(0.25 / n))
+    // The outcome it names is the one with that gap.
+    assert.equal(Math.abs(counts[worst.outcome] / n - probs[worst.outcome]), worst.error)
     // Mean pieces examined: within 4 standard errors of sum of i p_i. A
     // position lies in 1..6, so its standard deviation is at most 2.5.
     const ordered = []
@@ -151,57 +154,6 @@ test('inversionSample: frequencies match the probabilities in every order, and t
     const mean = s.comparisons[n] / n
     assert.ok(Math.abs(mean - expectedLinearCost(ordered)) < 4 * 2.5 / Math.sqrt(n), `${order}: mean ${mean}`)
   }
-})
-
-test('aliasTable: the table reproduces the distribution exactly', () => {
-  // The hand computation of the chapter: columns of 0.2, 0.3, 0.5 times 3.
-  const three = aliasTable(examples.three.probs)
-  assert.deepEqual(three.alias, [2, 2, 2])
-  assert.ok(Math.abs(three.keep[0] - 0.6) < 1e-12 && Math.abs(three.keep[1] - 0.9) < 1e-12 && three.keep[2] === 1)
-  // A uniform distribution needs no aliases.
-  assert.deepEqual(aliasTable(examples.fair.probs).alias, [0, 1, 2, 3, 4, 5])
-  const cases = [examples.three.probs, examples.die.probs, examples.fair.probs, examples.halving.probs, zipf(1000)]
-  for (const probs of cases) {
-    const table = aliasTable(probs)
-    const implied = aliasProbabilities(table)
-    for (let i = 0; i < probs.length; i++) {
-      assert.ok(table.keep[i] >= 0 && table.keep[i] <= 1 + 1e-12)
-      // Column heights add up to n p_i: the table is the same distribution.
-      assert.ok(Math.abs(implied[i] - probs[i]) < 1e-12)
-    }
-  }
-})
-
-test('aliasDraw and aliasSample: frequencies match the probabilities', () => {
-  const probs = examples.die.probs
-  const table = aliasTable(probs)
-  const n = 5000
-  // One uniform number per sample.
-  const rng = VM.sampling.seededRandom(2)
-  const counts = [0, 0, 0, 0, 0, 0]
-  for (let i = 0; i < n; i++) counts[aliasDraw(table, rng())]++
-  assert.ok(chiSquare(counts, probs, n) < 20.5, `one uniform: chi-square ${chiSquare(counts, probs, n)}`)
-  // aliasDraw on a grid of u reproduces the probabilities to the grid's width.
-  const grid = [0, 0, 0, 0, 0, 0]
-  for (let i = 0; i < 60000; i++) grid[aliasDraw(table, (i + 0.5) / 60000)]++
-  for (let k = 0; k < 6; k++) assert.ok(Math.abs(grid[k] / 60000 - probs[k]) < 1e-3)
-  // The app's two-uniform sample: points in the 6 by 1 rectangle.
-  const s = aliasSample(VM.sampling.seededRandom(1), table, n)
-  const appCounts = []
-  for (let k = 0; k < 6; k++) appCounts.push(s.counts[k][n])
-  for (let i = 0; i < n; i++) {
-    assert.ok(s.xs[i] >= 0 && s.xs[i] < 6 && s.ys[i] >= 0 && s.ys[i] < 1)
-    const column = Math.floor(s.xs[i])
-    if (s.ys[i] < table.keep[column]) assert.equal(s.outcomes[i], column)
-    else assert.equal(s.outcomes[i], table.alias[column])
-  }
-  // A sample returns an alias with probability sum of (1 - keep_j) / n, 0.3
-  // for the loaded die: a fraction within 4 standard errors of it.
-  let aliasProbability = 0
-  for (let j = 0; j < 6; j++) aliasProbability += (1 - table.keep[j]) / 6
-  assert.ok(Math.abs(aliasProbability - 0.3) < 1e-12)
-  assert.ok(Math.abs(s.aliased[n] / n - 0.3) < 4 * Math.sqrt(0.21 / n), `aliased ${s.aliased[n]}`)
-  assert.ok(chiSquare(appCounts, probs, n) < 20.5, `two uniforms: chi-square ${chiSquare(appCounts, probs, n)}`)
 })
 
 test('shuffledOrder and sizes', () => {
@@ -225,7 +177,6 @@ test('zipfSearchCosts: simulated costs agree with their expectations', () => {
     assert.ok(Math.abs(p.unsorted / p.unsortedExact - 1) < 0.25, `n = ${p.n}: unsorted ${p.unsorted}`)
     assert.ok(Math.abs(p.binary - p.binaryExact) < 0.05, `n = ${p.n}: binary ${p.binary}`)
     assert.ok(p.binaryExact <= Math.ceil(Math.log2(p.n)))
-    assert.equal(p.alias, 1)
   }
   // The unsorted cost grows like n; the sorted one like n / log n, a fitted
   // order a little under 1.
