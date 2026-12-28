@@ -726,7 +726,78 @@ b. Is (a) special to $\sin x$? Use @exr-int-hit (b) and @exr-int-variance (b) to
 c. Take $f(x) = 4\sqrt{1 - x^2}$ on $[0, 1]$ with $c = 4$, so that $I = \pi$ and hit-or-miss is the circle estimator. Compute both variances. How many times more points does hit-or-miss need for the same standard error?
 :::
 
-You should find that $\text{Var}(\hat I_N)$ is never larger than $\text{Var}(\hat I_N^{\,\text{HM}})$. The algebra in (b) proves this, but it does not really explain it. The explanation is in how hit-or-miss uses a point $(X, Y)$: all it asks is whether $Y \le f(X)$. Given $X$, the hit $H$ is a coin flip with success probability $f(X)/c$. So $c\,H$ is a noisy stand-in for the height $f(X)$: it is right on average, but it is only ever $0$ or $c$. Hit-or-miss therefore has two sources of randomness, the choice of $X$ and the coin flip, whereas the sample mean has only the first, because it uses $f(X)$ itself. The extra variance of hit-or-miss is the variance of the coin flip! The next exercise turns this observation into a proof.
+You should find that $\text{Var}(\hat I_N) \le \text{Var}(\hat I_N^{\,\text{HM}})$ for every $f$, so the sample mean is never the worse of the two. The integral in @exr-int-hitmiss (b) proves this, but it does not tell us why.
+
+To see why, let us look at what each method records at a single random point $X$. Both estimators are $(b-a)$ times an average of the recorded values. The sample mean records the height $f(X)$ itself. Hit-or-miss never looks at this height. It draws a second random number $Y$ and records $c\,H$, which is $c$ if $Y \le f(X)$ and $0$ if not. In @fig-int-coin, $Y$ is a random height on the vertical line above $X$, somewhere between $0$ and $c$: hit-or-miss records $c$ if it lands on the lower part of the line, and $0$ if it lands on the upper part.
+
+:::: {#fig-int-coin}
+
+```{ojs}
+{
+  // A diagram, not data: one point X under sin x, in a box taller than the
+  // curve so that the label of the upper part has room.
+  const a = 0
+  const b = Math.PI
+  const c = 1.4
+  const X = 1
+  const height = Math.sin(X)
+
+  const curve = []
+  for (let k = 0; k <= 300; k++) {
+    const x = a + (b - a) * k / 300
+    curve.push({x, y: Math.sin(x)})
+  }
+
+  // The two parts of the vertical line at X, and what a Y there records.
+  const parts = [
+    {y1: 0, y2: height, color: chartColors.fn, label: "Y ≤ f(X): record c"},
+    {y1: height, y2: c, color: chartColors.warn, label: "Y > f(X): record 0"}
+  ]
+  const partMarks = []
+  for (const part of parts) {
+    partMarks.push(Plot.link([part], {x1: X, x2: X, y1: "y1", y2: "y2", stroke: part.color, strokeWidth: 5}))
+  }
+  // The labels sit clear of the curve: one under it, one above its peak.
+  const labels = [
+    {y: 0.3, text: parts[0].label, color: parts[0].color},
+    {y: 1.2, text: parts[1].label, color: parts[1].color}
+  ]
+  for (const label of labels) {
+    partMarks.push(Plot.text([label], {x: X, y: "y", text: "text", fill: label.color, textAnchor: "start", dx: 12, fontSize: 15, fontWeight: 600}))
+  }
+
+  // The coin flip: a two-headed arrow beside the line, over the whole range of
+  // Y, drawn as two arrows from the middle.
+  for (const end of [0, c]) {
+    partMarks.push(Plot.arrow([{}], {x1: X, x2: X, y1: c / 2, y2: end, dx: -14, stroke: chartColors.ink, strokeWidth: 1.5}))
+  }
+  partMarks.push(Plot.text([{}], {x: X, y: 1.1, text: ["coin flip"], fill: chartColors.ink, textAnchor: "end", dx: -22, fontSize: 14}))
+
+  // The axes carry only the names the text uses.
+  const xNames = new Map([[a, "a"], [X, "X"], [b, "b"]])
+  const yNames = new Map([[0, "0"], [height, "f(X)"], [c, "c"]])
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: 300, marginLeft: 48, marginBottom: 32,
+    x: {domain: [a, b], ticks: [a, X, b], tickFormat: x => xNames.get(x), label: null, grid: false},
+    y: {domain: [0, c], ticks: [0, height, c], tickFormat: y => yNames.get(y), label: null, grid: false},
+    marks: [
+      Plot.rect([{}], {x1: a, x2: b, y1: 0, y2: c, fill: "none", stroke: chartColors.ink, strokeOpacity: 0.4}),
+      Plot.line(curve, {x: "x", y: "y", stroke: chartColors.ink, strokeWidth: 2.5}),
+      Plot.link([{}], {x1: a, x2: X, y1: height, y2: height, stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "3,3"}),
+      ...partMarks,
+      Plot.dot([{}], {x: X, y: height, fill: chartColors.ink, r: 5}),
+      Plot.text([{}], {x: 2.3, y: Math.sin(2.3), text: ["y = f(x)"], fill: chartColors.ink, textAnchor: "start", dx: 10, dy: -8, fontSize: 15})
+    ]
+  }))
+  return VM.ui.staticFigure(chart)
+}
+```
+
+What hit-or-miss records at a single point $X$.
+
+::::
+
+Once $X$ is fixed, $H$ is a coin flip that comes up 1 with probability $f(X)/c$, the fraction of the line in @fig-int-coin that lies under the curve. The higher the curve at $X$, the more likely hit-or-miss is to record $c$ rather than $0$, and on average it records exactly $f(X)$. But any single value is only ever $0$ or $c$. So the sample mean is random only through the choice of $X$, while hit-or-miss is random through the choice of $X$ *and* the coin flip. The coin flip tells us nothing new about $f$; it only adds variance! The next exercise makes this precise.
 
 ::: {#exr-int-conditioning}
 ## Why the sample mean wins
