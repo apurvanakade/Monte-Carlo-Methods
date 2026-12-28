@@ -726,7 +726,75 @@ b. Is (a) special to $\sin x$? Use @exr-int-hit (b) and @exr-int-variance (b) to
 c. Take $f(x) = 4\sqrt{1 - x^2}$ on $[0, 1]$ with $c = 4$, so that $I = \pi$ and hit-or-miss is the circle estimator. Compute both variances. How many times more points does hit-or-miss need for the same standard error?
 :::
 
-You should find that $\text{Var}(\hat I_N)$ is never larger than $\text{Var}(\hat I_N^{\,\text{HM}})$. The algebra in (b) proves this, but it does not really explain it. The explanation is in how hit-or-miss uses a point $(X, Y)$: all it asks is whether $Y \le f(X)$. Given $X$, the hit $H$ is a coin flip with success probability $f(X)/c$. So $c\,H$ is a noisy stand-in for the height $f(X)$: it is right on average, but it is only ever $0$ or $c$. Hit-or-miss therefore has two sources of randomness, the choice of $X$ and the coin flip, whereas the sample mean has only the first, because it uses $f(X)$ itself. The extra variance of hit-or-miss is the variance of the coin flip! The next exercise turns this observation into a proof.
+You should find that $\text{Var}(\hat I_N) \le \text{Var}(\hat I_N^{\,\text{HM}})$ for every $f$, so the sample mean is never the worse of the two. The integral in @exr-int-hitmiss (b) proves this, but it does not tell us why.
+
+To see why, let us look at what each method records at a single random point $X$. Both estimators are $(b-a)$ times an average of the recorded values. The sample mean records the height $f(X)$ itself. Hit-or-miss never looks at this height. It draws a second random number $Y$ and records $c\,H$, which is $c$ if $Y \le f(X)$ and $0$ if not. @fig-int-coin shows both values at the same eight points.
+
+```{ojs}
+//| output: false
+intCoinPoints = 8
+intCoinSeed = 51
+```
+
+```{ojs}
+//| output: false
+// At each random point: the height f(X), and the value c H that hit-or-miss
+// records in its place (c = 1 here).
+intCoinValues = {
+  const integrand = integrands.sin
+  const c = integrand.max
+  const sample = hitMissSample(VM.sampling.seededRandom(intCoinSeed), integrand, c, intCoinPoints)
+  const values = []
+  for (let i = 0; i < intCoinPoints; i++) {
+    let recorded = 0
+    if (sample.under[i]) recorded = c
+    values.push({x: sample.xs[i], height: integrand.f(sample.xs[i]), recorded})
+  }
+  return values
+}
+```
+
+:::: {#fig-int-coin}
+
+```{ojs}
+{
+  const a = 0
+  const b = Math.PI
+
+  const curve = []
+  for (let k = 0; k <= 300; k++) {
+    const x = a + (b - a) * k / 300
+    curve.push({x, y: Math.sin(x)})
+  }
+
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: 300, marginLeft: 40, marginBottom: 40,
+    x: {domain: [a, b], label: "x", labelAnchor: "center"},
+    y: {domain: [-0.05, 1.05], ticks: [0, 0.5, 1], label: null},
+    marks: [
+      Plot.line(curve, {x: "x", y: "y", stroke: chartColors.ink, strokeWidth: 2.5}),
+      // From the height at each point to the value hit-or-miss records there.
+      Plot.link(intCoinValues, {x1: "x", x2: "x", y1: "height", y2: "recorded", stroke: chartColors.warn, strokeWidth: 1.5, strokeDasharray: "3,3"}),
+      Plot.dot(intCoinValues, {x: "x", y: "recorded", fill: chartColors.warn, r: 4.5}),
+      Plot.dot(intCoinValues, {x: "x", y: "height", fill: chartColors.fn, r: 4.5})
+    ]
+  }))
+  return VM.ui.staticFigure(chart, {key: [
+    {label: "sin x", stroke: chartColors.ink, strokeWidth: 2.5},
+    {label: "Sample mean records f(X)", marks: [{mark: "dot", fill: chartColors.fn, r: 4.5}]},
+    {label: "Hit or miss records 0 or c", marks: [
+      {mark: "line", stroke: chartColors.warn, strokeWidth: 1.5, strokeDasharray: "3,3"},
+      {mark: "dot", fill: chartColors.warn, r: 4.5}
+    ]}
+  ]})
+}
+```
+
+What each method records at the same random points, for $\sin x$ on $[0, \pi]$ with $c = 1$.
+
+::::
+
+Once $X$ is fixed, $H$ is a coin flip that comes up 1 with probability $f(X)/c$. The higher the curve at $X$, the more likely hit-or-miss is to record $c$ rather than $0$, and on average it records exactly $f(X)$. But any single value is off by the length of the dashed line. So the sample mean is random only through the choice of $X$, while hit-or-miss is random through the choice of $X$ *and* the coin flip. The coin flip tells us nothing new about $f$; it only adds variance! The next exercise makes this precise.
 
 ::: {#exr-int-conditioning}
 ## Why the sample mean wins
