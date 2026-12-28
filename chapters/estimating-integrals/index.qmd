@@ -739,7 +739,7 @@ To see why, let us look at what each method records at a single random point $X$
   const a = 0
   const b = Math.PI
   const c = 1.4
-  const X = 0.75
+  const X = 1
   const height = Math.sin(X)
 
   const curve = []
@@ -766,6 +766,13 @@ To see why, let us look at what each method records at a single random point $X$
     partMarks.push(Plot.text([label], {x: X, y: "y", text: "text", fill: label.color, textAnchor: "start", dx: 12, fontSize: 15, fontWeight: 600}))
   }
 
+  // The coin flip: a two-headed arrow beside the line, over the whole range of
+  // Y, drawn as two arrows from the middle.
+  for (const end of [0, c]) {
+    partMarks.push(Plot.arrow([{}], {x1: X, x2: X, y1: c / 2, y2: end, dx: -14, stroke: chartColors.ink, strokeWidth: 1.5}))
+  }
+  partMarks.push(Plot.text([{}], {x: X, y: 1.1, text: ["coin flip"], fill: chartColors.ink, textAnchor: "end", dx: -22, fontSize: 14}))
+
   // The axes carry only the names the text uses.
   const xNames = new Map([[a, "a"], [X, "X"], [b, "b"]])
   const yNames = new Map([[0, "0"], [height, "f(X)"], [c, "c"]])
@@ -790,7 +797,7 @@ What hit-or-miss records at a single point $X$.
 
 ::::
 
-Once $X$ is fixed, $H$ is a coin flip that comes up 1 with probability $f(X)/c$, the fraction of the line that lies under the curve. The higher the curve at $X$, the more likely hit-or-miss is to record $c$ rather than $0$, and on average it records exactly $f(X)$. But any single value is only ever $0$ or $c$. So the sample mean is random only through the choice of $X$, while hit-or-miss is random through the choice of $X$ *and* the coin flip. The coin flip tells us nothing new about $f$; it only adds variance! The next exercise makes this precise.
+Once $X$ is fixed, $H$ is a coin flip that comes up 1 with probability $f(X)/c$, the fraction of the line in @fig-int-coin that lies under the curve. The higher the curve at $X$, the more likely hit-or-miss is to record $c$ rather than $0$, and on average it records exactly $f(X)$. But any single value is only ever $0$ or $c$. So the sample mean is random only through the choice of $X$, while hit-or-miss is random through the choice of $X$ *and* the coin flip. The coin flip tells us nothing new about $f$; it only adds variance! The next exercise makes this precise.
 
 ::: {#exr-int-conditioning}
 ## Why the sample mean wins
