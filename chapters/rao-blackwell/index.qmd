@@ -12,11 +12,13 @@ A machine produces random numbers which are uniform on $[0, \theta]$, but the la
 $$1.2, \quad 0.4, \quad 5.1, \quad 0.9, \quad 1.4.$$
 What is $\theta$? The mean of the uniform distribution on $[0, \theta]$ is $\theta/2$, so it is natural to double the average of the data. This gives $2 \times 1.8 = 3.6$. But one of the numbers is $5.1$, so $\theta$ cannot possibly be $3.6$!
 
-Doubling the average is an unbiased estimator, and still it can give an answer that the data themselves rule out. It must be overlooking something. In this appendix we make precise what it means for a summary of the data to overlook nothing, and then prove a theorem that takes an estimator like this one and repairs it:
+Doubling the average is an unbiased estimator, and still it can give an answer that the data themselves rule out. Can we find a better one, that is, an unbiased estimator with a smaller variance? The Rao-Blackwell theorem is a recipe for doing this. It takes any estimator we already have and constructs from it one that is at least as good:
 
-::: {.callout-important title="Average out what does not matter"}
-If a part of the data carries no information about the unknown parameter, then an estimator should not depend on it. Averaging over that part keeps the bias of the estimator and never increases its variance.
+::: {.callout-important title="A recipe for lowering the variance"}
+To improve an estimator, replace it by its conditional expectation given a statistic that contains all the information in the data about the unknown parameter. The bias stays the same, and the variance goes down or stays the same.
 :::
+
+Why should this help? An estimator may depend on parts of the data that have nothing to do with the parameter, and these only add noise. Taking the conditional expectation averages the noise out. To make this precise, we first have to say what it means for a statistic to contain all the information.
 
 We have used this idea in several chapters, starting with the comparison of hit-or-miss and the sample mean in [Estimating integrals](../estimating-integrals/#sec-int-compare). Here we look at the theorem behind it.
 
