@@ -183,28 +183,36 @@ b. Compute its mean and its variance. Is the variance smaller than that of $\hat
 c. Why is this not a better estimator than $\hat p$?
 :::
 
-Now let us go back to the machine that lost its label.
+Now let us go back to the machine that lost its label. Here $X_1, \ldots, X_n$ are independent and uniform on $[0, \theta]$, and we have two unbiased estimators of $\theta$: twice the first number, $2X_1$, and twice the average, $2\bar X = \frac2n\sum_{i=1}^n X_i$. The maximum $M = \max(X_1, \ldots, X_n)$ is sufficient, so by @thm-rb the conditional expectations of these two estimators given $M$ are at least as good. Let us find them.
 
 ::: {#exr-rb-uniform}
 ## The uniform distribution, improved
-Let $X_1, \ldots, X_n$ be independent and uniform on $[0, \theta]$, and let $M = \max(X_1, \ldots, X_n)$, which is sufficient for $\theta$. Recall from @exr-rb-uniform-sufficient that given $M = m$, one of the $X_i$, chosen uniformly at random, equals $m$, and the others are independent and uniform on $[0, m]$. Both $2X_1$ and $2\bar X = \frac2n\sum_{i=1}^n X_i$ are unbiased estimators of $\theta$. By @thm-rb, their conditional expectations given $M$ are better estimators of $\theta$. Let us find them.
+Let $X_1, \ldots, X_n$ be independent and uniform on $[0, \theta]$, with average $\bar X$ and maximum $M$. Recall from @exr-rb-uniform-sufficient that given $M = m$, one of the $X_i$, chosen uniformly at random, equals $m$, and the others are independent and uniform on $[0, m]$.
 
-a. Start from $2X_1$. Show that the improved estimator is $\mathbb{E}[2X_1 \mid M] = \frac{n+1}{n}\,M$.
-b. Now start from $2\bar X$. What is $\mathbb{E}[2X_i \mid M]$ for the other $i$? Use this to find the improved estimator $\mathbb{E}[2\bar X \mid M]$.
-c. The improved estimator of $\theta$ is $\frac{n+1}{n}M$, and not the maximum $M$ itself. Can $M$ be larger than $\theta$? Is $M$ an unbiased estimator of $\theta$? Explain why the theorem could not have given us $M$.
-d. In the introduction the data were $1.2, 0.4, 5.1, 0.9, 1.4$, and $2\bar X$ gave the impossible estimate $3.6$. What does the improved estimator $\frac{n+1}{n}M$ give? Can it ever give an estimate which is smaller than one of the data points?
+a. Show that $\mathbb{E}[2X_1 \mid M] = \frac{n+1}{n}\,M$.
+b. What is $\mathbb{E}[2X_i \mid M]$ for the other $i$? Use this to find $\mathbb{E}[2\bar X \mid M]$.
 :::
 
-So whether we start from a single number or from the average of all of them, the theorem leads us to the same multiple of the maximum. How much better is it than doubling the average?
+So whether we start from a single number or from the average of all of them, the theorem gives us the same improved estimator of $\theta$, namely $\frac{n+1}{n}M$. Notice that it is not the maximum itself, but slightly more. Where does the factor $\frac{n+1}{n}$ come from?
+
+::: {#exr-rb-uniform-bias}
+## Why not the maximum itself?
+Let $M$ be the maximum of $n$ independent uniform numbers on $[0, \theta]$, so that $P(M \le m) = (m/\theta)^n$ for $0 \le m \le \theta$.
+
+a. Without computing anything, is $M$ on average too large or too small as an estimator of $\theta$?
+b. Find the density of $M$ and compute $\mathbb{E}[M]$. How does the factor $\frac{n+1}{n}$ correct the bias of $M$?
+c. What does the estimator $\frac{n+1}{n}M$ give for the five numbers $1.2, 0.4, 5.1, 0.9, 1.4$ of the introduction? Can it ever be smaller than one of the data points, as $2\bar X$ was?
+:::
+
+Now that we have a better estimator, let us see how much better it is.
 
 ::: {#exr-rb-uniform-variance}
 ## How much do we gain?
-Let $X_1, \ldots, X_n$ be independent and uniform on $[0, \theta]$, with average $\bar X$ and maximum $M$. We compare the unbiased estimator $2\bar X$ of $\theta$ with its Rao-Blackwellization $\frac{n+1}{n}M$ (@exr-rb-uniform).
+Let $X_1, \ldots, X_n$ be independent and uniform on $[0, \theta]$, with average $\bar X$ and maximum $M$. We compare the two unbiased estimators $2\bar X$ and $\frac{n+1}{n}M$ of $\theta$.
 
 a. Find $\text{Var}(2\bar X)$.
-b. Use $P(M \le m) = (m/\theta)^n$ for $0 \le m \le \theta$ to find the density of $M$, and from it $\mathbb{E}[M]$ and $\mathbb{E}[M^2]$.
-c. Show that $\text{Var}\big(\frac{n+1}{n}M\big) = \frac{\theta^2}{n(n+2)}$.
-d. By what factor does Rao-Blackwellization reduce the variance of $2\bar X$? Evaluate the factor at $n = 5$ and at $n = 100$.
+b. Compute $\mathbb{E}[M^2]$ from the density of $M$, and show that $\text{Var}\big(\frac{n+1}{n}M\big) = \frac{\theta^2}{n(n+2)}$.
+c. By what factor does Rao-Blackwellization reduce the variance of $2\bar X$? Evaluate the factor at $n = 5$ and at $n = 100$.
 :::
 
 You should find
