@@ -266,16 +266,18 @@ Two estimators of the endpoint $\theta = 1$ of a uniform distribution, over 200 
 
 In a Monte Carlo computation we generate the samples ourselves, so their distribution has no unknown parameter: all we do not know is the number $\ell = \mathbb{E}[\delta(X)]$. For example, in [hit-or-miss integration](../estimating-integrals/#sec-int-hitmiss) we draw uniform points $(X_i, Y_i)$ in a box that we chose, and only the integral $\ell$ is unknown. So *every* statistic $T$ is sufficient, and we may condition on whatever we like! The only question is a practical one: can we compute $\mathbb{E}[\delta(X) \mid T]$? For hit-or-miss we can, if $T$ consists of the $x$-coordinates $X_1, \ldots, X_N$, and the result is [the sample mean](../estimating-integrals/#sec-int-compare).
 
-::: {#exr-rb-choice}
-## What should we condition on?
-Let $\ell = \mathbb{E}[\delta(X)]$, where $X$ is a random vector whose distribution we know, and $\mathbb{E}[\delta(X)^2] < \infty$. For a function $T = T(X)$, write $\delta^*_T = \mathbb{E}[\delta(X) \mid T]$, an unbiased estimator of $\ell$.
+How much should we condition on? Let us compare three choices for a single point of hit-or-miss.
 
-a. What is $\delta^*_T$ if $T = X$ is the whole sample? How much variance do we remove?
-b. What is $\delta^*_T$ if $T$ is a constant, so that it tells us nothing? What is its variance? Why is this choice not useful in practice?
-c. Let $S = h(T)$ be a function of $T$, so that $S$ tells us less than $T$ does. Then $\mathbb{E}\big[\mathbb{E}[\delta(X) \mid T] \,\big|\, S\big] = \mathbb{E}[\delta(X) \mid S]$. Use this to show that $\text{Var}(\delta^*_S) \le \text{Var}(\delta^*_T)$.
+::: {#exr-rb-choice}
+## All, some, or nothing
+Let $0 \le f \le c$ on $[a, b]$, let $(X, Y)$ be a uniform point in the box $[a, b] \times [0, c]$, and let $H = 1$ if $Y \le f(X)$ and $H = 0$ otherwise. Then $\delta = c\,(b-a)\,H$ is an unbiased estimator of $\ell = \int_a^b f(x)\,dx$.
+
+a. Find $\mathbb{E}[\delta \mid T]$ when we condition on the whole point, $T = (X, Y)$; on its first coordinate only, $T = X$; and on nothing at all, that is, when $T$ is a constant.
+b. Which of the three estimators in (a) has the smallest variance, and which has the largest?
+c. For each of them, what do we have to compute by hand before we can use it? Which of the three would you use in practice?
 :::
 
-So the less we condition on, the more variance we remove, and the more we have to compute by hand. At one end we do nothing, and at the other we have computed the answer exactly and need no Monte Carlo at all. The art is in finding a $T$ in between, one that leaves as little as possible to chance but for which the conditional expectation is still a formula. In the Monte Carlo literature this is also called *conditional Monte Carlo* [@rubinstein2017].
+The same trade-off appears in every problem. If $S$ is a function of $T$, so that it tells us less than $T$ does, then $\mathbb{E}[\delta(X) \mid S]$ is the conditional expectation of $\mathbb{E}[\delta(X) \mid T]$ given $S$, and so its variance can only be smaller. In other words, the less we condition on, the more variance we remove, and the more we have to compute by hand. At one end we do nothing, and at the other we have computed the answer exactly and need no Monte Carlo at all. The art is in finding a $T$ in between, one that leaves as little as possible to chance but for which the conditional expectation is still a formula. In the Monte Carlo literature this is also called *conditional Monte Carlo* [@rubinstein2017].
 
 Hit-or-miss is not the only example we have met. In [the Ising model](../ising-model/#rem-ising-improved) we conditioned on how the lattice splits into clusters, and the signs of the clusters averaged out. In [Particle filters](../particle-filters/#sec-pf-resampling) we saw the theorem run backwards: resampling replaces a conditional expectation by a noisy version of it, and so it can only add variance.
 
