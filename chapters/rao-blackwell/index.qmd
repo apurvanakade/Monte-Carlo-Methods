@@ -281,7 +281,16 @@ b. Order $\text{Var}(\delta_1)$, $\text{Var}(\delta_2)$ and $\text{Var}(\delta_3
 c. What do we have to compute by hand before we can use $\delta_1$? What about $\delta_2$ and $\delta_3$? Which of the three would you use in practice?
 :::
 
-The same trade-off appears in every problem. If $S$ is a function of $T$, so that it tells us less than $T$ does, then $\mathbb{E}[\delta(X) \mid S]$ is the conditional expectation of $\mathbb{E}[\delta(X) \mid T]$ given $S$, and so its variance can only be smaller. In other words, the less we condition on, the more variance we remove, and the more we have to compute by hand. At one end we do nothing, and at the other we have computed the answer exactly and need no Monte Carlo at all. The art is in finding a $T$ in between, one that leaves as little as possible to chance but for which the conditional expectation is still a formula. In the Monte Carlo literature this is also called *conditional Monte Carlo* [@rubinstein2017].
+The same trade-off appears in every problem. Suppose that $S$ is a function of $T$, as $X$ is a function of $(X, Y)$. Then $S$ tells us less than $T$ does. What happens to the variance if we condition on $S$ instead of $T$? By the law of total expectation, we can get there in two steps, first conditioning on $T$ and then on $S$:
+$$
+\mathbb{E}[\delta(X) \mid S] = \mathbb{E}\big[\,\mathbb{E}[\delta(X) \mid T] \,\big|\, S\,\big].
+$$
+The second step is Rao-Blackwellization once more, now applied to the estimator $\mathbb{E}[\delta(X) \mid T]$, and so it cannot increase the variance:
+$$
+\text{Var}\big(\mathbb{E}[\delta(X) \mid S]\big) \le \text{Var}\big(\mathbb{E}[\delta(X) \mid T]\big).
+$$
+
+So, to reduce the variance, we should condition on as little as possible. But whatever we do not condition on, we have to average over by hand, and the less we condition on, the harder this becomes. In practice we look for a $T$ that tells us as little as possible, but for which we can still find a formula for $\mathbb{E}[\delta(X) \mid T]$. In the Monte Carlo literature this is also called *conditional Monte Carlo* [@rubinstein2017].
 
 Hit-or-miss is not the only example we have met. In [the Ising model](../ising-model/#rem-ising-improved) we conditioned on how the lattice splits into clusters, and the signs of the clusters averaged out. In [Particle filters](../particle-filters/#sec-pf-resampling) we saw the theorem run backwards: resampling replaces a conditional expectation by a noisy version of it, and so it can only add variance.
 
