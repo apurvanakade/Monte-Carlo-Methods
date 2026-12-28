@@ -264,7 +264,7 @@ Two estimators of the endpoint $\theta = 1$ of a uniform distribution, over 200 
 
 ## Rao-Blackwellization in Monte Carlo {#sec-rb-monte-carlo}
 
-In a Monte Carlo computation we generate the samples ourselves, so their distribution has no unknown parameter: all we do not know is the number $\ell = \mathbb{E}[\delta(X)]$. So *every* statistic $T$ is sufficient, and we may condition on whatever we like! The only question is a practical one: can we compute $\mathbb{E}[\delta(X) \mid T]$?
+In a Monte Carlo computation we generate the samples ourselves, so their distribution has no unknown parameter: all we do not know is the number $\ell = \mathbb{E}[\delta(X)]$. For example, in [hit-or-miss integration](../estimating-integrals/#sec-int-hitmiss) we draw uniform points $(X_i, Y_i)$ in a box that we chose, and only the integral $\ell$ is unknown. So *every* statistic $T$ is sufficient, and we may condition on whatever we like! The only question is a practical one: can we compute $\mathbb{E}[\delta(X) \mid T]$? For hit-or-miss we can, if $T$ consists of the $x$-coordinates $X_1, \ldots, X_N$, and the result is [the sample mean](../estimating-integrals/#sec-int-compare).
 
 ::: {#exr-rb-choice}
 ## What should we condition on?
@@ -277,7 +277,7 @@ c. Let $S = h(T)$ be a function of $T$, so that $S$ tells us less than $T$ does.
 
 So the less we condition on, the more variance we remove, and the more we have to compute by hand. At one end we do nothing, and at the other we have computed the answer exactly and need no Monte Carlo at all. The art is in finding a $T$ in between, one that leaves as little as possible to chance but for which the conditional expectation is still a formula. In the Monte Carlo literature this is also called *conditional Monte Carlo* [@rubinstein2017].
 
-We have met several examples. In [Estimating integrals](../estimating-integrals/#sec-int-compare) we conditioned hit-or-miss on the $x$-coordinates of its points, and it became the sample mean. In [the Ising model](../ising-model/#rem-ising-improved) we conditioned on how the lattice splits into clusters, and the signs of the clusters averaged out. In [Particle filters](../particle-filters/#sec-pf-resampling) we saw the theorem run backwards: resampling replaces a conditional expectation by a noisy version of it, and so it can only add variance.
+Hit-or-miss is not the only example we have met. In [the Ising model](../ising-model/#rem-ising-improved) we conditioned on how the lattice splits into clusters, and the signs of the clusters averaged out. In [Particle filters](../particle-filters/#sec-pf-resampling) we saw the theorem run backwards: resampling replaces a conditional expectation by a noisy version of it, and so it can only add variance.
 
 ::: {#rem-rb-dependent .remark}
 ## One statistic for the whole estimator
