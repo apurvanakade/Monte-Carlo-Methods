@@ -294,10 +294,7 @@ So, to reduce the variance, we should condition on as little as possible. But wh
 
 Hit-or-miss is not the only example we have met. In [the Ising model](../ising-model/#rem-ising-improved) we conditioned on how the lattice splits into clusters, and the signs of the clusters averaged out. In [Particle filters](../particle-filters/#sec-pf-resampling) we saw the theorem run backwards: resampling replaces a conditional expectation by a noisy version of it, and so it can only add variance.
 
-::: {#rem-rb-dependent .remark}
-## One statistic for the whole estimator
-The theorem conditions the entire estimator on a single $T$. For an average of independent samples we may just as well condition each term on its own $T_i$, since the variances add. But when the samples are dependent, as in a Markov chain, conditioning each term on something different also changes the covariances between the terms, and the theorem does not say what happens to those. So in [Gibbs sampling](../gibbs-sampling/#sec-gibbs-conditioning), where we average the conditional means of the draws, we have to compute the variance directly.
-:::
+One word of caution. The theorem conditions the whole estimator on a single statistic $T$. In [Gibbs sampling](../gibbs-sampling/#sec-gibbs-conditioning) we do something different: we average many draws, and replace each one by its conditional expectation given its own $T_i$. For independent draws this is still fine, because the variance of each term goes down and the variances add. But the draws of a Markov chain are dependent, so their covariances change too, and the theorem says nothing about those. There we have to compute the variance directly.
 
 
 ## Summary
