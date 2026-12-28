@@ -270,11 +270,15 @@ How much should we condition on? Let us compare three choices for a single point
 
 ::: {#exr-rb-choice}
 ## All, some, or nothing
-Let $0 \le f \le c$ on $[a, b]$, let $(X, Y)$ be a uniform point in the box $[a, b] \times [0, c]$, and let $H = 1$ if $Y \le f(X)$ and $H = 0$ otherwise. Then $\delta = c\,(b-a)\,H$ is an unbiased estimator of $\ell = \int_a^b f(x)\,dx$.
+Let $0 \le f \le c$ on $[a, b]$, let $(X, Y)$ be a uniform point in the box $[a, b] \times [0, c]$, and let $H = 1$ if $Y \le f(X)$ and $H = 0$ otherwise. Then $\delta = c\,(b-a)\,H$ is an unbiased estimator of $\ell = \int_a^b f(x)\,dx$. We condition it on three statistics, each of which tells us less than the one before:
+$$
+T_1 = (X, Y), \qquad T_2 = X, \qquad T_3 = 0.
+$$
+The last one is a constant, so it tells us nothing at all. Let $\delta_k = \mathbb{E}[\delta \mid T_k]$ for $k = 1, 2, 3$.
 
-a. Find $\mathbb{E}[\delta \mid T]$ when we condition on the whole point, $T = (X, Y)$; on its first coordinate only, $T = X$; and on nothing at all, that is, when $T$ is a constant.
-b. Which of the three estimators in (a) has the smallest variance, and which has the largest?
-c. For each of them, what do we have to compute by hand before we can use it? Which of the three would you use in practice?
+a. Find $\delta_1$, $\delta_2$ and $\delta_3$.
+b. Order $\text{Var}(\delta_1)$, $\text{Var}(\delta_2)$ and $\text{Var}(\delta_3)$ from largest to smallest.
+c. What do we have to compute by hand before we can use $\delta_1$? What about $\delta_2$ and $\delta_3$? Which of the three would you use in practice?
 :::
 
 The same trade-off appears in every problem. If $S$ is a function of $T$, so that it tells us less than $T$ does, then $\mathbb{E}[\delta(X) \mid S]$ is the conditional expectation of $\mathbb{E}[\delta(X) \mid T]$ given $S$, and so its variance can only be smaller. In other words, the less we condition on, the more variance we remove, and the more we have to compute by hand. At one end we do nothing, and at the other we have computed the answer exactly and need no Monte Carlo at all. The art is in finding a $T$ in between, one that leaves as little as possible to chance but for which the conditional expectation is still a formula. In the Monte Carlo literature this is also called *conditional Monte Carlo* [@rubinstein2017].
