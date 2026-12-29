@@ -1,0 +1,307 @@
+---
+title: The Rao-Blackwell theorem
+execute:
+  echo: false
+---
+
+A machine produces random numbers which are uniform on $[0, \theta]$, but the label with the value of $\theta$ has fallen off. We run it five times and get
+$$1.2, \quad 0.4, \quad 5.1, \quad 0.9, \quad 1.4.$$
+What is $\theta$? The mean of the uniform distribution on $[0, \theta]$ is $\theta/2$, so it is natural to double the average of the data. This gives $2 \times 1.8 = 3.6$. But one of the numbers is $5.1$, so $\theta$ cannot possibly be $3.6$!
+
+Doubling the average is an unbiased estimator, and still it can give an answer that the data themselves rule out. Can we find a better one, that is, an unbiased estimator with a smaller variance? The Rao-Blackwell theorem is a recipe for doing this. It takes any estimator we already have and constructs from it one that is at least as good:
+
+::: {.callout-important title="A recipe for lowering the variance"}
+To improve an estimator, replace it by its conditional expectation given a statistic that contains all the information in the data about the unknown parameter. The bias stays the same, and the variance goes down or stays the same.
+:::
+
+Why should this help? An estimator may depend on parts of the data that have nothing to do with the parameter, and these only add noise. Taking the conditional expectation averages the noise out. To make this precise, we first have to say what it means for a statistic to contain all the information.
+
+We have used this idea in several chapters, starting with the comparison of hit-or-miss and the sample mean in [Estimating integrals](../estimating-integrals/#sec-int-compare). Here we look at the theorem behind it.
+
+
+```{ojs}
+//| output: false
+// VM is the mathviz library, loaded on every page by the mathviz extension.
+VM = window.VM
+
+// vmTheme re-runs every cell that bakes a palette color into a trace when
+// the reader toggles dark mode; chartColors is that palette.
+vmTheme = Generators.observe(notify => VM.plotting.onThemeChange(notify))
+chartColors = VM.plotting.colors(vmTheme)
+
+// The simulation itself lives in method.js, where method.test.js checks it
+// against theory.
+import {checkpoints, endpointErrors} from "./method.js"
+```
+
+
+## The problem {#sec-rb-problem}
+
+Let $X = (X_1, \ldots, X_n)$ be a random sample whose distribution depends on an unknown parameter $\theta$. We want to estimate $\theta$, or more generally some function $g(\theta)$ of it. An estimator is a function $\delta(X)$ of the data that we can compute from the data alone, without knowing $\theta$. As in the [Probability review](../probability-review/#sec-estimation-theory), we measure its quality by its mean squared error,
+$$
+\text{MSE}(\delta) = \mathbb{E}\big[(\delta(X) - g(\theta))^2\big] = \text{Var}(\delta(X)) + \text{Bias}(\delta(X))^2.
+$$
+
+It is often easy to find *some* unbiased estimator, and much harder to find a good one. Two examples will accompany us through the appendix:
+
+- **Coin flips.** $X_1, \ldots, X_n$ are independent flips of a coin which comes up $1$ with unknown probability $p$. Since $\mathbb{E}[X_1] = p$, the first flip alone is an unbiased estimator of $p$!
+- **Uniform numbers.** $X_1, \ldots, X_n$ are independent and uniform on $[0, \theta]$, with $\theta$ unknown. Since $\mathbb{E}[X_1] = \theta/2$, twice the first number, $2X_1$, is an unbiased estimator of $\theta$.
+
+Both of these estimators are clearly wasteful, as they ignore all of the data but one number. Can we improve them systematically, without having to come up with a better estimator ourselves?
+
+
+## Sufficient statistics {#sec-rb-sufficient}
+
+A *statistic* is any function $T = T(X)$ of the data that we can compute without knowing $\theta$: the average, the maximum, the first data point, or the whole sample. Mathematically there is no difference between a statistic and an estimator. The only difference is in their purpose: an estimator is a statistic that we use as a guess for $g(\theta)$, while a statistic in general just summarizes the data. A summary usually loses some of the information in the data. We want to know which statistics keep all the information about $\theta$.
+
+::: {#def-rb-sufficient}
+## Sufficient statistic
+A statistic $T = T(X)$ is *sufficient* for $\theta$ if the conditional distribution of the sample $X$ given $T = t$ does not depend on $\theta$, for every value $t$.
+:::
+
+One way to read this definition is as a statement about sampling. Suppose that we write down $T$ and then lose the data. If $T$ is sufficient, the conditional distribution of $X$ given $T$ is completely known, so we can draw a new sample from it on a computer. This new sample has the same distribution as the one we lost, whatever $\theta$ is, and we made it without knowing $\theta$. So the lost data could not have told us anything about $\theta$ that $T$ does not.
+
+Let us see how this works for the coin.
+
+::: {#exm-rb-coin}
+## Coin flips
+Let $X_1, \ldots, X_n$ be independent with $P(X_i = 1) = p$ and $P(X_i = 0) = 1 - p$, where $n \ge 2$, and let $K = X_1 + \cdots + X_n$ be the number of ones.
+
+*The count $K$ is sufficient.* Let $x = (x_1, \ldots, x_n)$ be a sequence of zeros and ones with $k$ ones. The probability of seeing exactly this sequence is $p^k(1-p)^{n-k}$, which is the same for all such sequences, and there are $\binom nk$ of them. So
+$$
+P(X = x \mid K = k) = \frac{P(X = x)}{P(K = k)} = \frac{p^k(1-p)^{n-k}}{\binom nk\,p^k(1-p)^{n-k}} = \frac{1}{\binom nk}.
+$$
+The unknown $p$ has canceled! Given the number of ones, all the arrangements of these ones are equally likely, whatever the coin. So the order of the flips tells us nothing about $p$.
+
+*The first flip $X_1$ is not sufficient.* Given $X_1$, the other flips are still independent flips of the same coin, for example
+$$
+P(X_2 = 1 \mid X_1 = x_1) = p,
+$$
+which depends on $p$. The first flip leaves out information that we could have used.
+:::
+
+Notice that the whole sample $X$ is always sufficient, since given $X$ nothing is left to be random. The interesting sufficient statistics are the short ones, like $K$, which reduces $n$ numbers to one.
+
+Now it is your turn. What should we remember about a sample from the uniform distribution?
+
+::: {#exr-rb-uniform-sufficient}
+## The maximum is sufficient
+Let $X_1, \ldots, X_n$ be independent and uniform on $[0, \theta]$, with $\theta$ unknown and $n \ge 2$, and let $M = \max(X_1, \ldots, X_n)$. Suppose that we have lost the data and remember only that $M = m$. What can we say about the lost sample?
+
+a. One of the $n$ numbers was equal to $m$. What is the probability that it was $X_1$?
+b. Suppose that it was $X_1$. What is the conditional distribution of the other numbers $X_2, \ldots, X_n$, given $X_1 = m$ and $M = m$?
+c. Use (a) and (b) to describe how to draw a new sample $X_1, \ldots, X_n$ from its conditional distribution given $M = m$. Do you need to know $\theta$ to do this? Conclude that $M$ is sufficient for $\theta$.
+:::
+
+You should find that, given $M = m$, one of the $n$ numbers, chosen uniformly at random, equals $m$, and the others are independent and uniform on $[0, m]$. There is no $\theta$ in this description, so $M$ is sufficient. Is the same true of the sum, which we used when we doubled the average?
+
+::: {#exr-rb-uniform-sum}
+## What about the sum?
+Let $X_1$ and $X_2$ be independent and uniform on $[0, \theta]$, with $\theta$ unknown, and let $S = X_1 + X_2$.
+
+a. Suppose that $S = 1.5$. What is the conditional distribution of $X_1$ if $\theta = 2$? What is it if $\theta = 1$? Is $S$ sufficient for $\theta$?
+b. In the introduction we doubled the average of five numbers and got the estimate $3.6$ for $\theta$, although one of the numbers was $5.1$. What information did the sum of the numbers lose?
+:::
+
+
+## The theorem {#sec-rb-theorem}
+
+Suppose that $T$ is sufficient and that $\delta(X)$ is an estimator that depends on more than $T$. Then some of its randomness comes from the part of the data that has nothing to do with $\theta$. Such randomness can only hurt, so let us average it out by replacing $\delta(X)$ with its [conditional expectation](../probability-review/#sec-conditioning) given $T$. The following theorem is due to Rao [@rao1945] and Blackwell [@blackwell1947].
+
+::: {#thm-rb}
+## Rao-Blackwell
+Let $T = T(X)$ be a sufficient statistic for $\theta$, and let $\delta(X)$ be an estimator of $g(\theta)$ with $\mathbb{E}[\delta(X)^2] < \infty$ for every $\theta$. Define
+$$
+\delta^*(T) = \mathbb{E}[\delta(X) \mid T].
+$$
+Then $\delta^*(T)$ is an estimator, that is, it can be computed without knowing $\theta$. It has the same bias as $\delta(X)$, and
+$$
+\text{MSE}(\delta^*(T)) \le \text{MSE}(\delta(X)) \quad \text{for every } \theta.
+$$
+For a given $\theta$, the two are equal only if $\delta(X) = \delta^*(T)$ with probability $1$.
+:::
+
+Replacing $\delta(X)$ by $\delta^*(T)$ is called *Rao-Blackwellization*. Notice how little the theorem asks for: $\delta$ can be as crude as we like, and we do not have to know anything about it except how to compute its conditional expectation.
+
+::: {.proof}
+There are three things to show: that $\delta^*(T)$ is an estimator, that it has the same mean as $\delta(X)$, and that its variance is not larger.
+
+**It is an estimator.** Since $T$ is sufficient, the conditional distribution of $X$ given $T = t$ does not depend on $\theta$. The number $\delta^*(t) = \mathbb{E}[\delta(X) \mid T = t]$ is the mean of $\delta(X)$ under this distribution, and $\delta$ itself does not involve $\theta$. So $\delta^*(t)$ does not depend on $\theta$ either.
+
+**It has the same mean.** By the [law of total expectation](../probability-review/#sec-pr-total),
+$$
+\mathbb{E}[\delta^*(T)] = \mathbb{E}\big[\mathbb{E}[\delta(X) \mid T]\big] = \mathbb{E}[\delta(X)],
+$$
+so the two estimators have the same bias.
+
+**Its variance is not larger.** By the [law of total variance](../probability-review/#exr-pr-total-variance),
+$$
+\begin{aligned}
+\text{Var}(\delta(X)) &= \text{Var}\big(\mathbb{E}[\delta(X) \mid T]\big) + \mathbb{E}\big[\text{Var}(\delta(X) \mid T)\big] \\
+&= \text{Var}(\delta^*(T)) + \mathbb{E}\big[\text{Var}(\delta(X) \mid T)\big].
+\end{aligned}
+$$
+Adding the square of the common bias to both sides gives
+$$
+\text{MSE}(\delta(X)) = \text{MSE}(\delta^*(T)) + \mathbb{E}\big[\text{Var}(\delta(X) \mid T)\big].
+$$
+The last term is the mean of a nonnegative random variable, so it is nonnegative, which proves the inequality. It is zero only if $\text{Var}(\delta(X) \mid T) = 0$ with probability $1$. In that case $\delta(X)$ has no randomness left once $T$ is known, that is, $\delta(X) = \mathbb{E}[\delta(X) \mid T] = \delta^*(T)$ with probability $1$.
+:::
+
+The proof tells us exactly how much we gain: $\mathbb{E}[\text{Var}(\delta(X) \mid T)]$, the part of the variance that $T$ does not explain. It also shows that doing it twice is pointless. Once an estimator is a function of $T$, conditioning on $T$ changes nothing.
+
+Where did we use that $T$ is sufficient? Only in the first step! The mean and the variance behave this way for *any* statistic $T$. What goes wrong without sufficiency is more basic, as we will see in @exr-rb-coin-wrong.
+
+
+## The examples again {#sec-rb-examples}
+
+Let us start from the crudest estimators we can think of, and see what the theorem makes of them.
+
+::: {#exm-rb-coin-again}
+## Coin flips, improved
+Let $X_1, \ldots, X_n$ be independent coin flips with $P(X_i = 1) = p$, as in @exm-rb-coin, and take $\delta(X) = X_1$. It is unbiased, with variance $p(1-p)$, however many flips we make. We condition it on the sufficient statistic $K = X_1 + \cdots + X_n$.
+
+Given $K = k$, all arrangements of the $k$ ones among the $n$ positions are equally likely, so the first position holds a one with probability $k/n$. Therefore
+$$
+\delta^*(K) = \mathbb{E}[X_1 \mid K] = P(X_1 = 1 \mid K) = \frac{K}{n}.
+$$
+This is the fraction of ones in the sample. We started from a single flip, and the theorem has handed us the average of all of them! The variance has gone down from $p(1-p)$ to $p(1-p)/n$, a factor of $n$.
+:::
+
+What if we condition on a statistic that is not sufficient?
+
+::: {#exr-rb-coin-wrong}
+## Conditioning on the wrong statistic
+Let $X_1, \ldots, X_n$ be independent coin flips with $P(X_i = 1) = p$ and $n \ge 2$, and let $\hat p = \frac1n\sum_{i=1}^n X_i$. This time we condition $\hat p$ on the first flip $X_1$, which is not sufficient (@exm-rb-coin).
+
+a. Compute $\mathbb{E}[\hat p \mid X_1]$.
+b. Compute its mean and its variance. Is the variance smaller than that of $\hat p$?
+c. Why is this not a better estimator than $\hat p$?
+:::
+
+Now let us go back to the machine that lost its label. Here $X_1, \ldots, X_n$ are independent and uniform on $[0, \theta]$, and we have two unbiased estimators of $\theta$: twice the first number, $2X_1$, and twice the average, $2\bar X = \frac2n\sum_{i=1}^n X_i$. The maximum $M = \max(X_1, \ldots, X_n)$ is sufficient, so by @thm-rb the conditional expectations of these two estimators given $M$ are at least as good. Let us find them.
+
+::: {#exr-rb-uniform}
+## The uniform distribution, improved
+Let $X_1, \ldots, X_n$ be independent and uniform on $[0, \theta]$, with average $\bar X$ and maximum $M$. Recall from @exr-rb-uniform-sufficient that given $M = m$, one of the $X_i$, chosen uniformly at random, equals $m$, and the others are independent and uniform on $[0, m]$.
+
+a. Show that $\mathbb{E}[2X_1 \mid M] = \frac{n+1}{n}\,M$.
+b. What is $\mathbb{E}[2X_i \mid M]$ for the other $i$? Use this to find $\mathbb{E}[2\bar X \mid M]$.
+:::
+
+So whether we start from a single number or from the average of all of them, the theorem gives us the same improved estimator of $\theta$, namely $\frac{n+1}{n}M$. Notice that it is not the maximum itself, but slightly more. Where does the factor $\frac{n+1}{n}$ come from?
+
+::: {#exr-rb-uniform-bias}
+## Why not the maximum itself?
+Let $M$ be the maximum of $n$ independent uniform numbers on $[0, \theta]$, so that $P(M \le m) = (m/\theta)^n$ for $0 \le m \le \theta$.
+
+a. Without computing anything, is $M$ on average too large or too small as an estimator of $\theta$?
+b. Find the density of $M$ and compute $\mathbb{E}[M]$. How does the factor $\frac{n+1}{n}$ correct the bias of $M$?
+c. What does the estimator $\frac{n+1}{n}M$ give for the five numbers $1.2, 0.4, 5.1, 0.9, 1.4$ of the introduction? Can it ever be smaller than one of the data points, as $2\bar X$ was?
+:::
+
+Now that we have a better estimator, let us see how much better it is.
+
+::: {#exr-rb-uniform-variance}
+## How much do we gain?
+Let $X_1, \ldots, X_n$ be independent and uniform on $[0, \theta]$, with average $\bar X$ and maximum $M$. We compare the two unbiased estimators $2\bar X$ and $\frac{n+1}{n}M$ of $\theta$.
+
+a. Find $\text{Var}(2\bar X)$.
+b. Compute $\mathbb{E}[M^2]$ from the density of $M$, and show that $\text{Var}\big(\frac{n+1}{n}M\big) = \frac{\theta^2}{n(n+2)}$.
+c. By what factor does Rao-Blackwellization reduce the variance of $2\bar X$? Evaluate the factor at $n = 5$ and at $n = 100$.
+:::
+
+Notice that the factor in (c) *grows* with the sample size. This is surprising! The standard error of $2\bar X$ falls like $n^{-1/2}$, as it does for any average of independent samples, but the standard error of $\frac{n+1}{n}M$ falls like $n^{-1}$. So we have improved the rate, and not only the constant in front of it: one more correct digit now costs ten times more data, instead of the usual hundred times. @fig-rb-endpoint shows the two rates side by side.
+
+```{ojs}
+//| output: false
+rbCounts = checkpoints(10000)
+rbErrors = endpointErrors(VM.sampling.seededRandom(71), rbCounts, 200)
+rbSeries = [
+  {label: "Twice the average", color: chartColors.warn, kind: "band", points: rbErrors.doubledMean},
+  {label: "Rao-Blackwellized", color: chartColors.fn, kind: "band", points: rbErrors.scaledMax}
+]
+
+// "order ≈ 0.50": minus the slope of the least-squares line through the
+// log-log points with n ≥ 100.
+function rbOrder(points) {
+  const order = VM.numerical.orderFromErrorsVsN(points, 0, "error", {from: 100}).order
+  if (!Number.isFinite(order)) return "—"
+  return `order ≈ ${order.toFixed(2)}`
+}
+```
+
+:::: {#fig-rb-endpoint}
+
+<div class="ojs-chart-block ojs-svg-block">
+
+```{ojs}
+VM.plotting.convergencePlot(Plot, {series: rbSeries, width,
+  references: [{label: "n⁻¹ᐟ²", order: 0.5, at: 3}, {label: "n⁻¹", order: 1, at: 0.3}],
+  x: {domain: [10, 10000], label: "Data points (n)"}, y: {domain: [0.00001, 10], label: "|estimate − θ|"}})
+```
+
+```{ojs}
+{
+  const title = "minus the slope of the least-squares line through the log-log points with n ≥ 100"
+  return VM.ui.statRow([
+    {label: "Twice the average", value: rbOrder(rbErrors.doubledMean), title},
+    {label: "Rao-Blackwellized", value: rbOrder(rbErrors.scaledMax), title}
+  ])
+}
+```
+
+</div>
+
+Two estimators of the endpoint $\theta = 1$ of a uniform distribution, over 200 runs.
+
+::::
+
+
+## Rao-Blackwellization in Monte Carlo {#sec-rb-monte-carlo}
+
+In a Monte Carlo computation we generate the samples ourselves, so their distribution has no unknown parameter: all we do not know is the number $\ell = \mathbb{E}[\delta(X)]$. For example, in [hit-or-miss integration](../estimating-integrals/#sec-int-hitmiss) we draw uniform points $(X_i, Y_i)$ in a box that we chose, and only the integral $\ell$ is unknown. So *every* statistic $T$ is sufficient, and we may condition on whatever we like! The only question is a practical one: can we compute $\mathbb{E}[\delta(X) \mid T]$? For hit-or-miss we can, if $T$ consists of the $x$-coordinates $X_1, \ldots, X_N$, and the result is [the sample mean](../estimating-integrals/#sec-int-compare).
+
+How much should we condition on? Let us compare three choices for a single point of hit-or-miss.
+
+::: {#exr-rb-choice}
+## All, some, or nothing
+Let $0 \le f \le c$ on $[a, b]$, let $(X, Y)$ be a uniform point in the box $[a, b] \times [0, c]$, and let $H = 1$ if $Y \le f(X)$ and $H = 0$ otherwise. Then $\delta = c\,(b-a)\,H$ is an unbiased estimator of $\ell = \int_a^b f(x)\,dx$. We condition it on three statistics, each of which tells us less than the one before:
+$$
+T_1 = (X, Y), \qquad T_2 = X, \qquad T_3 = 0.
+$$
+The last one is a constant, so it tells us nothing at all, and conditioning on it is the same as not conditioning: $\mathbb{E}[\delta \mid T_3] = \mathbb{E}[\delta]$. Let $\delta_k = \mathbb{E}[\delta \mid T_k]$ for $k = 1, 2, 3$.
+
+a. Find $\delta_1$, $\delta_2$ and $\delta_3$.
+b. Order $\text{Var}(\delta_1)$, $\text{Var}(\delta_2)$ and $\text{Var}(\delta_3)$ from largest to smallest.
+c. What do we have to compute by hand before we can use $\delta_1$? What about $\delta_2$ and $\delta_3$? Which of the three would you use in practice?
+:::
+
+The same trade-off appears in every problem. Suppose that $S$ is a function of $T$, as $X$ is a function of $(X, Y)$. Then $S$ tells us less than $T$ does. What happens to the variance if we condition on $S$ instead of $T$? By the law of total expectation, we can get there in two steps, first conditioning on $T$ and then on $S$:
+$$
+\mathbb{E}[\delta(X) \mid S] = \mathbb{E}\big[\,\mathbb{E}[\delta(X) \mid T] \,\big|\, S\,\big].
+$$
+The second step is Rao-Blackwellization once more, now applied to the estimator $\mathbb{E}[\delta(X) \mid T]$, and so it cannot increase the variance:
+$$
+\text{Var}\big(\mathbb{E}[\delta(X) \mid S]\big) \le \text{Var}\big(\mathbb{E}[\delta(X) \mid T]\big).
+$$
+
+So, to reduce the variance, we should condition on as little as possible. But whatever we do not condition on, we have to average over by hand, and the less we condition on, the harder this becomes. In practice we look for a $T$ that tells us as little as possible, but for which we can still find a formula for $\mathbb{E}[\delta(X) \mid T]$. In the Monte Carlo literature this is also called *conditional Monte Carlo* [@rubinstein2017].
+
+Hit-or-miss is not the only example we have met. In [the Ising model](../ising-model/#rem-ising-improved) we conditioned on how the lattice splits into clusters, and the signs of the clusters averaged out. In [Gibbs sampling](../gibbs-sampling/#sec-gibbs-conditioning) we averaged the conditional means of the draws instead of the draws themselves. In [Particle filters](../particle-filters/#sec-pf-resampling) we saw the theorem run backwards: resampling replaces a conditional expectation by a noisy version of it, and so it can only add variance.
+
+
+## Summary
+
+- In [Sufficient statistics](#sec-rb-sufficient) we called a statistic $T$ sufficient if, given $T$, the distribution of the data no longer involves the unknown parameter. The number of ones is sufficient for a coin and the maximum is sufficient for the endpoint of a uniform distribution, whereas the first flip and the sum are not.
+- In [The theorem](#sec-rb-theorem) we replaced an estimator by its conditional expectation given a sufficient statistic. The bias stays the same, and the variance goes down by the part that $T$ does not explain. Sufficiency is what guarantees that the new estimator can be computed.
+- In [The examples again](#sec-rb-examples) the theorem turned a single coin flip into the average of all of them, and twice a single uniform number into a multiple of the maximum, whose error falls like $n^{-1}$ instead of $n^{-1/2}$.
+- In [Rao-Blackwellization in Monte Carlo](#sec-rb-monte-carlo) we saw that when we know the distribution of our samples we may condition on anything, and that the less we condition on, the more variance we remove and the more we have to compute by hand.
+
+The next appendix, [Markov chains](../markov-chains/), reviews the chains that MCMC samples from.
+
+
+## References
+
+::: {#refs}
+:::
