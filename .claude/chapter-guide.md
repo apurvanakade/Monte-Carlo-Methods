@@ -7,7 +7,7 @@ Instructions for writing or redoing a chapter of these notes. Read this whole fi
 - `chapters/estimating-pi/index.qmd` is the reference. Read it in full before starting, and match its tone, structure and density.
 - `chapters/estimating-integrals/` is the first chapter rewritten toward it, and the source of the procedure below.
 - `chapters/random-numbers/`, `chapters/discrete-distributions/` and `chapters/rao-blackwell/` are also rewritten and reviewed.
-- Rewritten and under review, each marked by an "Under construction" callout under its title: `probability-review`, `inverse-transform`, `rejection-sampling`, `other-distributions`, `variance-reduction`, `bootstrap-method`, `stochastic-equations`, `markov-chains`, `metropolis-hastings`, `gibbs-sampling`, `ising-model`, `particle-filters`. Treat them as new-style; a review changes them in place, and the callout comes off once a page is reviewed.
+- Rewritten and under review, each marked by an "Under construction" callout under its title: `probability-review`, `inverse-transform`, `rejection-sampling`, `other-distributions`, `variance-reduction`, `importance-sampling`, `bootstrap-method`, `stochastic-equations`, `markov-chains`, `metropolis-hastings`, `gibbs-sampling`, `ising-model`, `particle-filters`. Treat them as new-style; a review changes them in place, and the callout comes off once a page is reviewed.
 - Not rewritten: the short introduction pages (`introduction`, `estimation-overview`, `sampling-overview`) and every page in `drafts/`.
 
 ## Readers
@@ -76,7 +76,7 @@ How to take an old-style chapter to the new style, step by step, written from th
 - Its neighbors:
   - the last line of the previous chapter, which promises what this one does;
   - the next page in `_quarto.yml`'s sidebar, for the closing link;
-  - any later chapter that covers a topic this one touches (e.g. `variance-reduction/` for importance sampling). Link to it; don't teach it here.
+  - any later chapter that covers a topic this one touches (e.g. `importance-sampling/` for reweighting samples). Link to it; don't teach it here.
 - mathviz's docs for whatever the apps will use (`docs/markup.qmd` for layout, `docs/reference/*.qmd` for `VM.*` calls). Check there before inventing a helper.
 
 ### 2. Plan the content

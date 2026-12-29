@@ -131,7 +131,7 @@ Notice that $Y_t$ is drawn given the *new* value $X_t$, not the old value $X_{t-
 To sample from a joint distribution, keep redrawing one coordinate from its conditional distribution given the current values of the others. Each redraw leaves the joint distribution unchanged.
 :::
 
-Unlike every sampler we have met so far, this one does not produce independent samples: each state is built from the one before it. A random sequence in which the next state depends on the past only through the current state is called a [Markov chain](../markov-chains/), and methods that sample by running one are called *Markov chain Monte Carlo*.
+Like the walker of the last chapter, and unlike the samplers before it, this one does not produce independent samples: each state is built from the one before it. In other words, the samples form a [Markov chain](../markov-chains/), and this is our first *Markov chain Monte Carlo* method for sampling from a density that we choose.
 
 The app below runs the Gibbs sampler for the density $c\,e^{-xy}$, starting from $(2, 2)$. Each sweep is one horizontal move, to the new $X$, followed by one vertical move, to the new $Y$, so the path of the chain is a staircase.
 
@@ -330,7 +330,7 @@ The update throws the old $X$ away and draws a fresh one given $Y$. A pair made 
 
 ### Stationary, but not reversible {#sec-gibbs-reversible}
 
-The [Markov chains](../markov-chains/) appendix checks that a distribution $\pi$ is stationary through the *detailed balance* equations
+The [Markov chains](../markov-chains/) chapter checks that a distribution $\pi$ is stationary through the *detailed balance* equations
 $$
 \pi(a)\,P(a, b) = \pi(b)\,P(b, a) \qquad \text{for all states } a, b,
 $$
@@ -671,7 +671,7 @@ Part (c) is the main fact about averages along a Markov chain:
 The average of $N$ dependent samples from a Markov chain still has a standard error of order $N^{-1/2}$. Dependence changes only the constant: the variance is multiplied by $\tau = 1 + 2\sum_{k \ge 1} \rho_k$, where $\rho_k$ is the autocorrelation at lag $k$, provided this sum is finite.
 :::
 
-The number $\tau$ is called the *integrated autocorrelation time*, and the [Markov chains](../markov-chains/) appendix states the central limit theorem behind this. So [the $N^{-1/2}$ rate](../estimating-pi/#sec-pi-uncertainty) of the very first chapter survives, and once again all the difficulty is in the constant. You should find $\tau \approx 1.67$, $9.53$ and $99.5$ for the three correlations. At $\rho = 0.99$, ten thousand sweeps are worth about a hundred independent samples, which is the number we promised in the introduction. The *ESS of X* readout estimates $N/\tau$ from the sample autocorrelations of the chain, so it is itself a noisy number, especially when it is small.
+The number $\tau$ is called the *integrated autocorrelation time*, and the [Markov chains](../markov-chains/) chapter states the central limit theorem behind this. So [the $N^{-1/2}$ rate](../estimating-pi/#sec-pi-uncertainty) of the very first chapter survives, and once again all the difficulty is in the constant. You should find $\tau \approx 1.67$, $9.53$ and $99.5$ for the three correlations. At $\rho = 0.99$, ten thousand sweeps are worth about a hundred independent samples, which is the number we promised in the introduction. The *ESS of X* readout estimates $N/\tau$ from the sample autocorrelations of the chain, so it is itself a noisy number, especially when it is small.
 
 ### Conditioning, again {#sec-gibbs-conditioning}
 

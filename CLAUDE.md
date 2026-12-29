@@ -56,7 +56,7 @@ index.qmd        preface
 privacy.qmd      the privacy page (footer link; not in the sidebar)
 chapters/<slug>/ one folder per published page (chapters and appendices): index.qmd (+ method.js, method.test.js,
                  its static images); served at <site>/chapters/<slug>/
-drafts/<slug>/   draft: true pages, same shape; publishing one = git mv drafts/<slug> chapters/<slug> + a sidebar line
+drafts/<slug>/   draft: true pages, same shape; publishing one = git mv drafts/<slug> chapters/<slug>, drop draft: true, uncomment its sidebar line
 scripts/         update-mathviz.sh (the pre-render hook), load-vm.mjs (loads mathviz for the tests), analytics.test.js
 references.bib   the bibliography
 robots.txt       copied to the site root (`project.resources`): search engines allowed; AI crawlers, AI search indexes
@@ -160,7 +160,7 @@ A chapter's non-interactive figures are OJS too, drawn from the same seeded simu
 
 - **A new page** is a folder `chapters/<slug>/index.qmd`, or `drafts/<slug>/` while `draft: true`.
   - The slug is two lowercase hyphenated words taken from the title, no abbreviations (`metropolis-hastings`, `ising-model`, `estimating-pi`), or the title itself when it is one word (`introduction`).
-  - Add it to `website.sidebar` in `_quarto.yml` by hand; leave `draft: true` pages out.
+  - Add it to `website.sidebar` in `_quarto.yml` by hand. A `draft: true` page goes there as a comment, at its intended place: Quarto drops a listed draft from the sidebar but keeps the empty heading of a section that holds only drafts (Optimization).
   - A static image sits in the folder of the page that shows it (`![](lava-lamps.jpg)`); there is no shared `images/`.
   - There are no old-URL redirects.
 - **Section links**: sections are unnumbered (`number-sections: false`), so link to one by its title, `[Title](#sec-id)` within a page or `[text](../<slug>/#sec-id)` across pages, never `@sec-`. Exercises, definitions and figures keep their numbers and `@exr-`/`@def-`/`@fig-` refs.
