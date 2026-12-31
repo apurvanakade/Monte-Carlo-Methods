@@ -198,7 +198,7 @@ c. A bulb's lifetime, in hours, has CDF $F(x) = 1 - e^{-x/1000}$ for $x \ge 0$. 
 
 Part (b) is worth remembering. It says that pushing samples *forward* through their own CDF gives uniform numbers, so a sampler for $F$ can be checked with any test of uniformity from [Random numbers](../random-numbers/).
 
-The app below carries out the method. It draws $N$ uniforms and marks them on the vertical axis. Each one travels across to the graph of $F$ and then straight down to the horizontal axis, where it lands at the sample $F^{-1}(u)$; the paths of the first thirty are drawn. The lower panel collects the samples into a histogram, next to the density $f = F'$ that they should follow.
+The app below draws $N$ uniforms on the vertical axis. Each one travels across to the graph of $F$ and then down to its sample $F^{-1}(u)$ on the horizontal axis (the first thirty paths are drawn). The lower panel compares the histogram of the samples with the density $f = F'$.
 
 
 ```{ojs}
@@ -416,14 +416,9 @@ Let $X$ be exponentially distributed with rate $\lambda > 0$, so that its CDF is
 
 a. Find the quantile function $F^{-1}(u)$ and the median of $X$.
 b. Set [the app](#it-app) to *Exponential, rate 1* and *Samples N* to 1000. Compare *Sample median* with your answer to (a), and *Sample mean* with $\mathbb{E}[X]$.
-c. Suppose we draw $N$ samples $X_i = F^{-1}(U_i)$. Which of the uniforms produces the largest sample? Show that $P(\max_i X_i \le x) = (1 - e^{-\lambda x})^N$.
-d. Put $x = (\ln N + c)/\lambda$ in (c) and let $N \to \infty$ with $c$ fixed. Around which value does the largest of $N$ samples sit?
-e. Compare your answer to (d) with *Largest sample* in the app at $N = 1000$. Click *Draw new uniforms* a few times.
 :::
 
-You should find $F^{-1}(u) = -\frac{1}{\lambda}\ln(1 - u)$, and that the largest of $N$ exponential samples sits near $(\ln N)/\lambda$: it grows, but only logarithmically. For $N = 1000$ and $\lambda = 1$ this is about 7, seven times the mean.
-
-Since $1 - U$ is uniform whenever $U$ is (@exr-it-functions), we could just as well have used $-\frac1\lambda\ln U$. Does it matter which one we use?
+So an exponential sample is $-\frac{1}{\lambda}\ln(1 - U)$. Since $1 - U$ is uniform whenever $U$ is (@exr-it-functions), we could just as well have used $-\frac1\lambda\ln U$. Does it matter which one we use?
 
 ::: {#exr-it-flip}
 ## $U$ or $1 - U$?
@@ -439,7 +434,20 @@ $$
 e. Use $\frac{1}{k(k+1)^2} = \frac1k - \frac{1}{k+1} - \frac{1}{(k+1)^2}$ and $\sum_{k \ge 1} 1/k^2 = \pi^2/6$ to evaluate the sum. What is the correlation of $X$ and $X'$?
 :::
 
-You should find that the correlation is $1 - \pi^2/6 \approx -0.645$. The two samples are far from independent: when one of them is large the other is small. This is a nuisance if we forget about it, and a tool if we don't. Two samples that err in opposite directions have an average that is better than either, an idea that [Variance reduction](../variance-reduction/) builds on.
+So the two samples are negatively correlated: when one of them is large the other is small. This is a nuisance if we forget about it, and a tool if we don't. Two samples that err in opposite directions have an average that is better than either, an idea that [Variance reduction](../variance-reduction/) builds on.
+
+::: {#exr-it-largest}
+## The largest of $N$ samples
+Let $X_1, \ldots, X_N$ be $N$ independent samples from the exponential distribution with rate $\lambda$, and let $M = \max(X_1, \ldots, X_N)$ be the largest of them. How does $M$ grow with the number of samples $N$?
+
+a. Show that $P(M \le x) = (1 - e^{-\lambda x})^N$ for $x \ge 0$.
+b. Use (a) to show that for every fixed number $t$,
+$$
+P\!\left(M \le \frac{\ln N + t}{\lambda}\right) \to e^{-e^{-t}} \quad \text{as } N \to \infty.
+$$
+c. Conclude that for large $N$, the largest sample $M$ is close to $(\ln N)/\lambda$, up to an error whose size does not grow with $N$.
+d. Set [the app](#it-app) to *Exponential, rate 1* and *Samples N* to 1000. Compare *Largest sample* with $\ln 1000$. Click *Draw new uniforms* a few times.
+:::
 
 ### More distributions {#sec-it-examples}
 
@@ -465,15 +473,6 @@ d. Take $c = 1/4$. Compute $F^{-1}(0.1)$ and the median, and check the median ag
 e. What does your formula become as $c \to 1$? Have you seen this sampler before?
 :::
 
-You should find that a Weibull random variable is $\lambda E^{1/k}$, a power of an exponential one, and that the triangular quantile function is
-$$
-F^{-1}(u) = \begin{cases}
-\sqrt{c\,u} & \text{if } u \le c, \\
-1 - \sqrt{(1 - c)(1 - u)} & \text{if } u > c.
-\end{cases}
-$$
-A CDF given in pieces has a quantile function given in pieces, and the pieces change over at the height $u = F(c)$ rather than at $x = c$.
-
 ::: {#exr-it-cauchy}
 ## The Cauchy distribution
 The *Cauchy distribution* has density $f(x) = \frac{1}{\pi(1 + x^2)}$ on the whole real line.
@@ -485,7 +484,7 @@ d. Set [the app](#it-app) to *Cauchy* and $N = 2000$, and click *Draw new unifor
 e. The law of large numbers says that sample means converge to $\mathbb{E}[X]$. Compute $\mathbb{E}|X|$ to see why it does not apply here.
 :::
 
-You should find $F^{-1}(u) = \tan\!\big(\pi(u - \tfrac12)\big)$. About one sample in 1600 lies beyond $\pm 1000$, and a single such sample moves the mean of 2000 samples by a half or more. So the sample mean never settles down, while the sample median does! The inverse transform reproduces the distribution faithfully, heavy tails included. Whether an average of the samples is of any use is a separate question, which depends on the variance, as we saw in [Estimating integrals](../estimating-integrals/#sec-int-hard).
+The inverse transform reproduces the distribution faithfully, heavy tails included. Whether an average of the samples is of any use is a separate question, which depends on the variance, as we saw in [Estimating integrals](../estimating-integrals/#sec-int-hard).
 
 
 ## Jumps and flat stretches {#sec-it-general}
@@ -603,8 +602,6 @@ d. We roll a die until the first six. How many rolls does $u = 0.9$ become?
 e. Simulating the trials one by one also samples $G$. How many uniforms does that use on average? How many does (b) use?
 :::
 
-You should find that an exponential random variable rounded up to the next integer is geometric, with $p = 1 - e^{-\mu}$. So one uniform and one logarithm replace $1/p$ simulated trials on average, which for a rare success is a large saving. For the die, $u = 0.9$ becomes 13 rolls.
-
 
 ## Sampling from a slice {#sec-it-slice}
 
@@ -681,7 +678,7 @@ c. Let $Z$ be standard normal with CDF $\Phi$, for which $1 - \Phi(4) \approx 3.
 d. In (c), which value of $V$ gives the median of $Z$ conditioned on $Z > 4$? Write the median in terms of $\Phi$ and $\Phi^{-1}$.
 :::
 
-You should find that an exponential lifetime conditioned on $X > a$ is $a$ plus a fresh exponential lifetime: a bulb that has survived $a$ hours is as good as new. This is the *memoryless property* of the exponential distribution, and the inverse transform hands it to us in one line of algebra. For the normal tail, repeated sampling needs about 31,600 draws for each sample beyond 4, while the slice needs one uniform. The median in (d) is $\Phi^{-1}\big(1 - \tfrac12(1 - \Phi(4))\big) \approx 4.16$, so a normal sample that exceeds 4 typically exceeds it by very little.
+Part (b) is the *memoryless property* of the exponential distribution: a bulb that has survived $a$ hours is as good as new.
 
 But we have been using $\Phi^{-1}$ as if we had it. Do we?
 
@@ -717,7 +714,7 @@ d. The table below counts the steps Newton's method takes from $x_0 = 0$ until a
 | $\Phi^{-1}(u)$ | $0.253$ | $1.282$ | $1.960$ | $3.090$ | $4.753$ |
 | Newton steps | 4 | 6 | 8 | 11 | 18 |
 
-You should find $x_1 \approx 1.19$, and that Newton's method always converges here. So a normal sample costs one uniform and a handful of evaluations of $\Phi$. Libraries do better still: they approximate $\Phi^{-1}$ directly by a ratio of two polynomials, fitted once and for all, at the cost of a few multiplications [@wichura1988], followed if necessary by one Newton-like step to reach full precision. The *Standard normal* option of [the app](#it-app) samples in this way.
+With Newton's method, a normal sample costs one uniform and a handful of evaluations of $\Phi$. Libraries do better still: they approximate $\Phi^{-1}$ directly by a ratio of two polynomials, fitted once and for all, at the cost of a few multiplications [@wichura1988], followed if necessary by one Newton-like step to reach full precision. The *Standard normal* option of [the app](#it-app) samples in this way.
 
 ### The Box–Muller transform {#sec-it-boxmuller}
 
@@ -738,11 +735,11 @@ d. Let $U_1$ and $U_2$ be independent uniforms on $(0, 1)$. Combine (b) and (c) 
 e. In @fig-it-boxmuller the points are colored by the quarter of $(0, 1)$ that $U_1$ falls in. Find the radii of the three circles that separate the colors in the right panel. Within which radius does half of the points of a two-dimensional standard normal lie?
 :::
 
-You should find that $P(R \le r) = 1 - e^{-r^2/2}$, which *does* have an inverse in closed form. This gives the *Box–Muller transform*:
+Your answer to (d) is the *Box–Muller transform*:
 $$
 X = \sqrt{-2\ln(1 - U_1)}\,\cos(2\pi U_2), \qquad Y = \sqrt{-2\ln(1 - U_1)}\,\sin(2\pi U_2).
 $$
-What made the difference is the factor $r$ of the area element $r\,dr\,d\theta$, which is exactly the derivative that $e^{-r^2/2}$ was missing. It is the same trick that computes $\int_{-\infty}^{\infty} e^{-x^2}\,dx = \sqrt\pi$. Notice also that $R^2$ is exponential with rate $1/2$, so the radius is an exponential sample in disguise, and the Box–Muller transform is inverse transform sampling after all, applied to $R$ and to $\Theta$.
+It is inverse transform sampling after all, applied to $R$ and to $\Theta$.
 
 
 ```{ojs}
@@ -816,7 +813,7 @@ b. Write an algorithm that takes one uniform $u$ and returns $\min\{n : p_0 + \c
 c. If the algorithm returns $n$, it has made $n + 1$ comparisons. How many comparisons does it make on average?
 :::
 
-You should find that the search uses one uniform and, on average, $\lambda + 1$ comparisons. But there is a second, quite different route to the Poisson distribution, which goes through the exponential distribution and explains where the Poisson distribution comes from. Suppose that events arrive one after another, and that the *gaps* between consecutive arrivals are independent exponential random variables $X_1, X_2, \ldots$ with rate $\lambda$. The $n$-th arrival then occurs at time $S_n = X_1 + \cdots + X_n$. Let
+There is a second, quite different route to the Poisson distribution, which goes through the exponential distribution and explains where the Poisson distribution comes from. Suppose that events arrive one after another, and that the *gaps* between consecutive arrivals are independent exponential random variables $X_1, X_2, \ldots$ with rate $\lambda$. The $n$-th arrival then occurs at time $S_n = X_1 + \cdots + X_n$. Let
 $$
 N = \max\{n : S_n \le 1\}
 $$
@@ -1021,8 +1018,6 @@ c. Set *Rate λ* to 4 in [the app](#pois-app) and compare the four readouts with
 d. Move *Rate λ* down to $0.5$. What fraction of the intervals should have no arrival now? Watch the arrivals as you move the slider: why do they slide to the right instead of jumping around?
 :::
 
-You should find that a count of $N$ uses $N + 1$ uniforms, the last one for the gap that crosses time 1, and so $\lambda + 1$ uniforms on average.
-
 ### Knuth's product {#sec-it-knuth}
 
 Each sample above costs $N + 1$ logarithms, one for each gap. Knuth [@knuth1997] noticed that they can all be avoided. Write each gap as $X_i = -\frac1\lambda \ln U_i$, and translate the event $\{S_n \le 1\}$ back to the uniforms.
@@ -1040,9 +1035,7 @@ b. Use (a) to write an algorithm for $N = \max\{n : S_n \le 1\}$ that multiplies
 c. How many multiplications does your algorithm make on average? How many times does it evaluate the exponential function?
 :::
 
-You should find the following algorithm: compute $L = e^{-\lambda}$ once, multiply uniforms together until the product drops below $L$, and return the number of factors minus one. It makes $\lambda + 1$ multiplications on average, in place of as many logarithms.
-
-So the product is cheaper. Is it also safe? A computer stores real numbers to finite precision, and the smallest positive number in standard double precision is about $4.9 \times 10^{-324} = e^{-744.4}$. Anything smaller is rounded to zero.
+So multiplying uniforms is cheaper than adding up the gaps. Is it also safe? A computer stores real numbers to finite precision, and the smallest positive number in standard double precision is about $4.9 \times 10^{-324} = e^{-744.4}$. Anything smaller is rounded to zero.
 
 ::: {#exr-it-underflow}
 ## A confident wrong answer
@@ -1054,7 +1047,7 @@ c. For $\lambda = 1000$, how many standard deviations of the Poisson distributio
 d. Does adding up the exponential gaps, as in the app, have the same problem? Does the search of @exr-it-poisson-search?
 :::
 
-@fig-it-knuth shows the outcome. Up to $\lambda \approx 745$ the counts follow the line of slope 1, as they should. Beyond it they stay near 745, whatever $\lambda$ is! For $\lambda = 1000$ the returned counts are about eight standard deviations below the mean, and nothing in the output warns us. Adding up the gaps is slower but has no such limit, because it never forms the tiny number $e^{-\lambda}$. The search of @exr-it-poisson-search, on the other hand, starts from $p_0 = e^{-\lambda}$ and breaks down at the same place.
+@fig-it-knuth shows the counts that Knuth's product returns as $\lambda$ grows. They should follow the dashed line.
 
 
 ```{ojs}
@@ -1109,7 +1102,7 @@ The Poisson distribution is also the limit of the binomial distribution with $n$
 ## Summary
 
 - In [Functions of a uniform random variable](#sec-it-functions) we found the distribution of $g(U)$ by translating the event $\{g(U) \le x\}$ back to $U$, and saw that $-\ln U$ is exponential and that $\sqrt U$ has the distribution of the larger of two uniforms.
-- In [The inverse transform](#sec-it-inverse) we turned this around: a uniform is a random percentile, and $F^{-1}(U)$ has CDF $F$. We sampled the exponential, Weibull, triangular and Cauchy distributions this way, and saw that $-\ln U$ and $-\ln(1 - U)$ have correlation $1 - \pi^2/6$.
+- In [The inverse transform](#sec-it-inverse) we turned this around: a uniform is a random percentile, and $F^{-1}(U)$ has CDF $F$. We sampled the exponential, Weibull, triangular and Cauchy distributions this way, and saw that $-\ln U$ and $-\ln(1 - U)$ are negatively correlated.
 - In [Jumps and flat stretches](#sec-it-general) we defined the generalized inverse, and saw that the single equivalence $F^{-1}(u) \le x \Leftrightarrow u \le F(x)$ makes the method work for every distribution, discrete ones included. Rounding an exponential up gives a geometric.
 - In [Sampling from a slice](#sec-it-slice) we conditioned $X$ on an interval by restricting $U$ to an interval, at the cost of one uniform however unlikely the interval is, and read off the memoryless property of the exponential distribution.
 - In [The normal distribution](#sec-it-normal) we saw that a missing formula does not stop the method: $\Phi^{-1}$ can be computed by Newton's method, and the Box–Muller transform inverts the CDF of the radius in two dimensions instead.
