@@ -9,9 +9,15 @@ execute:
 This chapter is being rewritten in a question-first format and is currently being reviewed.
 :::
 
-A light bulb's lifetime is exponentially distributed with a mean of 1000 hours, and we want to simulate one. All our computer gives us is a number drawn uniformly from $(0, 1)$, say $U = 0.9$. Which lifetime should $0.9$ become? The answer turns out to be 2303 hours, the lifetime that exactly 90% of bulbs fail to reach.
+In the [last chapter](../discrete-distributions/) we turned a uniform number $U$ into a choice from a list, by cutting the interval $(0, 1)$ into pieces. Many of the quantities we want to simulate do not come from a list: a waiting time, a measurement error or the height of a person can be any number in an interval, and each single value has probability zero. There are no pieces to cut. How do we turn a uniform number into a sample from such a continuous distribution?
 
-In this chapter we will see why this is the right answer, and how the same recipe turns uniform random numbers into samples from any distribution whose cumulative distribution function we can invert. We then push the recipe to the cases where it seems to break down: distributions with jumps, the normal distribution, and the Poisson distribution.
+For example, suppose we want to simulate the lifetime $X$ of a light bulb that lasts 1000 hours on average. Lifetimes like this are often modeled by the *exponential distribution*,
+$$
+P(X \le x) = 1 - e^{-x/1000}, \qquad x \ge 0,
+$$
+so about 63% of the bulbs fail within their first 1000 hours, 86% within 2000 hours, and so on. Now the computer hands us a uniform number, say $U = 0.9$. Which lifetime should $0.9$ become?
+
+In this chapter we answer this question for the light bulb, and then for almost any other distribution.
 
 
 ```{ojs}
@@ -32,9 +38,96 @@ import {distributions, inverseTransformSample, sampleSummary, histogram, mixedQu
 
 ## Functions of a uniform {#sec-it-functions}
 
-Our raw material is a stream of independent random numbers $U_1, U_2, \ldots$, each uniform on $(0, 1)$, as produced by the generators of [Random numbers](../random-numbers/). To sample from some other distribution, we have to find a function $g$ for which $g(U)$ has that distribution. In [Discrete distributions](../discrete-distributions/) the function $g$ cut the interval $(0, 1)$ into pieces, one for each outcome. What should $g$ be for a continuous distribution?
+Our raw material is a stream of independent random numbers
+$$
+U_1, U_2, U_3, \ldots,
+$$
+each uniform on $(0, 1)$, as produced by the generators of [Random numbers](../random-numbers/). To sample from some other target distribution, we have to find a function $g$ for which the numbers
+$$
+g(U_1), g(U_2), g(U_3), \ldots
+$$
+have the target distribution.
 
-Let us first go in the other direction: we pick a function $g$, and ask what the distribution of $g(U)$ is. Recall that the *cumulative distribution function* (CDF) of a random variable $X$ is $F(x) = P(X \le x)$, and that its density, if it has one, is $f = F'$. For the uniform distribution the CDF is as simple as it could be: $P(U \le u) = u$ for $0 \le u \le 1$.
+For [discrete distributions](../discrete-distributions/) with outcomes $1, 2, \ldots, n$, we can think of the cutting up of the unit interval as a function
+$$
+g : [0, 1] \to \{1, 2, \ldots, n\},
+$$
+which sends every point of the $i$-th piece to the outcome $i$. @fig-it-pieces shows this function for three outcomes with probabilities $0.2, 0.3, 0.5$.
+
+::: {#fig-it-pieces}
+
+```{ojs}
+{
+  // The pieces of [0, 1] from the chapter on discrete distributions, in the
+  // same colors, drawn as a function: every point of a piece goes to the
+  // outcome below it. One uniform number U is followed to its outcome.
+  const probs = [0.2, 0.3, 0.5]
+  const u = 0.65
+  const colors = [chartColors.fn, chartColors.warn, chartColors.ok]
+  // Heights: the strip of pieces on top, the outcomes at the bottom.
+  const stripTop = 1, stripBottom = 0.68, outcomeY = 0.1
+
+  const marks = []
+  const cuts = [{x: 0, label: "0"}]
+  let left = 0
+  let uOutcomeX = 0
+  for (let k = 0; k < probs.length; k++) {
+    let right = Math.round((left + probs[k]) * 100) / 100
+    if (k === probs.length - 1) right = 1
+    const middle = (left + right) / 2
+    // The whole piece narrows down to its outcome.
+    marks.push(Plot.line([{x: left, y: stripBottom}, {x: right, y: stripBottom}, {x: middle, y: outcomeY}],
+      {x: "x", y: "y", curve: "linear-closed", fill: VM.plotting.alpha(colors[k], 0.1), stroke: "none"}))
+    marks.push(Plot.rect([{x1: left, x2: right}], {x1: "x1", x2: "x2", y1: stripBottom, y2: stripTop,
+      fill: VM.plotting.alpha(colors[k], 0.22), stroke: colors[k], strokeWidth: 1.5}))
+    marks.push(Plot.dot([{x: middle, y: outcomeY}], {x: "x", y: "y", r: 5, fill: colors[k]}))
+    marks.push(Plot.text([{x: middle, y: outcomeY}], {x: "x", y: "y", text: () => String(k + 1),
+      dy: 18, fill: chartColors.ink, fontSize: 15, fontWeight: 600}))
+    if (left < u && u <= right) uOutcomeX = middle
+    cuts.push({x: right, label: String(right)})
+    left = right
+  }
+  marks.push(Plot.text(cuts, {x: "x", y: stripTop, text: "label", dy: -10, fill: chartColors.ink, fontSize: 13}))
+
+  // The path of U: through the strip, then to its outcome.
+  marks.push(Plot.ruleX([u], {y1: stripBottom, y2: stripTop, stroke: chartColors.ink, strokeWidth: 2}))
+  marks.push(Plot.arrow([{x1: u, y1: stripBottom, x2: uOutcomeX, y2: outcomeY}],
+    {x1: "x1", y1: "y1", x2: "x2", y2: "y2", stroke: chartColors.ink, strokeWidth: 2, insetEnd: 8, headLength: 6}))
+  marks.push(Plot.text([{x: u, y: stripTop}], {x: "x", y: "y", text: () => "U", dy: -10, fill: chartColors.ink, fontSize: 15, fontWeight: 600}))
+
+  // The domain and the codomain, named in the left margin.
+  const sides = [{y: (stripTop + stripBottom) / 2, label: "[0, 1]"}, {y: outcomeY, label: "{1, 2, 3}"}]
+  marks.push(Plot.text(sides, {x: 0, y: "y", text: "label", dx: -14, textAnchor: "end", fill: chartColors.ink, fontSize: 14}))
+  marks.push(Plot.text([{y: (stripBottom + outcomeY) / 2}], {x: 0, y: "y", text: () => "g ↓", dx: -14, textAnchor: "end",
+    fill: chartColors.ink, fontSize: 14, fontStyle: "italic"}))
+
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width: Math.min(width, 640), height: 210, marginTop: 24, marginBottom: 14, marginLeft: 76, marginRight: 24,
+    grid: false,
+    x: {domain: [0, 1], axis: null},
+    y: {domain: [0, 1], axis: null},
+    marks
+  }))
+  return VM.ui.staticFigure(chart, {})
+}
+```
+
+The pieces for the probabilities $0.2, 0.3, 0.5$ as a function $g : [0, 1] \to \{1, 2, 3\}$, and a $U$ with $g(U) = 3$.
+
+:::
+
+What should $g$ be for a continuous distribution?
+
+Let us start with the opposite question: if we pick a function $g$, what is the distribution of $g(U)$?
+
+We will describe distributions by their *cumulative distribution function* (CDF). Recall that the CDF of a random variable $X$ is
+$$
+F(x) = P(X \le x).
+$$
+For a continuous distribution, the density is the derivative $f = F'$. The uniform distribution has the simplest CDF of all:
+$$
+P(U \le u) = u, \qquad 0 \le u \le 1.
+$$
 
 ::: {#exr-it-functions}
 ## Functions of a uniform
@@ -43,23 +136,22 @@ Let $U$ be uniform on $(0, 1)$, so that $P(U \le u) = u$ for $0 \le u \le 1$.
 a. Find the CDF and the density of $\sqrt{U}$. Is $\sqrt U$ more likely to be near 0 or near 1?
 b. Find the CDF and the density of $-\ln U$. Which distribution is this?
 c. Show that $1 - U$ is again uniform on $(0, 1)$.
-d. In (a) and (b) you rewrote the event $\{g(U) \le x\}$ as an event about $U$ alone. Which property of $g$ made this possible? How did the argument differ between $\sqrt{u}$, which is increasing, and $-\ln u$, which is decreasing?
 :::
 
-You should find that $\sqrt U$ has CDF $x^2$ on $[0, 1]$, and that $-\ln U$ is exponentially distributed with rate 1. So a single logarithm turns a uniform random number into an exponential one! In both cases the whole computation was one step, which we will take again and again in this chapter:
+Every part of this exercise uses the same step, which we will take again and again in this chapter:
 
 ::: {.callout-important title="Translate the event back to $U$"}
-To find the distribution of $X = g(U)$, rewrite the event $\{X \le x\}$ as an event about $U$. The probability of an event about $U$ is just the length of an interval.
+To find the CDF of $g(U)$, solve the inequality $g(U) \le x$ for $U$.
 :::
 
-The same distribution can often be reached in more than one way, and the ways need not cost the same.
+As we saw in [Discrete distributions](../discrete-distributions/), the same distribution can often be reached in more than one way, and the ways need not cost the same.
 
 ::: {#exr-it-max}
 ## One square root or two uniforms
 Let $U_1, U_2, \ldots, U_n$ be independent and uniform on $(0, 1)$, and let $M = \max(U_1, U_2)$.
 
 a. Find the CDF of $M$. Where do you use independence?
-b. Compare with @exr-it-functions (a). What do you conclude about $\max(U_1, U_2)$ and $\sqrt{U_1}$? Are they equal as random variables?
+b. Show that $\sqrt{U_1}$ has the same distribution as $M$. Are $\sqrt{U_1}$ and $M$ always equal?
 c. One of the two samplers uses two uniforms and a comparison, and the other uses one uniform and a square root. Which function of a single uniform has the same distribution as $\max(U_1, \ldots, U_n)$?
 :::
 
@@ -83,7 +175,7 @@ Let $F$ be a CDF that is continuous and strictly increasing wherever $0 < F(x) <
 A uniform random number is a random percentile. To sample from a distribution with CDF $F$, draw $U$ uniformly from $(0, 1)$ and return the quantile $X = F^{-1}(U)$.
 :::
 
-This is *inverse transform sampling*. The bulb of the opening paragraph is an example: $U = 0.9$ becomes the 90th percentile of the lifetimes.
+This is *inverse transform sampling*. The bulb of the introduction is an example: $U = 0.9$ becomes the 90th percentile of the lifetimes.
 
 ::: {#exr-it-proof}
 ## Why it works
