@@ -426,12 +426,7 @@ Let $U$ be uniform on $(0, 1)$, and let $X = -\ln(1 - U)$ and $X' = -\ln U$.
 
 a. Show that $X$ and $X'$ are both exponential with rate 1. Is $X$ an increasing or a decreasing function of $U$? And $X'$?
 b. Most generators return numbers in $[0, 1)$: they can return exactly 0 but never exactly 1. Which of the two formulas can then fail, and how?
-c. Since $X$ and $X'$ are computed from the same $U$, they are not independent. Before computing anything, should their covariance be positive or negative?
-d. Expand $\ln(1 - u) = -\sum_{k \ge 1} u^k/k$ and use $\int_0^1 u^k \ln u\,du = -\frac{1}{(k+1)^2}$ to show that
-$$
-\mathbb{E}[XX'] = \int_0^1 \ln u\,\ln(1 - u)\,du = \sum_{k=1}^{\infty}\frac{1}{k(k+1)^2}.
-$$
-e. Use $\frac{1}{k(k+1)^2} = \frac1k - \frac{1}{k+1} - \frac{1}{(k+1)^2}$ and $\sum_{k \ge 1} 1/k^2 = \pi^2/6$ to evaluate the sum. What is the correlation of $X$ and $X'$?
+c. Suppose we compute $X$ and $X'$ from the same $U$. When $X$ is large, is $X'$ large or small? Is their covariance positive or negative?
 :::
 
 So the two samples are negatively correlated: when one of them is large the other is small. This is a nuisance if we forget about it, and a tool if we don't. Two samples that err in opposite directions have an average that is better than either, an idea that [Variance reduction](../variance-reduction/) builds on.
@@ -478,13 +473,22 @@ e. What does your formula become as $c \to 1$? Have you seen this sampler before
 The *Cauchy distribution* has density $f(x) = \frac{1}{\pi(1 + x^2)}$ on the whole real line.
 
 a. Find the CDF $F(x)$ and the quantile function $F^{-1}(u)$.
-b. A spotlight at the point $(0, 1)$ of the plane is turned to a uniformly random angle $\Theta \in (-\pi/2, \pi/2)$ from the downward vertical. Where does its beam hit the $x$-axis? How is this related to (a)?
-c. Find $P(|X| > 1000)$, using $\arctan t \approx t$ for small $t$. Among 2000 samples, how many do you expect beyond $\pm 1000$? Which uniforms produce them?
-d. Set [the app](#it-app) to *Cauchy* and $N = 2000$, and click *Draw new uniforms* ten times. How do *Sample mean* and *Sample median* behave? Which of them estimates the center $0$ of the distribution?
-e. The law of large numbers says that sample means converge to $\mathbb{E}[X]$. Compute $\mathbb{E}|X|$ to see why it does not apply here.
+b. Find $P(|X| > 1000)$, using $\arctan t \approx t$ for small $t$. Among 2000 samples, how many do you expect beyond $\pm 1000$? Which uniforms produce them?
+c. We would like to estimate the center $0$ of the distribution from samples. Set [the app](#it-app) to *Cauchy* and $N = 2000$, and click *Draw new uniforms* ten times. Which is the better estimate, *Sample mean* or *Sample median*? Use (b) to explain what goes wrong with the other one.
 :::
 
-The inverse transform reproduces the distribution faithfully, heavy tails included. Whether an average of the samples is of any use is a separate question, which depends on the variance, as we saw in [Estimating integrals](../estimating-integrals/#sec-int-hard).
+The point of (c) is that a correct sampler does not guarantee a useful average. The inverse transform reproduces the Cauchy distribution faithfully, heavy tails included. But its mean $\mathbb{E}[X] = \int_{-\infty}^{\infty} x f(x)\,dx$ does not exist: the integral is $+\infty$ over the positive numbers and $-\infty$ over the negative ones, and $\infty - \infty$ has no value. So the sample means have nothing to converge to, however many samples we draw.
+
+There is also a simple picture of the Cauchy sampler.
+
+::: {#exr-it-lamp}
+## A lamp in a random direction
+A lamp hangs at height 1 above the point $0$ of the $x$-axis. Its beam makes an angle $\Theta$ with the downward vertical, where $\Theta$ is uniform on $(-\pi/2, \pi/2)$.
+
+a. Show that the beam hits the $x$-axis at the point $\tan\Theta$.
+b. Write $\Theta$ as a function of a uniform $U$ on $(0, 1)$. Compare $\tan\Theta$ with the quantile function you found in @exr-it-cauchy (a). Which distribution does the point $\tan\Theta$ have?
+c. Which angles give points very far from $0$? Use this to explain why the Cauchy distribution produces very large samples so often.
+:::
 
 
 ## Jumps and flat stretches {#sec-it-general}
