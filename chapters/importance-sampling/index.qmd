@@ -141,9 +141,45 @@ Even though we cannot use the ideal proposal $q^*$, it tells us what to aim for.
 The ideal proposal is proportional to $f \cdot p$. A good proposal puts its samples where $f \cdot p$ is large, so that the weighted values $f(Y)\,w(Y)$ are nearly constant.
 :::
 
-For the tail probability, $f$ is the indicator of $\{x > \gamma\}$, so the ideal proposal $q^*$ is proportional to the normal density above $\gamma$, and zero below it. Let us first try something simpler: slide the whole bell towards the threshold, and take for $q$ the normal density with mean $\mu$ and variance 1.
+For the tail probability, $f$ is the indicator of $\{x > \gamma\}$, so the ideal proposal $q^*$ is proportional to the normal density above $\gamma$, and zero below it. Let us first try something simpler: slide the whole bell towards the threshold, and take for $q$ the normal density with mean $\mu$ and variance 1. @fig-is-proposals shows both proposals for $\gamma = 2$, with $\mu = \gamma$.
 
-The app below draws $N$ samples from this proposal and computes the importance sampling estimate of $\ell$. The samples are the dots under the two densities. At $\mu = 0$ the proposal is the target itself, and we have crude Monte Carlo.
+:::: {#fig-is-proposals}
+
+```{ojs}
+{
+  const gamma = 2
+  const tail = normalTail(gamma)
+  const densities = [], above = [{x: gamma, ideal: 0}]
+  for (let k = 0; k <= 450; k++) {
+    const x = -3 + 9 * k / 450
+    densities.push({x, target: VM.distributions.normalPdf(x, 0, 1), shifted: VM.distributions.normalPdf(x, gamma, 1)})
+    if (x >= gamma) {
+      above.push({x, ideal: VM.distributions.normalPdf(x, 0, 1) / tail})
+    }
+  }
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: 300, marginLeft: 40, marginBottom: 40,
+    x: {domain: [-3, 6], label: "x", labelAnchor: "center"},
+    y: {domain: [0, 2.5], label: null},
+    marks: [
+      Plot.line(densities, {x: "x", y: "target", stroke: chartColors.ink, strokeWidth: 2.5}),
+      Plot.line(densities, {x: "x", y: "shifted", stroke: chartColors.fn, strokeWidth: 2}),
+      Plot.line(above, {x: "x", y: "ideal", stroke: chartColors.alt, strokeWidth: 2, strokeDasharray: "6,4"})
+    ]
+  }))
+  return VM.ui.staticFigure(chart, {key: [
+    {label: "Target φ", stroke: chartColors.ink, strokeWidth: 2.5},
+    {label: "Shifted bell", stroke: chartColors.fn, strokeWidth: 2},
+    {label: "Ideal proposal q*", stroke: chartColors.alt, strokeWidth: 2, strokeDasharray: "6,4"}
+  ]})
+}
+```
+
+The shifted bell and the ideal proposal for $P(Z > 2)$.
+
+::::
+
+The app below draws $N$ samples from the shifted bell and computes the importance sampling estimate of $\ell$. The samples are the dots under the two densities. At $\mu = 0$ the proposal is the target itself, and we have crude Monte Carlo.
 
 
 ```{ojs}
@@ -364,47 +400,7 @@ c. Use @exr-is-tail (b) to compute the relative variance of one sample at $\mu =
 
 At $\mu = 9$ the weights $e^{-9y + 40.5}$ differ enormously from one sample to the next, and the few samples nearest the threshold carry nearly the whole estimate. So it is not enough to land in the right region. The proposal also has to follow the *shape* of $f \cdot p$ there.
 
-How close is the shifted bell to the ideal proposal? @fig-is-proposals shows both for $\gamma = 2$. The ideal proposal $q^*$ is not bell-shaped at all: it jumps up at $\gamma$ and then falls away quickly, while half of the shifted bell lies below the threshold, where its samples are wasted.
-
-:::: {#fig-is-proposals}
-
-```{ojs}
-{
-  const gamma = 2
-  const tail = normalTail(gamma)
-  const densities = [], above = [{x: gamma, exponential: 0, ideal: 0}]
-  for (let k = 0; k <= 450; k++) {
-    const x = -3 + 9 * k / 450
-    densities.push({x, target: VM.distributions.normalPdf(x, 0, 1), shifted: VM.distributions.normalPdf(x, gamma, 1)})
-    if (x >= gamma) {
-      above.push({x, exponential: gamma * Math.exp(-gamma * (x - gamma)), ideal: VM.distributions.normalPdf(x, 0, 1) / tail})
-    }
-  }
-  const chart = Plot.plot(VM.plotting.plotOptions({
-    width, height: 300, marginLeft: 40, marginBottom: 40,
-    x: {domain: [-3, 6], label: "x", labelAnchor: "center"},
-    y: {domain: [0, 2.5], label: null},
-    marks: [
-      Plot.line(densities, {x: "x", y: "target", stroke: chartColors.ink, strokeWidth: 2.5}),
-      Plot.line(densities, {x: "x", y: "shifted", stroke: chartColors.fn, strokeWidth: 2}),
-      Plot.line(above, {x: "x", y: "exponential", stroke: chartColors.ok, strokeWidth: 2}),
-      Plot.line(above, {x: "x", y: "ideal", stroke: chartColors.alt, strokeWidth: 2, strokeDasharray: "6,4"})
-    ]
-  }))
-  return VM.ui.staticFigure(chart, {key: [
-    {label: "Target φ", stroke: chartColors.ink, strokeWidth: 2.5},
-    {label: "Shifted bell", stroke: chartColors.fn, strokeWidth: 2},
-    {label: "Shifted exponential", stroke: chartColors.ok, strokeWidth: 2},
-    {label: "Ideal proposal q*", stroke: chartColors.alt, strokeWidth: 2, strokeDasharray: "6,4"}
-  ]})
-}
-```
-
-Proposals for $P(Z > 2)$.
-
-::::
-
-Can we find a proposal that is closer to $q^*$? Just above the threshold the normal density is
+The ideal proposal in @fig-is-proposals is not bell-shaped at all: it jumps up at $\gamma$ and then falls away quickly, while half of the shifted bell lies below the threshold, where its samples are wasted. Can we find a proposal that is closer to $q^*$? Just above the threshold the normal density is
 $$
 \varphi(\gamma + t) = \varphi(\gamma)\,e^{-\gamma t - t^2/2},
 $$
@@ -412,7 +408,38 @@ and for large $\gamma$ the factor $e^{-\gamma t}$ falls so fast that $e^{-t^2/2}
 $$
 Y = \gamma + T, \qquad T \text{ exponential with rate } \gamma,
 $$
-which is the third curve in @fig-is-proposals.
+which @fig-is-exponential compares with the ideal proposal.
+
+:::: {#fig-is-exponential}
+
+```{ojs}
+{
+  const gamma = 2
+  const tail = normalTail(gamma)
+  const above = [{x: gamma, exponential: 0, ideal: 0}]
+  for (let k = 0; k <= 300; k++) {
+    const x = gamma + 3 * k / 300
+    above.push({x, exponential: gamma * Math.exp(-gamma * (x - gamma)), ideal: VM.distributions.normalPdf(x, 0, 1) / tail})
+  }
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: 300, marginLeft: 40, marginBottom: 40,
+    x: {domain: [1, 5], label: "x", labelAnchor: "center"},
+    y: {domain: [0, 2.5], label: null},
+    marks: [
+      Plot.line(above, {x: "x", y: "exponential", stroke: chartColors.ok, strokeWidth: 2}),
+      Plot.line(above, {x: "x", y: "ideal", stroke: chartColors.alt, strokeWidth: 2, strokeDasharray: "6,4"})
+    ]
+  }))
+  return VM.ui.staticFigure(chart, {key: [
+    {label: "Shifted exponential", stroke: chartColors.ok, strokeWidth: 2},
+    {label: "Ideal proposal q*", stroke: chartColors.alt, strokeWidth: 2, strokeDasharray: "6,4"}
+  ]})
+}
+```
+
+The shifted exponential and the ideal proposal for $P(Z > 2)$.
+
+::::
 
 ::: {#exr-is-exponential}
 ## An exponential proposal
@@ -723,15 +750,6 @@ At $s = 0.5$ the samples that matter most are far from the origin, where the pro
 
 ::: {.callout-important title="Check the tails of the proposal"}
 If the proposal has much lighter tails than $f \cdot p$, then a few samples get enormous weights, the variance can be infinite, and the standard error cannot be trusted. If the weights are bounded and $\mathbb{E}_p[f(X)^2]$ is finite, then the variance is finite.
-:::
-
-::: {#rem-is-self-normalized .remark}
-## Unnormalized targets
-In [Rejection sampling](../rejection-sampling/#sec-rej-constant) we met target densities that are known only up to a constant, $p = \tilde p/c$ with $c$ unknown. Then the weights $\tilde w = \tilde p/q$ are known only up to the same constant, and we use the ratio
-$$
-\frac{\sum_i f(Y_i)\,\tilde w(Y_i)}{\sum_i \tilde w(Y_i)},
-$$
-in which $c$ cancels. This is *self-normalized* importance sampling. Like [Buffon's estimator](../estimating-pi/#sec-buffon-estimator) it divides by a random quantity, so it is biased in general, with a bias of order $1/N$.
 :::
 
 
