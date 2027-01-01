@@ -352,46 +352,16 @@ b. Show that $\mathbb{E}|M|$ has derivatives of every order. Can its graph have 
 
 So on a finite lattice $\mathbb{E}|M|$ is a smooth function of the temperature. An abrupt change, like iron's at 770 °C, can only appear in the limit $L \to \infty$, and for large $L$ we cannot compute the sum.
 
-### One dimension: the sum can be done {#sec-ising-ring}
-
-In one dimension the sum over $2^n$ configurations can be computed by hand for every $n$, with a trick from linear algebra. Put the $n$ spins on a ring instead of a grid, so that each spin has two neighbors.
-
-::: {#exr-ising-ring}
-## A ring of spins
-Let $\sigma_1, \ldots, \sigma_n$ be spins on a ring, with $\sigma_{n+1} = \sigma_1$, and energy $H(\sigma) = -\sum_{i=1}^n \sigma_i \sigma_{i+1}$. Write $\beta = 1/T$, and let $A$ be the $2 \times 2$ matrix with rows and columns indexed by $+1$ and $-1$ and entries $A(s, s') = e^{\beta s s'}$.
-
-a. Show that the normalizing constant $Z = \sum_\sigma e^{-\beta H(\sigma)}$ is
+::: {#rem-ising-ring .remark}
+## One dimension
+In one dimension the sum can be computed by hand for every size. Put $n$ spins on a ring instead of a grid, so that each spin has two neighbors. Then $Z$ is the trace of the $n$-th power of a $2 \times 2$ matrix, and
 $$
-Z = \sum_\sigma A(\sigma_1, \sigma_2)\,A(\sigma_2, \sigma_3) \cdots A(\sigma_n, \sigma_1) = \text{tr}(A^n).
+Z = \left(2\cosh\tfrac1T\right)^n + \left(2\sinh\tfrac1T\right)^n.
 $$
-b. Find the eigenvalues of $A$ and write $Z$ in closed form.
+A similar computation shows that $\text{Var}(M) \approx e^{2/T}/n$ for large $n$. This tends to $0$ as $n \to \infty$ at every temperature $T > 0$, so a long enough ring is never a magnet.
 :::
 
-So a sum of $2^n$ terms is reduced to the two eigenvalues of a $2 \times 2$ matrix, which is called the *transfer matrix*.
-
-Is a long ring a magnet at a low temperature? To find out, we need to know how strongly the spins are correlated. A computation similar to the one above shows that for large $n$, two spins $k$ sites apart have
-$$
-\mathbb{E}[\sigma_i \sigma_{i+k}] \approx t^k, \qquad t = \tanh \beta.
-$$
-
-::: {#exr-ising-ring-magnet}
-## Is a long ring a magnet?
-Let $M = \frac1n \sum_i \sigma_i$ be the magnetization of a ring of $n$ spins at temperature $T$. Every spin has mean $0$, and for large $n$ two spins $k$ sites apart have $\mathbb{E}[\sigma_i \sigma_{i+k}] \approx t^k$ with $t = \tanh(1/T)$.
-
-a. Show that for large $n$,
-$$
-\text{Var}(M) \approx \frac{1}{n}\cdot\frac{1 + t}{1 - t} = \frac{e^{2/T}}{n}.
-$$
-b. What happens to $M$ as $n \to \infty$ at a fixed temperature? Is there a temperature $T > 0$ below which a long ring stays magnetized?
-:::
-
-If the spins were independent, we would have $\text{Var}(M) = 1/n$. But neighbors tend to agree, and this makes the variance larger, as if we had fewer spins. The same computation applies to any average of correlated samples, and we will need it again when we average along a Markov chain.
-
-::: {.callout-important title="Correlated samples count for less"}
-For large $n$, an average of $n$ samples whose correlations decay like $t^k$ has the variance of an average of only $n\,(1 - t)/(1 + t)$ independent samples.
-:::
-
-On the ring $\text{Var}(M) \to 0$ as $n \to \infty$ at every temperature $T > 0$, so a long enough ring is never a magnet. This computation is due to Ising [@ising1925], who concluded from it that the model has no magnetized phase in any dimension. This turned out to be wrong: Peierls showed that the two-dimensional model does stay magnetized at low temperatures [@peierls1936], and Kramers and Wannier found the temperature at which this stops [@kramers1941]. Onsager then computed $Z$ for large square lattices [@onsager1944], with a transfer matrix of size $2^L \times 2^L$ that adds a whole row of $L$ spins at a time, and Yang derived the magnetization from it [@yang1952]. Their computations are far beyond what we can do here, so we state the result.
+The one-dimensional model was solved by Ising [@ising1925], who concluded that the model has no magnetized phase in any dimension. This turned out to be wrong: Peierls showed that the two-dimensional model does stay magnetized at low temperatures [@peierls1936], and Kramers and Wannier found the temperature at which this stops [@kramers1941]. Onsager then computed $Z$ for large square lattices [@onsager1944], and Yang derived the magnetization from it [@yang1952]. Their computations are far beyond what we can do here, so we state the result.
 
 ::: {#thm-ising-onsager}
 ## Onsager, Yang
@@ -792,20 +762,24 @@ b. How many times larger must $L$ be to halve $\mathbb{E}|M|$?
 c. Estimate the $L$ for which $\mathbb{E}|M|$ at $T_c$ falls below $0.1$. How many spins does that lattice have?
 :::
 
-So at $T_c$ we would need about $10^{16}$ spins to bring $\mathbb{E}|M|$ below $0.1$, which is far more than we can simulate.
-
 Let us go back to the bars in @fig-ising-transition. Every point uses the same number of sweeps, but the bars are much longer near $T_c$ than at low and high temperatures. Why are the estimates less precise there?
 
 
 ## Correlated samples {#sec-ising-correlated}
 
-The estimate $\hat m_N$ is an average of $N$ values of $|M|$, but these values are not independent: a sweep changes the lattice only partly, so the magnetization after one sweep is close to the magnetization before it. On the [ring](#sec-ising-ring) it was the spins along the ring that were correlated, and here it is the samples along the run.
+The estimate $\hat m_N$ is an average of $N$ values of $|M|$, but these values are not independent: a sweep changes the lattice only partly, so the magnetization after one sweep is close to the magnetization before it.
 
 In [Metropolis--Hastings](../metropolis-hastings/#def-mh-ess) we saw what this costs. Let $s^2$ be the variance of $|M|$ under $\pi$, and let $\rho_k$ be the correlation between the values of $|M|$ at two sweeps $k$ apart, once the chain has reached its stationary distribution. Then for large $N$,
 $$
 \text{Var}(\hat m_N) \approx \frac{s^2\,\tau}{N}, \qquad \tau = 1 + 2\sum_{k=1}^{\infty} \rho_k .
 $$
-The number $\tau$ is the *integrated autocorrelation time*, and $N/\tau$ is the *effective sample size*: it takes $\tau$ sweeps to produce one independent sample's worth of information. When $\rho_k = \rho^k$, this is the same computation as for the ring, with $\tau = (1 + \rho)/(1 - \rho)$.
+The number $\tau$ is the *integrated autocorrelation time*, and $N/\tau$ is the *effective sample size*.
+
+::: {.callout-important title="Correlated samples count for less"}
+For large $N$, an average of $N$ samples with autocorrelation time $\tau$ has the variance of an average of only $N/\tau$ independent samples.
+:::
+
+In other words, it takes $\tau$ sweeps to produce one independent sample's worth of information. For example, if $\rho_k = \rho^k$ for some $0 \le \rho < 1$, then summing the geometric series gives $\tau = (1 + \rho)/(1 - \rho)$.
 
 ::: {#exr-ising-tau}
 ## The price of correlation
@@ -959,7 +933,7 @@ So the cluster is a connected set of equal spins that grows from a random site. 
 
 ::: {#exr-ising-wolff}
 ## Growing and flipping a cluster
-Let $\sigma$ be a configuration, $C$ a connected set of sites whose spins are equal in $\sigma$, and $\sigma'$ the configuration $\sigma$ with every spin of $C$ flipped. Among the bonds that join a site of $C$ to a site outside $C$, let $a$ be the number whose two spins agree in $\sigma$, and $b$ the number whose two spins disagree. Write $q(\sigma \to \sigma')$ for the probability that a Wolff step (@def-ising-wolff) started at $\sigma$ grows exactly the cluster $C$.
+Let $\sigma$ be a configuration, $C$ a connected set of sites whose spins are equal in $\sigma$, and $\sigma'$ the configuration $\sigma$ with every spin of $C$ flipped. Among the bonds that join a site of $C$ to a site outside $C$, let $a$ be the number whose two spins agree in $\sigma$, and $b$ the number whose two spins disagree. @fig-ising-cluster shows an example. Write $q(\sigma \to \sigma')$ for the probability that a Wolff step (@def-ising-wolff) started at $\sigma$ grows exactly the cluster $C$.
 
 a. Show that $H(\sigma') - H(\sigma) = 2(a - b)$.
 b. For the step to stop at $C$, the neighbor across each of the $a$ agreeing bonds must not be added. Show that this contributes a factor $(1 - p)^a$ to $q(\sigma \to \sigma')$. What is the corresponding factor in $q(\sigma' \to \sigma)$?
@@ -968,6 +942,92 @@ $$
 \frac{q(\sigma \to \sigma')}{q(\sigma' \to \sigma)} = (1 - p)^{a - b}.
 $$
 :::
+
+:::: {#fig-ising-cluster}
+
+```{ojs}
+{
+  // Part of a lattice, row by row from the top: C an up spin of the cluster,
+  // U any other up spin, D a down spin.
+  const rows = [
+    "DUDDUDD",
+    "UUCDDUD",
+    "DCCCUUD",
+    "DDCCDUU",
+    "UDDUDDU"
+  ]
+  const nRows = rows.length, nCols = rows[0].length
+  const sites = {C: [], U: [], D: []}
+  const faint = [], agree = [], disagree = []
+
+  // Sorts the bond between two sites: inside or outside the cluster, or
+  // across its boundary, where the two spins agree (C and U) or not (C and D).
+  function addBond(i, j, i2, j2) {
+    const pair = rows[i][j] + rows[i2][j2]
+    const bond = {x1: j, y1: nRows - 1 - i, x2: j2, y2: nRows - 1 - i2}
+    if (pair === "CU" || pair === "UC") {
+      agree.push(bond)
+    } else if (pair === "CD" || pair === "DC") {
+      disagree.push(bond)
+    } else {
+      faint.push(bond)
+    }
+  }
+  for (let i = 0; i < nRows; i++) {
+    for (let j = 0; j < nCols; j++) {
+      sites[rows[i][j]].push({x: j, y: nRows - 1 - i})
+      if (j + 1 < nCols) addBond(i, j, i, j + 1)
+      if (i + 1 < nRows) addBond(i, j, i + 1, j)
+    }
+  }
+  // Half bonds at the edges: the lattice goes on.
+  for (let i = 0; i < nRows; i++) {
+    faint.push({x1: -0.5, y1: i, x2: 0, y2: i})
+    faint.push({x1: nCols - 1, y1: i, x2: nCols - 0.5, y2: i})
+  }
+  for (let j = 0; j < nCols; j++) {
+    faint.push({x1: j, y1: -0.5, x2: j, y2: 0})
+    faint.push({x1: j, y1: nRows - 1, x2: j, y2: nRows - 0.5})
+  }
+
+  // The same scale on both axes.
+  const w = Math.min(width, 440)
+  const margin = 8
+  const unit = (w - 2 * margin) / nCols
+  const r = 0.2 * unit
+  const ends = {x1: "x1", y1: "y1", x2: "x2", y2: "y2"}
+  const agreeStyle = {stroke: chartColors.ink, strokeWidth: 3.5}
+  const disagreeStyle = {stroke: chartColors.warn, strokeWidth: 3, strokeDasharray: "4,4"}
+  const downStyle = {fill: chartColors.halo, stroke: chartColors.muted, strokeWidth: 1.5}
+
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width: w, height: 2 * margin + unit * nRows,
+    marginTop: margin, marginBottom: margin, marginLeft: margin, marginRight: margin,
+    grid: false,
+    x: {domain: [-0.5, nCols - 0.5], axis: null},
+    y: {domain: [-0.5, nRows - 0.5], axis: null},
+    marks: [
+      Plot.link(faint, {...ends, stroke: VM.plotting.alpha(chartColors.muted, 0.4), strokeWidth: 1}),
+      Plot.link(disagree, {...ends, ...disagreeStyle}),
+      Plot.link(agree, {...ends, ...agreeStyle}),
+      Plot.dot(sites.D, {x: "x", y: "y", r, ...downStyle}),
+      Plot.dot(sites.U, {x: "x", y: "y", r, fill: chartColors.fn}),
+      Plot.dot(sites.C, {x: "x", y: "y", r, fill: chartColors.alt})
+    ]
+  }))
+  return VM.ui.staticFigure(chart, {key: [
+    {label: "up, in C", mark: "dot", r: 5, fill: chartColors.alt},
+    {label: "up, not in C", mark: "dot", r: 5, fill: chartColors.fn},
+    {label: "down", mark: "dot", r: 5, ...downStyle},
+    {label: "spins agree (a)", mark: "line", ...agreeStyle},
+    {label: "spins disagree (b)", mark: "line", ...disagreeStyle}
+  ]})
+}
+```
+
+A cluster $C$ and the bonds on its boundary.
+
+::::
 
 Now we treat the Wolff step as the proposal of a [Metropolis--Hastings chain](../metropolis-hastings/#def-mh-hastings), which accepts it with probability
 $$
@@ -1154,7 +1214,7 @@ So the choice of the chain can matter much more than the number of samples. Wolf
 ## Summary
 
 - In [The model](#sec-ising-model) we met the Boltzmann distribution on the $2^n$ configurations of a lattice of spins. At a high temperature the spins are nearly independent coin flips, and at a low temperature nearly all of them agree.
-- In [Why not add it all up?](#sec-ising-sum) we saw that the sum over configurations is out of reach beyond a few dozen spins, that $\mathbb{E}[M] = 0$ by symmetry, so that we measure order by $\mathbb{E}|M|$, and that there is no abrupt change on a finite lattice. On a [ring](#sec-ising-ring) a $2 \times 2$ matrix does the sum, and on the infinite square lattice Onsager and Yang give the magnetization and the critical temperature $T_c \approx 2.269$.
+- In [Why not add it all up?](#sec-ising-sum) we saw that the sum over configurations is out of reach beyond a few dozen spins, that $\mathbb{E}[M] = 0$ by symmetry, so that we measure order by $\mathbb{E}|M|$, and that there is no abrupt change on a finite lattice. On the infinite square lattice, the theorem of Onsager and Yang gives the magnetization and the critical temperature $T_c \approx 2.269$.
 - In [Sampling one spin at a time](#sec-ising-sampling) we saw that Gibbs and Metropolis updates need only the energy change of one flip, which involves four neighbors and not $Z$. We also saw a chain get [stuck on one side](#sec-ising-stuck) of a symmetric distribution and report a wrong value of $\mathbb{E}[M]$ without any warning.
 - In [The phase transition](#sec-ising-transition) we estimated $\mathbb{E}|M|$ across temperatures and lattice sizes. Away from $T_c$ the estimates are close to Yang's curve on a large lattice, while at $T_c$ they approach it very slowly, like $L^{-1/8}$.
 - In [Correlated samples](#sec-ising-correlated) we saw that $N$ sweeps are worth $N/\tau$ independent samples, and that at $T_c$ the autocorrelation time of single-spin chains grows like $L^{2.17}$. This is critical slowing down.
