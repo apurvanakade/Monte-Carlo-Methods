@@ -123,7 +123,7 @@ test('ballFraction: V_d / 2^d against the known volumes', () => {
   for (let k = 2; k <= 10; k++) factorial *= k
   const p20 = Math.PI ** 10 / factorial / 2 ** 20
   assert.ok(Math.abs(ballFraction(20) / p20 - 1) < 1e-12)
-  // The opening paragraph's number: about 40 million proposals per sample.
+  // The number of exr-mh-rejection-ball: about 40 million proposals per sample.
   assert.ok(Math.abs(1 / ballFraction(20) - 4.06e7) < 1e5)
 })
 
