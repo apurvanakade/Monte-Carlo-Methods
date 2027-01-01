@@ -9,9 +9,15 @@ execute:
 This chapter is being rewritten in a question-first format and is currently being reviewed.
 :::
 
-A sensor reports the position of a moving object once a second, and each reading is off by about a metre. The object wanders: between two readings it moves by about a metre, in a direction we do not know. After fifty readings, how well do we know where the object is *now*? The latest reading alone is off by a metre. Averaging all fifty is no use, because the old readings say where the object used to be. It turns out that the best possible guess is off by about $0.79$ metres, and behind this number sits the golden ratio!
+In the [last chapter](../stochastic-equations/) we simulated a random process that we could watch. In practice we often cannot watch it: all we have are measurements, which come with errors of their own. How do we find out where the process is?
 
-For this model the best guess can be computed exactly. But change the model a little, say let the sensor measure the square of the position, and the exact answer is gone. In this chapter we build a Monte Carlo method that handles both models, the *particle filter*. It keeps a cloud of weighted guesses, called particles, and updates the cloud each time a reading arrives. We build it out of importance sampling, watch the first attempt fail, and find the one extra step that repairs it.
+For example, suppose that an object moves along a line, and let $X_t$ be its position in metres after $t$ seconds. It starts at $X_0 = 0$ and takes a random step every second, and after each step a sensor reports its position with a random error:
+$$
+X_t = X_{t-1} + V_t, \qquad Y_t = X_t + W_t.
+$$
+Here $V_t$ and $W_t$ are independent standard normal random variables, so a typical step and a typical sensor error are both about a metre. After fifty readings $Y_1, \ldots, Y_{50}$, how well do we know where the object is *now*? The latest reading alone is off by about a metre. Averaging all fifty readings is not a good idea, because the old readings say where the object used to be. Is there a better way to combine them?
+
+For this model the best guess can be computed exactly, and we will start with that computation. But if we change the model a little, for example if the sensor measures the square of the position, then the exact computation breaks down. In this chapter we build a Monte Carlo method that handles both models, the *particle filter*.
 
 
 ```{ojs}
@@ -50,20 +56,22 @@ Let us first say precisely what the problem is. There is a *state* $X_t$ that ch
 
 ::: {#def-pf-model}
 ## State-space model
-A *state-space model* consists of hidden states $X_0, X_1, X_2, \ldots$ and observations $Y_1, Y_2, \ldots$ such that the initial state $X_0$ has density $\mu(x_0)$, each state $X_t$ depends on the past only through $X_{t-1}$, with *transition density* $f(x_t \mid x_{t-1})$, and each observation $Y_t$ depends on everything else only through $X_t$, with density $g(y_t \mid x_t)$, called the *likelihood*.
+A *state-space model* consists of hidden states $X_0, X_1, X_2, \ldots$ and observations $Y_1, Y_2, \ldots$ with the following properties. The initial state $X_0$ has density $\mu(x_0)$. Each state $X_t$ depends on the past only through $X_{t-1}$, with *transition density* $f(x_t \mid x_{t-1})$. Each observation $Y_t$ depends on everything else only through $X_t$, with density $g(y_t \mid x_t)$, called the *likelihood*.
 :::
 
 In other words, the joint density of the states and the observations up to time $t$ is the product
 $$
 p(x_{0:t}, y_{1:t}) = \mu(x_0)\prod_{s=1}^{t} f(x_s \mid x_{s-1})\, g(y_s \mid x_s),
 $$
-where $x_{0:t}$ is short for $(x_0, x_1, \ldots, x_t)$ and $y_{1:t}$ for $(y_1, \ldots, y_t)$. Our opening question is the simplest example. We call it the *random-walk model*: the object starts at $X_0 = 0$, and for $t \ge 1$
+where $x_{0:t}$ is short for $(x_0, x_1, \ldots, x_t)$ and $y_{1:t}$ for $(y_1, \ldots, y_t)$.
+
+The moving object of the introduction is the simplest example. We call it the *random-walk model*: the object starts at $X_0 = 0$, and for $t \ge 1$
 $$
 X_t = X_{t-1} + V_t, \qquad Y_t = X_t + W_t,
 $$ {#eq-pf-walk}
-where the steps $V_t \sim \mathcal{N}(0, q)$ and the sensor errors $W_t \sim \mathcal{N}(0, r)$ are all independent. The opening question has $q = r = 1$.
+where the steps $V_t \sim \mathcal{N}(0, q)$ and the sensor errors $W_t \sim \mathcal{N}(0, r)$ are all independent. In the introduction we had $q = r = 1$.
 
-What we are after is the *filtering distribution*, the conditional distribution of the current state given every observation so far. We write its density as
+We would like to know the *filtering distribution*, which is the conditional distribution of the current state given every observation so far. We write its density as
 $$
 \pi_t(x_t) = p(x_t \mid y_{1:t}).
 $$
@@ -75,12 +83,11 @@ The weather $X_t$ on day $t$ is either sunny or rainy. A sunny day is followed b
 
 a. Show that $P(X_1 = \text{rainy}) = 0.4$ too.
 b. On day 1 the ground is wet. Use Bayes' rule to find $P(X_1 = \text{rainy} \mid Y_1 = \text{wet})$.
-c. Before looking at the ground on day 2, find $P(X_2 = \text{rainy} \mid Y_1 = \text{wet})$. Which property of the model do you use?
-d. On day 2 the ground is wet again. Find $P(X_2 = \text{rainy} \mid Y_1 = \text{wet}, Y_2 = \text{wet})$. Which property of the model do you use this time?
-e. In (b) to (d) you alternated between two operations. Describe each of them in one sentence.
+c. Before looking at the ground on day 2, find $P(X_2 = \text{rainy} \mid Y_1 = \text{wet})$.
+d. On day 2 the ground is wet again. Find $P(X_2 = \text{rainy} \mid Y_1 = \text{wet}, Y_2 = \text{wet})$.
 :::
 
-You should find that the probability of rain goes from $0.4$ to $16/19 \approx 0.84$ after one wet day, drops back to about $0.62$ when we predict a day ahead, and rises to $118/127 \approx 0.93$ after the second wet day. The two operations are called *predict* and *update*, and they work in the same way for any state-space model.
+In this exercise we alternated between two operations. In (a) and (c) we used the transition probabilities to move one day ahead, before seeing the new observation. This is called the *predict* step. In (b) and (d) we used Bayes' rule to take the new observation into account. This is called the *update* step. The two steps work in the same way for any state-space model.
 
 ::: {#exr-pf-recursion}
 ## Predict and update
@@ -96,19 +103,18 @@ $$
 \pi_t(x_t) = \frac{g(y_t \mid x_t)\,\pi_{t \mid t-1}(x_t)}{\int g(y_t \mid x)\,\pi_{t \mid t-1}(x)\,dx}.
 $$
 Where do you use the assumption on the observations?
-c. Once $\pi_t$ is known, are the observations $y_1, \ldots, y_t$ needed again to compute $\pi_{t+1}$?
 :::
 
 ::: {.callout-important title="Predict, then update"}
 The filtering distribution at time $t$ is computed from the one at time $t-1$ and the new observation alone. First we push it through the dynamics, which is an integral against $f$. Then we multiply by the likelihood $g$ and normalize, which is another integral.
 :::
 
-So filtering comes down to two integrals per time step. For the weather they were sums of two terms. When the state is continuous, can we still compute them?
+So the old observations are never needed again, and filtering comes down to two integrals per time step. For the weather they were sums of two terms. When the state is continuous, can we still compute them?
 
 
 ## The Kalman filter {#sec-pf-kalman}
 
-For the random-walk model (@eq-pf-walk) we can, because every distribution in sight is normal, and a normal distribution is described by just two numbers.
+For the random-walk model (@eq-pf-walk) we can. The reason is that the filtering distribution is normal at every step, and a normal distribution is described by just two numbers, its mean and its variance. The next exercise finds how these two numbers change when a new reading arrives.
 
 ::: {#exr-pf-kalman}
 ## The Kalman filter
@@ -119,36 +125,73 @@ b. *Update.* Multiply the $\mathcal{N}(m, P^-)$ density by the likelihood $\exp\
 $$
 \frac{1}{P'} = \frac{1}{P^-} + \frac{1}{r}, \qquad m' = m + K\,(y_t - m), \qquad K = \frac{P^-}{P^- + r}.
 $$
-c. The reciprocal of a variance is called a *precision*. State the first formula in (b) in words. What is $m'$ when $r \to 0$? When $r \to \infty$?
-d. Show that $P' = K r = (1 - K)\,P^-$. Conclude that $P'$ is smaller than both $P^-$ and $r$.
-e. Which of the numbers $m'$, $P'$ and $K$ depend on the observations?
 :::
 
-The number $K$ is called the *Kalman gain*, and the recursion of @exr-pf-kalman is the *Kalman filter* [@kalman1960]. The new mean moves from the old mean $m$ toward the reading $y_t$ by the fraction $K$, which is large when we trust the sensor more than our prediction. Notice that the variance $P'$ does not depend on the readings at all! So we can tell how accurate the filter will be before the sensor is even switched on, and this is how we answer the question we started with.
+This recursion is the *Kalman filter* [@kalman1960]. The number $K$ is called the *Kalman gain*: the new mean moves from the old mean $m$ toward the reading $y_t$ by the fraction $K$ of the distance between them. Let us see what the formulas say.
+
+::: {#exr-pf-gain}
+## The Kalman gain
+Let $m'$, $P'$ and $K$ be the new mean, the new variance and the gain of @exr-pf-kalman (b), where $P^-$ is the variance of the prediction and $r$ is the variance of the sensor error.
+
+a. What is $m'$ in the limit $r \to 0$ of a perfect sensor? What is it in the limit $r \to \infty$ of a useless one?
+b. Show that $P' = K r = (1 - K)\,P^-$. Conclude that $P'$ is smaller than both $P^-$ and $r$.
+c. Which of the numbers $m'$, $P'$ and $K$ depend on the observations?
+:::
+
+So the variance $P'$ does not depend on the readings at all! This means that we can tell how accurate the filter will be before the sensor is even switched on, and so we can answer the question we started with.
 
 ::: {#exr-pf-golden}
-## Fibonacci and the golden ratio
-Take $q = r = 1$ in the random-walk model, with $X_0 = 0$ known. Let $P_t$ be the variance of $X_t$ given $y_{1:t}$, so that $P_0 = 0$, and let $K_t$ be the Kalman gain used at step $t$ (@exr-pf-kalman).
+## Where is the object now?
+Take $q = r = 1$ in the random-walk model, with $X_0 = 0$ known. Let $P_t$ be the variance of $X_t$ given $y_{1:t}$, so that $P_0 = 0$.
 
-a. Compute $P_1, P_2, P_3$ and $K_1, K_2, K_3$ as fractions. Do you recognize the numbers?
-b. Show that $P_t = \dfrac{P_{t-1} + 1}{P_{t-1} + 2}$. Let $F_0 = 0, F_1 = 1, F_2 = 1, F_3 = 2, \ldots$ be the Fibonacci numbers. Show by induction that $P_t = F_{2t}/F_{2t+1}$.
-c. Find the limit $P_\infty$ of $P_t$ by solving $P = (P+1)/(P+2)$, and express it through the golden ratio $\varphi = (1 + \sqrt 5)/2$.
-d. After fifty readings, what is the standard deviation of $X_{50}$ given all of them? Compare it with the standard deviation of the last reading alone.
-e. From which $t$ on is $P_t$ within $0.001$ of $P_\infty$?
+a. Use @exr-pf-kalman to show that
+$$
+P_t = \frac{P_{t-1} + 1}{P_{t-1} + 2}.
+$$
+b. Compute $P_1, P_2, P_3$ and $P_4$ as fractions.
+c. Suppose that $P_t$ converges to a limit $P_\infty$. Find $P_\infty$ by solving $P = (P+1)/(P+2)$.
+d. After fifty readings, what is approximately the standard deviation of $X_{50}$ given all of them? Compare it with the standard deviation of the error of the last reading alone.
 :::
 
-You should find the gains $\tfrac12, \tfrac35, \tfrac{8}{13}, \ldots$, ratios of Fibonacci numbers, which converge to $P_\infty = 1/\varphi \approx 0.618$. So the best guess is off by $\sqrt{0.618} \approx 0.79$ metres, against $1$ metre for the last reading alone. Notice also how quickly the limit is reached: from the fourth reading on, the variance is within $0.001$ of it. So fifty readings tell us hardly more about the present than five do.
+The variances settle down after only a few readings, so fifty readings tell us hardly more about the present than five do.
+
+In (c) we had to suppose that the limit exists. To prove it, look again at the fractions in (b). Have you seen these numbers before?
+
+::: {#exr-pf-fibonacci}
+## A pattern in the fractions
+Let $P_t$ be the variances of @exr-pf-golden, so that $P_0 = 0$ and $P_t = (P_{t-1} + 1)/(P_{t-1} + 2)$. Let $F_0 = 0, F_1 = 1, F_2 = 1, F_3 = 2, \ldots$ be the Fibonacci numbers, with $F_{n+1} = F_n + F_{n-1}$.
+
+a. Show by induction that $P_t = F_{2t}/F_{2t+1}$.
+b. The ratios $F_{n+1}/F_n$ converge to the golden ratio $\varphi = (1 + \sqrt 5)/2$. Use this to show that $P_t$ converges, and check that the limit is the $P_\infty$ you found in @exr-pf-golden (c).
+:::
+
+For other values of $q$ and $r$ the variances also settle to a limit, which tells us how good the filter is with a better or a worse sensor.
+
+::: {#exr-pf-steady}
+## Precise and poor sensors
+In the random-walk model with step variance $q$ and sensor variance $r$, the variance $P_t$ of $X_t$ given $y_{1:t}$ converges to a limit $P_\infty$, which solves
+$$
+P = \frac{(P + q)\,r}{P + q + r}.
+$$
+
+a. Find $P_\infty$.
+b. Find a simple approximation of $P_\infty$ for a precise sensor, with $r$ much smaller than $q$, and for a poor sensor, with $r$ much larger than $q$.
+:::
+
+Once the variance has settled, so has the gain $K$, and the filter becomes very simple: $m_t = m_{t-1} + K\,(y_t - m_{t-1})$ with a constant $K$. What does it do with the old readings?
 
 ::: {#exr-pf-forget}
-## The filter forgets
-Take the random-walk model with step variance $q$ and sensor variance $r$, and let $P_\infty$ be the limit of the variances $P_t$ of @exr-pf-golden, now for general $q$ and $r$.
+## The weight of an old reading
+Suppose the gain has settled to a constant $K$, so that the mean $m_t$ of the filter obeys
+$$
+m_t = (1 - K)\,m_{t-1} + K\,y_t.
+$$
 
-a. Find $P_\infty$ by solving $P = \dfrac{(P + q)\,r}{P + q + r}$. How does it behave as $r \to 0$? As $r \to \infty$?
-b. Once the gain has settled to a constant $K$, the filter's mean obeys $m_t = (1 - K)\,m_{t-1} + K\,y_t$. What weight does $m_t$ give to the reading $y_{t-k}$ from $k$ steps ago?
-c. For $q = r = 1$, how far back is the first reading whose weight is below $1\%$?
+a. What weight does $m_t$ give to the reading $y_{t-k}$ from $k$ steps ago?
+b. Take $q = r = 1$, and find $K$ from @exr-pf-gain (b) and @exr-pf-golden (c). How many steps ago is the first reading whose weight is below $1\%$?
 :::
 
-You should find $P_\infty = \tfrac12\big(\sqrt{q^2 + 4qr} - q\big)$, which is about $r$ for a precise sensor and about $\sqrt{qr}$ for a poor one. The weight of an old reading falls geometrically, by the factor $1 - K \approx 0.38$ per step when $q = r = 1$, so a reading from five steps ago already counts for less than $1\%$. This is why averaging all fifty readings was a bad idea: the filter is an average too, but one that forgets. @fig-pf-kalman shows it at work.
+So the filter is an average of the readings too, but one that forgets: the weight of a reading falls geometrically with its age. This is what the plain average of all fifty readings was missing. @fig-pf-kalman shows the filter at work.
 
 :::: {#fig-pf-kalman}
 
@@ -187,19 +230,27 @@ The Kalman filter on the random-walk model with $q = r = 1$.
 
 ::::
 
-So is the filtering problem solved? Only for this model, and others like it. The computation in @exr-pf-kalman worked because the dynamics were linear and the noise was normal, so that a normal density stayed normal under both predict and update. Suppose instead that the sensor measures the square of the position, $Y_t = X_t^2/20 + W_t$. Then the likelihood, as a function of $x$, has two bumps, one near $+\sqrt{20\,y_t}$ and one near $-\sqrt{20\,y_t}$, and its product with a normal density is no longer normal. After a few steps no finite list of numbers describes $\pi_t$.
+So is the filtering problem solved? Only for this model and others like it. The computation in @exr-pf-kalman worked because the dynamics were linear and the noise was normal, so that a normal density stayed normal under both predict and update. Suppose instead that the sensor measures the square of the position,
+$$
+Y_t = \frac{X_t^2}{20} + W_t.
+$$
+Then the likelihood, as a function of $x$, is no longer the exponential of a quadratic, and so its product with a normal density is not normal. We can still write down the two integrals of @exr-pf-recursion, but we have no formula for them.
 
-We could fall back on a grid: store $\pi_t$ at $m$ points and compute the two integrals of @exr-pf-recursion by the midpoint rule. For a single coordinate this works well. But the state of an object moving in space has three coordinates of position and three of velocity, and we know what a grid costs in six dimensions: the [curse of dimensionality](../estimating-integrals/#sec-int-curse) turns $m = 100$ points per axis into $10^{12}$ points. So let us try random points instead.
+We could compute them on a grid instead, by storing $\pi_t$ at $m$ points and using the midpoint rule. For a single coordinate this works well. But the state of an object moving in space has three coordinates of position and three of velocity, and we know what a grid costs in six dimensions: the [curse of dimensionality](../estimating-integrals/#sec-int-curse) turns $m = 100$ points per axis into $10^{12}$ points. So let us try random points instead.
 
 
 ## Importance sampling over paths {#sec-pf-sis}
 
-The [Monte Carlo principle](../estimating-pi/) asks us to write what we want as an expectation and to average over samples. What we want is $\mathbb{E}[\varphi(X_t) \mid y_{1:t}]$ for some function $\varphi$, for instance the conditional mean, with $\varphi(x) = x$. We cannot sample from $\pi_t$, since we do not even have a formula for it. But there is something we can sample very easily: a path $X_0, X_1, \ldots, X_t$ of the model itself, drawn step by step from $\mu$ and $f$ without looking at the observations.
+The [Monte Carlo principle](../estimating-pi/) asks us to write what we want as an expectation and to average over samples. Here we want
+$$
+\mathbb{E}[\varphi(X_t) \mid y_{1:t}]
+$$
+for some function $\varphi$, for instance the conditional mean, with $\varphi(x) = x$. We cannot sample from $\pi_t$, since we do not even have a formula for it. But there is something we can sample very easily: a path $X_0, X_1, \ldots, X_t$ of the model itself, drawn step by step from $\mu$ and $f$ without looking at the observations.
 
-Recall [importance sampling](../importance-sampling/): to average over a target density $p$ using samples drawn from another density $q$, we give each sample $x$ the weight $p(x)/q(x)$. Here the target is the distribution of the path given the observations, and the samples come from the distribution of the path alone. Their ratio is easy to find.
+Recall [importance sampling](../importance-sampling/): to average over a target density $p$ using samples drawn from another density $q$, we give each sample $x$ the weight $p(x)/q(x)$. Here the target is the distribution of the path given the observations, and the samples come from the distribution of the path alone. The next exercise finds their ratio.
 
 ::: {#exr-pf-weights}
-## Weights are likelihoods
+## The weight of a path
 Consider a state-space model (@def-pf-model) with likelihood $g(y_t \mid x_t)$. Write $p(x_{0:t})$ for the density of a path of the model and $p(y_{1:t})$ for the density of the observations.
 
 a. Show that
@@ -207,20 +258,24 @@ $$
 p(x_{0:t} \mid y_{1:t}) = \frac{p(x_{0:t})\,\prod_{s=1}^{t} g(y_s \mid x_s)}{p(y_{1:t})}.
 $$
 b. Let $X_{0:t}$ be a path drawn from the model, and let $\tilde w_t = \prod_{s=1}^{t} g(y_s \mid X_s)$. Show that $\mathbb{E}[\tilde w_t] = p(y_{1:t})$, where the observations are held fixed and the expectation is over the path.
-c. Show that $\tilde w_t = \tilde w_{t-1}\,g(y_t \mid X_t)$. How much work does a new observation cost for $N$ paths? Do we need to store the old observations, or the old states?
+c. Show that $\tilde w_t = \tilde w_{t-1}\,g(y_t \mid X_t)$. When a new observation arrives, which numbers do we need to have stored for each path in order to update its weight?
 :::
 
 So the weight of a path is the product of the likelihoods of the observations along it, up to the constant $p(y_{1:t})$ that we do not know. By part (b), the average of the weights estimates this constant, and so we can get rid of it by dividing each weight by the sum of all of them.
 
 ::: {#def-pf-sis}
 ## Sequential importance sampling
-Draw $N$ paths $X^i_{0:t}$, $i = 1, \ldots, N$, independently from the model. Give path $i$ the weight $\tilde w^i_t = \tilde w^i_{t-1}\, g(y_t \mid X^i_t)$, starting from $\tilde w^i_0 = 1$, and normalize: $w^i_t = \tilde w^i_t \big/ \sum_{j} \tilde w^j_t$. Estimate $\mathbb{E}[\varphi(X_t) \mid y_{1:t}]$ by
+Draw $N$ paths $X^i_{0:t}$, $i = 1, \ldots, N$, independently from the model. Give path $i$ the weight
+$$
+\tilde w^i_t = \tilde w^i_{t-1}\, g(y_t \mid X^i_t), \qquad \tilde w^i_0 = 1,
+$$
+and normalize: $w^i_t = \tilde w^i_t \big/ \sum_{j} \tilde w^j_t$. Estimate $\mathbb{E}[\varphi(X_t) \mid y_{1:t}]$ by
 $$
 \hat\varphi_t = \sum_{i=1}^{N} w^i_t\, \varphi(X^i_t).
 $$
 :::
 
-The points $X^i_t$ are called *particles*. Notice that the estimator divides by a random sum, just as [Buffon's estimator](../estimating-pi/#sec-buffon-estimator) divided by a random count. So it is biased, and as there the bias is of order $1/N$ and negligible next to the standard error. The serious trouble lies elsewhere. Every path was drawn without looking at the data, and so the weights have to do all of the work. Are they up to it?
+The points $X^i_t$ are called *particles*. The estimator divides by a random sum, just as [Buffon's estimator](../estimating-pi/#sec-buffon-estimator) divided by a random count. So it is biased, but for large $N$ the bias is of order $1/N$ and negligible next to the standard error. There is a more serious problem. Every path was drawn without looking at the data, so only the weights know about the observations. What happens to the weights as more and more observations arrive?
 
 ### The effective sample size {#sec-pf-ess}
 
@@ -232,10 +287,10 @@ Let $w_1, \ldots, w_N$ be fixed nonnegative weights with $\sum_i w_i = 1$, and l
 
 a. Compute $\text{Var}\big(\sum_i w_i Z_i\big)$.
 b. The plain average of $n$ of the $Z_i$ has variance $\sigma^2/n$. For which $n$ do the two variances agree?
-c. Call your answer to (b) $N_{\text{eff}}$. Show that $1 \le N_{\text{eff}} \le N$. For which weights is each bound attained?
-d. Suppose $k$ of the weights equal $1/k$ and the rest are zero. What is $N_{\text{eff}}$?
-e. Let $c^2 = \frac1N \sum_i (N w_i - 1)^2$ be the variance of the rescaled weights $N w_i$, whose mean is 1. Show that $N_{\text{eff}} = N/(1 + c^2)$.
+c. Suppose $k$ of the weights equal $1/k$ and the rest are zero. What is your answer to (b) in this case?
 :::
+
+Your answer to (b) is the effective sample size that we met in [Importance sampling](../importance-sampling/#sec-is-fails), written for weights whose sum is 1.
 
 ::: {#def-pf-ess}
 ## Effective sample size
@@ -249,7 +304,7 @@ $$
 A weighted sample is worth about $1/\sum_i w_i^2$ equally weighted samples: $N$ of them when the weights are equal, and one when a single particle has all of the weight.
 :::
 
-This number, due to @kong1994, will follow us through the rest of the chapter. In a filter the weights are not independent of the particles, so $N_{\text{eff}}$ is a diagnostic and not an exact variance, but it is the diagnostic everyone uses. How much of it does a single observation cost?
+In a filter the weights are not independent of the particles, so $N_{\text{eff}}$ [@kong1994] is only a rough measure of the variance, but it is the one that is used in practice. How much does it drop when a single observation arrives?
 
 ::: {#exr-pf-rho}
 ## One observation
@@ -263,16 +318,24 @@ b. Show that $\mathbb{E}[g(X)]$ is the $\mathcal{N}(m, s^2 + r)$ density at $y$.
 $$
 \rho = \frac{s^2 + r}{\sqrt{r\,(2s^2 + r)}}\;\exp\!\left(\frac{(y-m)^2}{s^2 + r} - \frac{(y-m)^2}{2s^2 + r}\right).
 $$
-c. Take $s^2 = r = 1$ and $y = m$, an observation exactly where the particles expected it. What fraction of the particles is the weighted sample worth?
-d. Keep $y = m$ and $s^2 = 1$, and let $r \to 0$. How does $\rho$ grow? Is a more precise sensor good or bad for the weights?
-e. Take $s^2 = r = 1$ again and $y - m = 3$. What fraction is the sample worth now?
 :::
 
-You should find $\rho = 2/\sqrt 3 \approx 1.15$ in (c), so that an observation right where we expected it already costs 13% of the sample. A surprising observation costs far more: in (e), $\rho \approx 5.2$, and four particles in five are wasted. And (d) says that $\rho$ grows like $s/\sqrt{2r}$ as the sensor gets more precise. A better sensor makes the weights *worse*! This is not as strange as it sounds: a precise reading rules out nearly all of the particles, which were placed without knowing it. We will come back to this in [the last section](#sec-pf-limits).
+So one observation leaves us with a fraction $1/\rho$ of the sample. Let us see how large this fraction is when the observation is expected, when it is surprising, and when it is very precise.
+
+::: {#exr-pf-rho-values}
+## Three kinds of observations
+Let $\rho$ be the ratio of @exr-pf-rho (b), for particles from $\mathcal{N}(m, s^2)$ and an observation $y$ from a sensor with variance $r$.
+
+a. Take $s^2 = r = 1$ and $y = m$, an observation exactly where the particles expected it. What fraction $1/\rho$ of the particles is the weighted sample worth?
+b. Take $s^2 = r = 1$ and $y - m = 3$. What fraction is the sample worth now?
+c. Take $s^2 = 1$ and $y = m$, and let $r \to 0$. How does $\rho$ grow?
+:::
+
+Part (c) says that a more precise sensor makes the weights *worse*! This is not as strange as it sounds: a precise reading rules out nearly all of the particles, because they were placed without knowing it. We will come back to this in [the last section](#sec-pf-limits).
 
 ### Weights that multiply {#sec-pf-degeneracy}
 
-One observation costs a factor $\rho$, and by @exr-pf-weights (c) the weights are multiplied by a new factor at every step. @fig-pf-sis shows what happens: it runs sequential importance sampling with $N = 1000$ paths on the data of @fig-pf-kalman. For this model we can also compute the limit of $N_{\text{eff}}/N$ as $N \to \infty$ exactly, since the expectations in $\rho$ are Gaussian integrals over the whole path.
+By @exr-pf-weights (c), the weights are multiplied by a new factor at every step. What does this do to the effective sample size? @fig-pf-sis runs sequential importance sampling with $N = 1000$ paths on the data of @fig-pf-kalman. For this model we can also compute the limit of $N_{\text{eff}}/N$ as $N \to \infty$ exactly, since the expectations in $\rho$ are Gaussian integrals over the whole path. The dashed curve shows $N = 1000$ times this limit.
 
 ```{ojs}
 //| output: false
@@ -328,26 +391,34 @@ The effective sample size of sequential importance sampling.
 ::::
 
 ::: {#exr-pf-collapse}
-## Exponential collapse
+## How fast does the sample shrink?
 In @fig-pf-sis, *Shrinks per step* is the factor $c$ by which the effective sample size falls at each step, on average, when $N$ is large.
 
-a. Starting from $N = 1000$ paths and losing the factor $c$ at every step, after how many steps is the effective sample size below 10? Below 1?
-b. The effective sample size computed from the 1000 paths themselves follows the limit for a few steps and then stays above it: *ESS at t = 10* is still about 10. The sample can only compare the weights of the paths it has. Which paths is it not counting?
-c. How many paths would it take to have an effective sample size of 100 at $t = 50$? At $10^9$ paths a second, how long would the computation run?
-d. By @exr-pf-ess (c) the effective sample size cannot fall below 1, and the simulated curve flattens there. What is the estimate $\hat\varphi_t$ then? Why is it a poor one?
-e. Compare (c) with the cost $\rho^d$ of a [product integrand](../estimating-integrals/#sec-int-constant) in $d$ dimensions. What plays the role of the dimension here?
+a. Starting from $N = 1000$ paths and losing the factor $c$ at every step, after how many steps is the effective sample size below 10?
+b. How many paths would it take to have an effective sample size of 100 at $t = 50$? At $10^9$ paths a second, how long would the computation run?
+c. For a [product integrand](../estimating-integrals/#sec-int-constant) in $d$ dimensions, the number of points we needed grew like $\rho^d$. What plays the role of the dimension $d$ here, and what plays the role of $\rho$?
 :::
-
-You should find that a thousand paths are worth fewer than ten after 7 steps and less than one after 11. The sample's own count is more optimistic, and it is the one that is wrong: the heaviest paths are so rare that a thousand draws are unlikely to contain one, and a sample cannot weigh paths it never drew. So a low effective sample size is a reliable warning, but a comfortable one is not a guarantee. Keeping a hundred effective paths alive for fifty steps would take about $10^{17}$ of them, a few years of computing for a problem the Kalman filter solves with fifty steps of arithmetic. Once the effective sample size is down to 1, the estimate is the endpoint of a single path that was drawn without looking at the data, and so its distance from the exact filter in @fig-pf-sis is more than a metre, more than the error of a single reading.
 
 ::: {.callout-important title="Time is a dimension"}
 Importance sampling over paths of length $t$ is importance sampling in $t$ dimensions. The weights are products of $t$ factors, the effective sample size falls geometrically in $t$, and the number of paths needed grows exponentially in $t$.
 :::
 
+What does the estimate look like after the weights have collapsed?
+
+::: {#exr-pf-collapse-estimate}
+## The estimate after the collapse
+In @fig-pf-sis, the effective sample size of the 1000 paths is close to 1 at $t = 50$.
+
+a. What does this say about the normalized weights $w^i_{50}$? What, approximately, is the estimate $\hat\varphi_{50} = \sum_i w^i_{50}\,\varphi(X^i_{50})$?
+b. *RMS to exact* is the typical distance from the weighted mean of the particles to the mean of the Kalman filter. Use (a) to explain why it is larger than $\sqrt r = 1$, the typical error of a single reading.
+:::
+
+Notice also that after the first few steps the effective sample size of the 1000 paths stays above the dashed curve. The heaviest paths are so rare that a thousand draws are unlikely to contain one, and the sample knows nothing about the weights of paths it never drew. So a low effective sample size is a reliable warning, but a high one is not a guarantee.
+
 
 ## Resampling {#sec-pf-resampling}
 
-Where exactly does the effort go? At time $t$ most of the paths have a weight near zero, since the data ruled them out long ago, and yet at each step we dutifully move every one of them and multiply its weight by one more factor. Meanwhile the few paths that the data support get no more attention than the rest. Can we move the effort to where the weight is? The idea is to throw away the light particles and put copies of the heavy ones in their place.
+At time $t$ most of the paths have a weight near zero, since the observations have ruled them out, and yet at each step we move every one of them and update its weight. The few paths that the observations support get no more attention than the rest. Can we move the effort to where the weight is? The idea is to throw away the light particles and put copies of the heavy ones in their place.
 
 ::: {.callout-important title="The particle filter principle"}
 Carry a weighted sample of the current state forward one observation at a time: move the particles, reweight them by the new observation, and resample them, so that the heavy particles multiply and the light ones die out.
@@ -357,13 +428,19 @@ The simplest way to resample is to draw from the particles themselves, with thei
 
 ::: {#def-pf-resampling}
 ## Multinomial resampling
-Given particles $x^1, \ldots, x^N$ with normalized weights $w_1, \ldots, w_N$, draw indices $A_1, \ldots, A_N$ independently with $P(A_k = i) = w_i$, and replace the weighted particles by $\tilde x^k = x^{A_k}$, $k = 1, \ldots, N$, each with weight $1/N$. The number $O_i$ of indices equal to $i$ is the number of *offspring* of particle $i$.
+Given particles $x^1, \ldots, x^N$ with normalized weights $w_1, \ldots, w_N$, draw indices $A_1, \ldots, A_N$ independently with $P(A_k = i) = w_i$, and replace the weighted particles by
+$$
+\tilde x^k = x^{A_k}, \qquad k = 1, \ldots, N,
+$$
+each with weight $1/N$.
 :::
 
-The copies of a heavy particle are identical at first, but at the next step each one moves independently, and so they spread out again around a place that the data support. Before we rely on this, we should ask what resampling does to the estimate we already have.
+The number $O_i$ of indices equal to $i$ is called the number of *offspring* of particle $i$.
+
+The copies of a heavy particle are identical at first, but at the next step each one moves independently, and so they spread out again around a place that the observations support. Before we rely on this, we should ask what resampling does to the estimate we already have.
 
 ::: {#exr-pf-resample-variance}
-## Resampling adds noise
+## Before and after resampling
 Let $x^1, \ldots, x^N$ be particles with normalized weights $w_1, \ldots, w_N$, and let $\tilde x^1, \ldots, \tilde x^N$ be the result of multinomial resampling (@def-pf-resampling). For a function $\varphi$, compare the estimates before and after:
 $$
 \hat\varphi = \sum_{i=1}^{N} w_i\,\varphi(x^i), \qquad \tilde\varphi = \frac1N\sum_{k=1}^{N} \varphi(\tilde x^k).
@@ -371,28 +448,25 @@ $$
 
 a. What is the distribution of the number of offspring $O_i$ of particle $i$? What is its mean?
 b. Treat the particles and weights as fixed. Show that $\mathbb{E}[\tilde\varphi] = \hat\varphi$.
-c. Still with the particles and weights fixed, show that $\text{Var}(\tilde\varphi) = \frac1N\Big(\sum_i w_i\,\varphi(x^i)^2 - \hat\varphi^{\,2}\Big)$.
-d. Now let the particles and weights be random too. Use the [law of total variance](../probability-review/) to show that $\text{Var}(\tilde\varphi) \ge \text{Var}(\hat\varphi)$.
-e. Should a filter report its estimate before or after it resamples?
+c. Now let the particles and weights be random too. Use (b) and the [law of total variance](../probability-review/#exr-pr-total-variance) to show that $\text{Var}(\tilde\varphi) \ge \text{Var}(\hat\varphi)$.
 :::
 
-You should find that resampling leaves the estimate right on average and makes its variance larger, never smaller. We have seen this before from the other side. In [Estimating integrals](../estimating-integrals/#sec-int-compare) we replaced a random variable by its conditional expectation and the variance went down. Here $\hat\varphi$ is the conditional expectation of $\tilde\varphi$, and we are replacing it by the noisier $\tilde\varphi$: resampling is that trick, [Rao-Blackwellization](../rao-blackwell/), run backwards! So it cannot help the estimate at the present time, and a filter should always report $\hat\varphi$, computed before resampling. Resampling is an investment in the *future*: it pays off at the next steps, when the copies have moved apart.
+So resampling can only add variance to the estimate. We have seen this before from the other side. In [Estimating integrals](../estimating-integrals/#sec-int-compare) we replaced a random variable by its conditional expectation, and the variance went down. Here $\hat\varphi$ is the conditional expectation of $\tilde\varphi$ given the particles and their weights, and we are replacing it by the noisier $\tilde\varphi$: this is [Rao-Blackwellization](../rao-blackwell/) run backwards! A filter should therefore report $\hat\varphi$, computed before resampling. We resample for the sake of the *next* steps, when the copies have moved apart and the weights are more equal than they would have been.
 
-How much does the investment cost?
+Resampling also loses some of the particles. How many?
 
 ::: {#exr-pf-resample-loss}
-## Who survives?
+## How many particles survive?
 Apply multinomial resampling (@def-pf-resampling) to $N$ particles with normalized weights $w_1, \ldots, w_N$.
 
 a. Show that particle $i$ has no offspring with probability $(1 - w_i)^N$.
-b. Suppose the weights are all equal. What fraction of the particles is lost, for large $N$?
-c. Write the expected number of distinct particles that survive, for general weights. Evaluate it for $N = 1000$ equal weights.
-d. Pick two of the new particles, $\tilde x^k$ and $\tilde x^l$ with $k \ne l$. Show that they are copies of the same old particle with probability $\sum_i w_i^2$. Where have you seen this number?
+b. Find the expected number of distinct particles that survive, in terms of the weights.
+c. Suppose the weights are all equal. What fraction of the particles survives, for large $N$? How many is this for $N = 1000$?
 :::
 
-You should find that with equal weights a fraction $1/e \approx 37\%$ of the particles is lost, although there was nothing to repair! The same number appears in the [bootstrap](../bootstrap-method/), where a resample of a data set leaves out about 37% of the data points, and the filter we are building is called the *bootstrap filter* after its resampling step. Part (d) gives the effective sample size a second meaning: two particles share a parent with probability $1/N_{\text{eff}}$.
+With equal weights, multinomial resampling is the same as drawing a resample of a data set in the [bootstrap](../bootstrap-method/), which is where the filter we are building, the *bootstrap filter*, gets its name. It loses particles even though there was nothing to repair.
 
-Can we resample with less noise? The offspring numbers must average $N w_i$ for the estimate to stay right on average, but they need not be binomial.
+Can we resample with less noise? The number of offspring $O_i$ must have mean $N w_i$ for the estimate to stay right on average, but it does not have to be binomial.
 
 ::: {#def-pf-systematic}
 ## Systematic resampling
@@ -404,12 +478,12 @@ Lay the weights end to end on $[0, 1)$, so that particle $i$ owns an interval of
 In systematic resampling (@def-pf-systematic), let $O_i$ be the number of offspring of a particle whose weight is $w_i$.
 
 a. Show that $O_i$ is either $\lfloor N w_i \rfloor$ or $\lceil N w_i \rceil$.
-b. Show that $\mathbb{E}[O_i] = N w_i$, so that part (b) of @exr-pf-resample-variance still holds.
-c. Use (a) and (b) to show that $\text{Var}(O_i) \le \tfrac14$. Compare with the variance of $O_i$ in multinomial resampling when $w_i = 1/N$.
+b. Show that $\mathbb{E}[O_i] = N w_i$. Conclude that $\mathbb{E}[\tilde\varphi] = \hat\varphi$ for fixed particles and weights, as in @exr-pf-resample-variance (b).
+c. Use (a) and (b) to show that $\text{Var}(O_i) \le \tfrac14$. Compare with the variance of $O_i$ in multinomial resampling when $w_i = 1/N$ and $N$ is large.
 d. What does systematic resampling do when the weights are all equal?
 :::
 
-The app below resamples $N$ particles both ways and counts how many particles got $0, 1, 2, \ldots$ offspring. With *Weights* on *Equal* you can check your answers to @exr-pf-resample-loss (c) and @exr-pf-systematic (d). The other two options take the weights that $N$ particles from $\mathcal{N}(0, 1)$ get from one observation at $y = 0$, as in @exr-pf-rho, with sensor variance $r = 1$ and $r = 0.04$.
+The app below resamples $N$ particles both ways and shows what share of the particles got $0, 1, 2, \ldots$ offspring. The weights are either all equal, or the ones that $N$ particles from $\mathcal{N}(0, 1)$ get from one observation at $y = 0$, as in @exr-pf-rho, with sensor variance $r = 1$ or $r = 0.04$.
 
 ```{ojs}
 //| output: false
@@ -571,28 +645,36 @@ rsUrlSync = VM.ui.syncUrlParams({rs_w: [rsWeightChoice.key, "equal"], rs_n: [rsN
 
 ::: {#exr-pf-resample-app}
 ## Resampling in the app
-a. In [the app](#resample-app), leave *Weights* on *Equal* and $N = 1000$, and click *Resample again* a few times. Do *Kept, multinomial* and *Kept, systematic* agree with your answers to @exr-pf-resample-loss (c) and @exr-pf-systematic (d)?
-b. Switch *Weights* to *After a sharp reading*. Now both schemes lose most of the particles. Is this a defect of resampling? Compare *Kept, systematic* with *ESS before*.
+a. In [the app](#resample-app), leave *Weights* on *Equal* and $N = 1000$, and click *Resample again* a few times. Compare *Kept, multinomial* with your answer to @exr-pf-resample-loss (c), and *Kept, systematic* with your answer to @exr-pf-systematic (d).
+b. Open [the app](?rs_w=sharp#resample-app) with *Weights* on *After a sharp reading*. Compare *Kept, multinomial* and *Kept, systematic* with *ESS before*. Why do both schemes lose most of the particles here?
 :::
 
 ::: {#rem-pf-genealogy .remark}
 ## The family tree
-Follow the particles of a filter back in time through their parents. By @exr-pf-resample-loss (d), at each resampling any two lines of descent merge with probability $1/N_{\text{eff}}$, so far enough back all $N$ particles descend from a single ancestor. The particles at time $t$ are therefore a good sample of the present state $X_t$, but their histories are a poor sample of the past. Estimating past states from later observations, which is called *smoothing*, needs more than the filter itself [@doucet2011].
+Two particles drawn in multinomial resampling are copies of the same old particle with probability $\sum_i w_i^2 = 1/N_{\text{eff}}$. So if we follow the particles of a filter back in time through their parents, their lines of descent merge, and far enough back they all descend from very few ancestors. The particles at time $t$ are therefore a good sample of the present state $X_t$, but their histories are a poor sample of the past. Estimating past states from later observations is called *smoothing*, and it needs other methods [@doucet2011].
 :::
 
 
 ## The bootstrap filter {#sec-pf-bootstrap}
 
-We now have all the pieces. Resampling is noisy (@exr-pf-resample-variance), so we do it only when the weights have become unequal enough to need it, and the usual rule is to resample when the effective sample size has fallen below half the number of particles [@liu1998].
+We can now put the pieces together. Resampling adds noise (@exr-pf-resample-variance), so we do it only when the weights have become unequal enough to need it. The usual rule is to resample when the effective sample size has fallen below half the number of particles [@liu1998].
 
 ::: {#def-pf-bootstrap}
 ## The bootstrap filter
-Start with particles $X^i_0 \sim \mu$, $i = 1, \ldots, N$, with weights $w^i_0 = 1/N$. When the observation $y_t$ arrives, *move* each particle by the model, $X^i_t \sim f(\,\cdot \mid X^i_{t-1})$, and *reweight* it by the likelihood, $w^i_t \propto w^i_{t-1}\, g(y_t \mid X^i_t)$, normalized to sum to 1. Estimate $\mathbb{E}[\varphi(X_t) \mid y_{1:t}]$ by $\hat\varphi_t = \sum_i w^i_t\,\varphi(X^i_t)$. Then, if $N_{\text{eff}} = 1/\sum_i (w^i_t)^2$ is below $N/2$, *resample* the particles and reset every weight to $1/N$.
+Start with particles $X^i_0 \sim \mu$, $i = 1, \ldots, N$, with weights $w^i_0 = 1/N$. When the observation $y_t$ arrives, *move* each particle by the model and *reweight* it by the likelihood,
+$$
+X^i_t \sim f(\,\cdot \mid X^i_{t-1}), \qquad w^i_t \propto w^i_{t-1}\, g(y_t \mid X^i_t),
+$$
+with the weights normalized to sum to 1. Estimate $\mathbb{E}[\varphi(X_t) \mid y_{1:t}]$ by
+$$
+\hat\varphi_t = \sum_{i=1}^{N} w^i_t\,\varphi(X^i_t).
+$$
+Then, if $N_{\text{eff}} = 1/\sum_i (w^i_t)^2$ is below $N/2$, *resample* the particles and reset every weight to $1/N$.
 :::
 
-This is the filter of @gordon1993. Compare it with the recursion of @exr-pf-recursion: moving the particles is the predict step, with the integral against $f$ replaced by one random draw per particle, and reweighting is the update step, with the normalizing integral replaced by the sum of the weights. Notice also what the filter asks of the model: we must be able to *simulate* a step of the dynamics and to *evaluate* the likelihood, and nothing else. No linearity, no normal distributions.
+In its original form [@gordon1993] the filter resamples at every step. Compare it with the recursion of @exr-pf-recursion. Moving the particles is the predict step, with the integral against $f$ replaced by one random draw per particle. Reweighting is the update step, with the normalizing integral replaced by the sum of the weights. Notice also how little the filter asks of the model: we must be able to *simulate* a step of the dynamics and to *evaluate* the likelihood. The dynamics need not be linear, and the noise need not be normal.
 
-Before we take the filter to a model that needs it, let us test it where we know the answer. The app below runs it on the random-walk model with $q = 1$, next to the Kalman filter. Each particle is drawn with an area proportional to its weight. The lower chart shows the effective sample size at each step, before any resampling, with a <span class="vm-swatch vm-swatch-alt">red</span> dot at each step where the filter then resampled.
+Before we take the filter to a model that needs it, let us test it where we know the answer. The app below runs it on the random-walk model with $q = 1$, next to the Kalman filter. Each particle is drawn with an area proportional to its weight. The lower chart shows the effective sample size at each step, with a <span class="vm-swatch vm-swatch-alt">red</span> dot where the filter resampled.
 
 ```{ojs}
 //| output: false
@@ -855,18 +937,26 @@ pfUrlSync = VM.ui.syncUrlParams({
 
 ::: {#exr-pf-app}
 ## Watching the filter
-[The app](#pf-app) runs the bootstrap filter (@def-pf-bootstrap) on the random-walk model with step variance $q = 1$ and sensor variance $r$, for 50 steps. *RMS to exact* is the root mean square, over the 50 steps, of the difference between the particle mean and the Kalman filter's mean, and *RMS to truth* is the same for the difference between the particle mean and the true state.
+[The app](#pf-app) runs the bootstrap filter (@def-pf-bootstrap) for 50 steps on the random-walk model with step variance $q = 1$ and sensor variance $r$. *RMS to truth* is the typical distance from the particle mean to the true state, and *RMS to exact* is the typical distance from the particle mean to the mean of the Kalman filter.
 
-a. Leave $N = 500$, *Sensor error* $\sqrt r = 1$ and *Resample* on *When ESS < N/2*. Use @exr-pf-golden to predict *RMS to truth*, and compare. Could more particles bring it down?
-b. Set *Resample* to *Never*. What happens to the particles, to the effective sample size and to the two errors? Around which step does the particle mean leave the Kalman filter's band?
-c. Go back to *When ESS < N/2*. Predict the ratio of *RMS to exact* at $N = 100$ to its value at $N = 2000$, if the filter has the Monte Carlo rate. Then measure it.
-d. Set *Sensor error* to $0.2$. What happens to *Mean ESS / N* and to *Resampled*? Explain it with @exr-pf-rho (d).
-e. Set *Sensor error* to $3$, and compare *When ESS < N/2* with *Every step*. How often does the first rule resample? Does *RMS to exact* change much?
+a. Leave $N = 500$, *Sensor error* $\sqrt r = 1$ and *Resample* on *When ESS < N/2*. Use @exr-pf-golden (d) to predict *RMS to truth*, and compare. How much does it change when you increase $N$ to 2000?
+b. Open [the app](?pf_rs=never#pf-app) with *Resample* set to *Never*. What happens to the particles, to the effective sample size and to *RMS to exact*?
+c. Go back to *When ESS < N/2*. If the error of the filter falls like $N^{-1/2}$, what should be the ratio of *RMS to exact* at $N = 100$ to its value at $N = 2000$? Compare with the ratio in the app.
 :::
 
-You should find that the particle filter does about as well as the Kalman filter: its error against the truth is close to $0.79$, and no number of particles can bring it lower, because that part of the error belongs to the problem and not to the method. What the particles control is the distance to the exact filter, and it falls by a factor of about $\sqrt{20} \approx 4.5$ when $N$ goes from 100 to 2000. With *Never* we are back to sequential importance sampling: the particles fan out like the random walks they are, the weight collects on one of them, and the estimate drifts away.
+So the error of the filter has two parts. The distance from the true state to the exact filter belongs to the problem, and no number of particles can reduce it. The distance from the exact filter to the particle mean belongs to the method, and this is the part that falls as $N$ grows.
 
-So the error of the filter seems to fall like $N^{-1/2}$, as for every Monte Carlo method so far. But our earlier arguments do not apply: after resampling the particles are no longer independent, since many of them are copies of one another. That the rate survives is a theorem.
+The best time to resample depends on the sensor.
+
+::: {#exr-pf-app-sensor}
+## Precise and poor sensors in the app
+[The app](#pf-app) runs the bootstrap filter on the random-walk model with $q = 1$ and sensor variance $r$.
+
+a. Compare [a precise sensor](?pf_sd=0.2#pf-app), with *Sensor error* $0.2$, to *Sensor error* $1$. What happens to *Mean ESS / N* and to *Resampled*? Explain this with @exr-pf-rho-values (c).
+b. Now take [a poor sensor](?pf_sd=3#pf-app), with *Sensor error* $3$, and compare *When ESS < N/2* with *Every step*. How many times does each of them resample? Click *New data* a few times: does resampling at every step make *RMS to exact* clearly smaller?
+:::
+
+In the app the distance to the exact filter seems to fall like $N^{-1/2}$, as it would for an average of independent samples. But our earlier arguments do not apply here: after resampling the particles are no longer independent, since many of them are copies of one another. That the rate survives is a theorem.
 
 ::: {#thm-pf-convergence}
 ## Convergence of the bootstrap filter
@@ -876,7 +966,7 @@ $$
 $$
 :::
 
-This is proved in @crisan2002; see also @delmoral2004 and @chopin2020. The constant $C_t$ may grow with $t$ in general. But for models that forget their past quickly enough, in the sense of @exr-pf-forget, it can be bounded for all $t$ at once [@delmoral2004], so that the filter can run forever with a fixed number of particles. Compare this with the exponential growth of @exr-pf-collapse! @fig-pf-rate measures the error of the particle mean against the Kalman filter on the data of @fig-pf-kalman, with and without resampling.
+This is proved in @crisan2002; see also @delmoral2004 and @chopin2020. In general the constant $C_t$ may grow with $t$. But for models that forget their past quickly enough, as the Kalman filter did in @exr-pf-forget, it can be bounded for all $t$ at once [@delmoral2004], so that the filter can run for as long as we like with a fixed number of particles. Compare this with the exponential growth of @exr-pf-collapse! @fig-pf-rate measures the error of the particle mean against the Kalman filter on the data of @fig-pf-kalman, with and without resampling, over 20 runs for each $N$.
 
 ```{ojs}
 //| output: false
@@ -924,26 +1014,28 @@ VM.plotting.convergencePlot(Plot, {series: pfRateSeries, references: [{label: "N
 
 </div>
 
-Distance from the particle mean to the Kalman filter's mean: the RMS over 20 runs, and the band holding the middle 80% of runs.
+Distance from the particle mean to the Kalman filter's mean: the RMS error, and the band holding the middle 80% of the runs.
 
 ::::
 
 ::: {#exr-pf-rate}
-## The rate
-a. Compare the fitted order of the bootstrap filter in @fig-pf-rate with @thm-pf-convergence. The figure uses $\varphi(x) = x$, which is not bounded. Does the rate seem to care?
-b. Suppose the error without resampling fell like $N^{-1/2}$ too. Using *Error ratio*, how many times more paths would it then need to match the bootstrap filter at $N = 1000$?
-c. Now use the fitted order of *No resampling* in place of $1/2$ in (b). How many times more paths is it now?
-:::
+## With and without resampling
+@fig-pf-rate estimates the conditional mean, so $\varphi(x) = x$. This function is not bounded, and so @thm-pf-convergence does not apply to it directly.
 
-You should find that resampling is worth a factor of about 25 in accuracy at $N = 1000$. At the Monte Carlo rate that would already mean several hundred times more paths, and at the rate the figure actually shows for paths without resampling, an order of about $0.2$, it means millions of times more.
+a. Compare the fitted order of the bootstrap filter in @fig-pf-rate with the rate in @thm-pf-convergence.
+b. Suppose that without resampling the error falls like $N^{-\alpha}$, where $\alpha$ is the fitted order of *No resampling*. *Error ratio* is the error without resampling divided by the error of the bootstrap filter, both at $N = 1000$. How many times more paths would we need without resampling to match the bootstrap filter at $N = 1000$?
+:::
 
 ### A nonlinear model {#sec-pf-nonlinear}
 
-Now we can return to the kind of model that defeated the Kalman filter. A standard test [@gordon1993; @kitagawa1996] is
+Now we can return to the kind of model that the Kalman filter could not handle. A standard test [@gordon1993; @kitagawa1996] is
 $$
-X_t = \frac{X_{t-1}}{2} + \frac{25\,X_{t-1}}{1 + X_{t-1}^2} + 8\cos(1.2\,t) + V_t, \qquad Y_t = \frac{X_t^2}{20} + W_t,
+\begin{aligned}
+X_t &= \frac{X_{t-1}}{2} + \frac{25\,X_{t-1}}{1 + X_{t-1}^2} + 8\cos(1.2\,t) + V_t, \\
+Y_t &= \frac{X_t^2}{20} + W_t,
+\end{aligned}
 $$ {#eq-pf-benchmark}
-with $X_0 \sim \mathcal{N}(0, 10)$, $V_t \sim \mathcal{N}(0, 10)$ and $W_t \sim \mathcal{N}(0, 1)$. The dynamics are far from linear, and the sensor sees only the square of the state. The bootstrap filter does not mind: we simulate the first equation to move the particles, and we evaluate the $\mathcal{N}(x^2/20, 1)$ density at $y_t$ to weight them. @fig-pf-nonlinear shows one run with $N = 1000$ particles, drawn as in the app, each with an area proportional to its weight.
+with $X_0 \sim \mathcal{N}(0, 10)$, $V_t \sim \mathcal{N}(0, 10)$ and $W_t \sim \mathcal{N}(0, 1)$. The dynamics are far from linear, and the sensor sees only the square of the state. But the bootstrap filter needs no changes: we simulate the first equation to move the particles, and we evaluate the $\mathcal{N}(x^2/20, 1)$ density at $y_t$ to weight them. @fig-pf-nonlinear shows one run with $N = 1000$ particles, each drawn with an area proportional to its weight.
 
 ```{ojs}
 //| output: false
@@ -1016,51 +1108,72 @@ The bootstrap filter on the nonlinear model (@eq-pf-benchmark).
 ::::
 
 ::: {#exr-pf-bimodal}
-## Two answers at once
+## Observing a square
 In the model (@eq-pf-benchmark), the observation is $Y_t = X_t^2/20 + W_t$ with $W_t \sim \mathcal{N}(0, 1)$.
 
-a. Suppose $y_t = 5$. Sketch the likelihood $g(5 \mid x)$ as a function of $x$. Where are its peaks? Could a normal density in $x$ describe it?
-b. In @fig-pf-nonlinear the cloud of particles often splits into two branches, mirror images of each other. Why? Which term of the dynamics eventually tells the two branches apart?
-c. When the cloud has two branches of similar weight, where is the particle mean? Is it a good guess for $X_t$? What would you report instead?
-d. *RMS error of |X|* is much smaller than *RMS error of X*. What does the filter know well, and what does it not know?
+a. Suppose $y_t = 5$. Sketch the likelihood $g(5 \mid x)$ as a function of $x$. Where are its peaks?
+b. In @fig-pf-nonlinear the cloud of particles often splits into two branches, which are nearly mirror images of each other. Use (a) to explain why.
+c. Show that $\dfrac{x}{2} + \dfrac{25\,x}{1 + x^2}$ is an odd function of $x$. Which term of the dynamics treats the two branches differently, so that the observations can eventually tell them apart?
 :::
 
-You should find that the filter knows the *size* of the state to within about $1.2$, while the state itself swings between $-20$ and $20$. What it often does not know is the sign, and at those times the cloud has two branches and the mean falls between them, where the state almost never is. No single normal distribution can say "near $10$ or near $-10$", and so no Kalman filter can either. The particle cloud says it without effort. Notice also that the *filter* is not wrong at such times: the data really do not determine the sign. A filtering distribution is the answer, and the mean is only one summary of it.
+@fig-pf-nonlinear also shows the particle mean. Is it a good guess for the state when the cloud has two branches?
+
+::: {#exr-pf-sign}
+## The mean of two branches
+Consider the bootstrap filter of @fig-pf-nonlinear, for the model (@eq-pf-benchmark).
+
+a. Suppose that half of the weight is on particles near $10$ and the other half on particles near $-10$. What is the particle mean? Is the state likely to be there?
+b. *RMS error of X* is the typical distance from the particle mean to the true state $X_t$, and *RMS error of |X|* is the same for the estimate of $|X_t|$. Compare the two. What does the filter know well about the state, and what does it often not know?
+:::
+
+Notice that the filter is not wrong at such times: the observations really do not determine the sign of the state. The answer to a filtering problem is a whole distribution, and the mean is only one summary of it. A normal distribution has a single peak, so no Kalman filter can say "near $10$ or near $-10$", but a cloud of particles can.
 
 
 ## Where the bootstrap filter struggles {#sec-pf-limits}
 
-Resampling cured the collapse of the weights over time. But the cost $\rho$ of a single observation (@exr-pf-rho) is still there at every step, and there are two ways for it to become large.
+Resampling stops the weights from collapsing over time. But every observation still costs us the factor $\rho$ of @exr-pf-rho, and there are two ways for this factor to become large.
 
 ### Sharp observations and better proposals {#sec-pf-proposal}
 
-The first we have met already, in @exr-pf-rho (d) and @exr-pf-app (d): a precise sensor. The bootstrap filter moves its particles blindly, by the dynamics alone, and only then looks at the reading. When the reading is sharp, most particles have landed in the wrong place.
+The first way is a precise sensor, as we saw in @exr-pf-rho-values (c) and @exr-pf-app-sensor (a). The bootstrap filter moves its particles by the dynamics alone, and only then looks at the reading. When the reading is precise, most of the particles have moved to places that it rules out.
 
-Importance sampling leaves us free to move the particles in any way we like, as long as the weights correct for it. Suppose we draw $X^i_t$ from a *proposal* density $q(x_t \mid X^i_{t-1}, y_t)$, which is allowed to look at the new reading. Then the weight picks up the usual ratio of target to proposal,
+Importance sampling leaves us free to move the particles in any way we like, as long as the weights correct for it. Suppose we draw $X^i_t$ from a *proposal* density $q(x_t \mid X^i_{t-1}, y_t)$, which is allowed to look at the new reading. Then the weight is multiplied by the usual ratio of target to proposal,
 $$
 w^i_t \;\propto\; w^i_{t-1}\;\frac{g(y_t \mid X^i_t)\, f(X^i_t \mid X^i_{t-1})}{q(X^i_t \mid X^i_{t-1}, y_t)},
 $$
-and the bootstrap filter is the case $q = f$. Which proposal is best? The weights are least unequal when the ratio does not depend on where the particle lands at all, which happens for
+and the bootstrap filter is the case $q = f$. Which proposal is best? We would like the weights to be as equal as possible, so let us look for a proposal for which the ratio does not depend on where the particle lands. This means that $q(x_t \mid x_{t-1}, y_t)$ has to be proportional to $g(y_t \mid x_t)\, f(x_t \mid x_{t-1})$ as a function of $x_t$.
+
+::: {#def-pf-optimal}
+## The optimal proposal
+The *optimal proposal* is the conditional density of $X_t$ given $X_{t-1} = x_{t-1}$ and $Y_t = y_t$,
 $$
 q^\star(x_t \mid x_{t-1}, y_t) = \frac{g(y_t \mid x_t)\, f(x_t \mid x_{t-1})}{p(y_t \mid x_{t-1})}, \qquad p(y_t \mid x_{t-1}) = \int g(y_t \mid x)\, f(x \mid x_{t-1})\,dx.
 $$
-This is the conditional density of $X_t$ given both $X_{t-1}$ and $y_t$, and it is called the *optimal proposal* [@doucet2000]. With it the weight is multiplied by $p(y_t \mid X^i_{t-1})$. In most models we cannot use it, because we can neither sample from $q^\star$ nor compute the integral. In the random-walk model we can do both.
-
-::: {#exr-pf-optimal}
-## The optimal proposal
-In the random-walk model, $X_t = X_{t-1} + V_t$ and $Y_t = X_t + W_t$ with $V_t \sim \mathcal{N}(0, q)$ and $W_t \sim \mathcal{N}(0, r)$. A particle sits at $X_{t-1} = x$, and the reading $y_t = y$ arrives.
-
-a. Use @exr-pf-kalman (b), with the $\mathcal{N}(x, q)$ distribution of $X_t$ given $X_{t-1} = x$ in place of the predictive distribution, to show that the optimal proposal $q^\star$ is normal with mean $\dfrac{r\,x + q\,y}{q + r}$ and variance $\dfrac{qr}{q + r}$. Where does the particle go when $r \to 0$?
-b. Show that the weight factor $p(y \mid x)$ is the $\mathcal{N}(x, q + r)$ density at $y$.
-c. Suppose the particles at time $t - 1$ are i.i.d. $\mathcal{N}(m, P)$ with equal weights, and that $y = m$. Use the formula of @exr-pf-rho (b), with suitable values in place of $s^2$ and $r$, to find the ratio $\rho$ for the bootstrap proposal and for the optimal proposal.
-d. Take $q = 1$ and $P = r$, which is roughly where a precise sensor leaves the filter (@exr-pf-forget). What happens to the two ratios as $r \to 0$?
 :::
 
-You should find
-$$
-\rho_{\text{bootstrap}} = \frac{P + q + r}{\sqrt{r\,(2P + 2q + r)}}, \qquad \rho_{\text{optimal}} = \frac{P + q + r}{\sqrt{(q + r)(2P + q + r)}}.
-$$
-As $r \to 0$ the first grows without bound, like $1/\sqrt{2r}$, while the second tends to 1: with the optimal proposal, a precise sensor is good news again. Notice that part (a) is a Kalman update carried out separately for each particle. @fig-pf-proposal compares the two proposals in simulation. The curves are the average of $1/\rho$ over the readings the filter can expect, computed in closed form as in @exr-pf-rho.
+With this proposal [@doucet2000] the weight of particle $i$ is multiplied by $p(y_t \mid X^i_{t-1})$. In most models we cannot use it, because we can neither sample from $q^\star$ nor compute the integral. In the random-walk model we can do both.
+
+::: {#exr-pf-optimal}
+## The optimal proposal for a random walk
+In the random-walk model, $X_t = X_{t-1} + V_t$ and $Y_t = X_t + W_t$ with $V_t \sim \mathcal{N}(0, q)$ and $W_t \sim \mathcal{N}(0, r)$. A particle sits at $X_{t-1} = x$, and the reading $y_t = y$ arrives.
+
+a. Use @exr-pf-kalman (b), with the $\mathcal{N}(x, q)$ distribution of $X_t$ given $X_{t-1} = x$ in place of the $\mathcal{N}(m, P^-)$ distribution, to show that the optimal proposal $q^\star$ (@def-pf-optimal) is normal with mean $\dfrac{r\,x + q\,y}{q + r}$ and variance $\dfrac{qr}{q + r}$.
+b. Where does the particle go when $r \to 0$?
+c. Show that the weight factor $p(y \mid x)$ is the $\mathcal{N}(x, q + r)$ density at $y$.
+:::
+
+The weights are still not all equal, since $p(y \mid x)$ depends on where the particle was before. How much better are they than the weights of the bootstrap filter?
+
+::: {#exr-pf-optimal-ratio}
+## Comparing the two proposals
+In the random-walk model with step variance $q$ and sensor variance $r$, suppose that the particles at time $t - 1$ are i.i.d. $\mathcal{N}(m, P)$ with equal weights, and that the reading is $y_t = m$.
+
+a. For the bootstrap filter, the particles are i.i.d. $\mathcal{N}(m, P + q)$ when they are weighted by the $\mathcal{N}(x, r)$ density at $y_t$. Use @exr-pf-rho (b) to find the ratio $\rho$.
+b. For the optimal proposal, the weight is the $\mathcal{N}(x, q + r)$ density at $y_t$, where $x$ is the position of the particle at time $t - 1$. Find the ratio $\rho$ in this case.
+c. Take $q = 1$ and $P = r$, which is roughly the variance that a precise sensor leads to (@exr-pf-steady). What happens to the two ratios as $r \to 0$?
+:::
+
+@fig-pf-proposal compares the two proposals in simulation, with $N = 400$ particles. The curves are the average of $1/\rho$ over the readings the filter can expect, computed in closed form as in @exr-pf-rho.
 
 ```{ojs}
 //| output: false
@@ -1108,37 +1221,36 @@ propStudy = proposalStudy(VM.sampling.seededRandom(21), propSds, 1, 400, 150)
 }
 ```
 
-Effective sample size after one step of the random-walk model with $q = 1$: simulation with $N = 400$ (dots) and the closed form (curves).
+Effective sample size after one step of the random-walk model with $q = 1$: simulation (dots) and the closed form (curves).
 
 ::::
 
-When the optimal proposal is out of reach, any proposal that takes the new reading into account is usually better than none, and a good part of the particle filter literature is about building such proposals [@doucet2000; @chopin2020].
+When we cannot use the optimal proposal, a proposal that takes the new reading into account in some approximate way is often still better than the bootstrap filter, and many particle filters differ only in how they build such a proposal [@doucet2000; @chopin2020].
 
 ### Many dimensions {#sec-pf-dimension}
 
-The second way is one we should have expected. We turned to random points because grids fail in many dimensions. Do the particles escape?
+The second way is a state with many coordinates. We turned to random points because grids fail in many dimensions. Do the particles do better?
 
 ::: {#exr-pf-dimension}
-## The curse returns
+## One observation in $d$ dimensions
 Suppose the state has $d$ coordinates, each one following its own independent copy of the same one-dimensional model, with its own sensor. A particle is a vector of $d$ coordinates, and its weight is the product of the $d$ weights of its coordinates. Let $\rho$ be the ratio of @exr-pf-rho for one coordinate.
 
 a. Show that the ratio for the whole particle is $\rho^d$. Where do you use independence?
-b. Take $\rho = 2/\sqrt 3$, the value of @exr-pf-rho (c). What fraction of the particles is the sample worth after one observation when $d = 10$? When $d = 100$?
+b. Take $\rho = 2/\sqrt 3$, the value for an observation exactly where the particles expected it. What fraction of the particles is the sample worth after one observation when $d = 10$? When $d = 100$?
 c. How many particles does it take to have an effective sample size of 100 after one observation at $d = 100$?
-d. Compare with @exr-pf-collapse and with the [product integrand](../estimating-integrals/#exr-int-product) of Estimating integrals. Which of the three exponential costs did resampling remove?
 :::
 
-You should find that the sample is worth 24% of its size at $d = 10$ and less than a millionth of it at $d = 100$, where a hundred effective particles cost about $1.8 \times 10^8$ real ones. Resampling removed the exponential cost in *time*, by never letting more than a few factors accumulate. It does nothing about the exponential cost in *dimension*, which is paid within a single step: the number of particles a bootstrap filter needs grows exponentially with the dimension of what is observed [@bengtsson2008]. So particle filters are the method of choice for nonlinear models with a handful of state variables, and filtering in thousands of dimensions, as in weather forecasting, still relies on approximations of the Kalman filter.
+So resampling removes the exponential cost in *time*, because it never lets more than a few factors accumulate. But it does nothing about the exponential cost in *dimension*, which is paid within a single step. In general, the number of particles a bootstrap filter needs grows exponentially with the number of independent observations that arrive at each step [@bengtsson2008]. So particle filters are a good choice for nonlinear models with a handful of state variables, while filtering in thousands of dimensions, as in weather forecasting, mostly relies on approximations of the Kalman filter.
 
 
 ## Summary
 
-- In [Filtering](#sec-pf-filtering) we set up the state-space model and saw that the filtering distribution is updated by two operations, predict and update, each of which is an integral.
-- In [The Kalman filter](#sec-pf-kalman) we computed both integrals exactly for the random-walk model, where precisions add, the gains are ratios of Fibonacci numbers, and the best guess after many readings is off by $\sqrt{1/\varphi} \approx 0.79$. A nonlinear sensor breaks the computation.
-- In [Importance sampling over paths](#sec-pf-sis) we weighted paths of the model by the likelihood of the readings, measured a weighted sample by its [effective sample size](#sec-pf-ess) $1/\sum_i w_i^2$, and watched it [fall geometrically](#sec-pf-degeneracy) in time, because weights that multiply degenerate.
-- In [Resampling](#sec-pf-resampling) we replaced the light particles by copies of the heavy ones. This adds noise to the present estimate, by conditioning run backwards, and loses a fraction $1/e$ of the particles even when the weights are equal, which systematic resampling avoids.
-- In [The bootstrap filter](#sec-pf-bootstrap) we put move, reweight and resample together, checked the filter against the Kalman filter, saw the $N^{-1/2}$ rate stated as a theorem, and ran it on a [nonlinear model](#sec-pf-nonlinear) whose filtering distribution has two peaks.
-- In [Where the bootstrap filter struggles](#sec-pf-limits) we saw that a precise sensor wastes particles unless the [proposal](#sec-pf-proposal) looks at the new reading, and that the cost of one observation grows like $\rho^d$ in [dimension](#sec-pf-dimension) $d$, which resampling cannot repair.
+- In [Filtering](#sec-pf-filtering) we set up the state-space model and saw that the filtering distribution is updated in two steps, predict and update, each of which is an integral.
+- In [The Kalman filter](#sec-pf-kalman) we computed both integrals exactly for the random-walk model. The variance of the best guess does not depend on the readings, and it settles to a limit after a few of them. With a nonlinear sensor the exact computation breaks down.
+- In [Importance sampling over paths](#sec-pf-sis) we weighted paths of the model by the likelihood of the readings, and measured a weighted sample by its [effective sample size](#sec-pf-ess) $1/\sum_i w_i^2$. Since the weights are [multiplied by a new factor](#sec-pf-degeneracy) at every step, the effective sample size falls geometrically in time.
+- In [Resampling](#sec-pf-resampling) we replaced the light particles by copies of the heavy ones. This adds noise to the present estimate, by Rao-Blackwellization run backwards, and it loses some of the particles even when the weights are equal. Systematic resampling keeps the number of offspring of each particle within one of its mean, and so loses none when the weights are equal.
+- In [The bootstrap filter](#sec-pf-bootstrap) we put move, reweight and resample together, tested the filter against the Kalman filter, stated the $N^{-1/2}$ rate as a theorem, and ran the filter on a [nonlinear model](#sec-pf-nonlinear) whose filtering distribution often has two peaks.
+- In [Where the bootstrap filter struggles](#sec-pf-limits) we saw that a precise sensor wastes particles unless the [proposal](#sec-pf-proposal) looks at the new reading, and that the cost of one observation grows like $\rho^d$ in [dimension](#sec-pf-dimension) $d$, which resampling does not change.
 
 This is the last chapter of these notes. The appendices, [Probability review](../probability-review/) and [The Rao-Blackwell theorem](../rao-blackwell/), collect the background that the chapters rely on.
 
