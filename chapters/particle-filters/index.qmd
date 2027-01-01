@@ -65,6 +65,51 @@ p(x_{0:t}, y_{1:t}) = \mu(x_0)\prod_{s=1}^{t} f(x_s \mid x_{s-1})\, g(y_s \mid x
 $$
 where $x_{0:t}$ is short for $(x_0, x_1, \ldots, x_t)$ and $y_{1:t}$ for $(y_1, \ldots, y_t)$.
 
+@fig-pf-model shows which variables depend directly on which.
+
+::: {#fig-pf-model}
+
+```{ojs}
+{
+  // The chain of hidden states on top, each state's observation below it. An
+  // arrow points to a variable from the one it depends on.
+  const last = 3, top = 1, bottom = 0, radius = 17
+  const states = [], observations = [], moves = [], readings = []
+  for (let t = 0; t <= last; t++) {
+    states.push({x: t, y: top, label: "X" + "₀₁₂₃"[t]})
+    moves.push({x1: t, y1: top, x2: t + 1, y2: top})
+    if (t === 0) continue
+    observations.push({x: t, y: bottom, label: "Y" + "₀₁₂₃"[t]})
+    readings.push({x1: t, y1: top, x2: t, y2: bottom})
+  }
+  const ends = {x1: "x1", y1: "y1", x2: "x2", y2: "y2"}
+  const arrowStyle = {...ends, stroke: chartColors.ink, strokeWidth: 1.5, insetStart: radius + 2, insetEnd: radius + 3, headLength: 6}
+  const label = {x: "x", y: "y", text: "label", fill: chartColors.ink, fontSize: 15}
+  const rows = [{x: 0, y: top, label: "hidden"}, {x: 0, y: bottom, label: "observed"}]
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width: Math.min(width, 520), height: 170, marginTop: 28, marginBottom: 28, marginLeft: 92, marginRight: 24,
+    grid: false,
+    x: {domain: [0, last + 1], axis: null},
+    y: {domain: [bottom, top], axis: null},
+    marks: [
+      Plot.arrow(moves, arrowStyle),
+      Plot.arrow(readings, arrowStyle),
+      Plot.dot(states, {x: "x", y: "y", r: radius, fill: VM.plotting.alpha(chartColors.fn, 0.18), stroke: chartColors.fn, strokeWidth: 1.5}),
+      Plot.dot(observations, {x: "x", y: "y", r: radius, fill: VM.plotting.alpha(chartColors.warn, 0.18), stroke: chartColors.warn, strokeWidth: 1.5}),
+      Plot.text(states, label),
+      Plot.text(observations, label),
+      Plot.text([{x: last + 1, y: top, label: "⋯"}], label),
+      Plot.text(rows, {...label, dx: -radius - 9, textAnchor: "end", fontSize: 13})
+    ]
+  }))
+  return VM.ui.staticFigure(chart, {})
+}
+```
+
+A state-space model.
+
+:::
+
 The moving object of the introduction is the simplest example. We call it the *random-walk model*: the object starts at $X_0 = 0$, and for $t \ge 1$
 $$
 X_t = X_{t-1} + V_t, \qquad Y_t = X_t + W_t,
@@ -162,20 +207,7 @@ In (c) we had to suppose that the limit exists. To prove it, look again at the f
 Let $P_t$ be the variances of @exr-pf-golden, so that $P_0 = 0$ and $P_t = (P_{t-1} + 1)/(P_{t-1} + 2)$. Let $F_0 = 0, F_1 = 1, F_2 = 1, F_3 = 2, \ldots$ be the Fibonacci numbers, with $F_{n+1} = F_n + F_{n-1}$.
 
 a. Show by induction that $P_t = F_{2t}/F_{2t+1}$.
-b. The ratios $F_{n+1}/F_n$ converge to the golden ratio $\varphi = (1 + \sqrt 5)/2$. Use this to show that $P_t$ converges, and check that the limit is the $P_\infty$ you found in @exr-pf-golden (c).
-:::
-
-For other values of $q$ and $r$ the variances also settle to a limit, which tells us how good the filter is with a better or a worse sensor.
-
-::: {#exr-pf-steady}
-## Precise and poor sensors
-In the random-walk model with step variance $q$ and sensor variance $r$, the variance $P_t$ of $X_t$ given $y_{1:t}$ converges to a limit $P_\infty$, which solves
-$$
-P = \frac{(P + q)\,r}{P + q + r}.
-$$
-
-a. Find $P_\infty$.
-b. Find a simple approximation of $P_\infty$ for a precise sensor, with $r$ much smaller than $q$, and for a poor sensor, with $r$ much larger than $q$.
+b. The ratios $F_{n+1}/F_n$ converge to the golden ratio $(1 + \sqrt 5)/2$. Use this to show that $P_t$ converges, and check that the limit is the $P_\infty$ you found in @exr-pf-golden (c).
 :::
 
 Once the variance has settled, so has the gain $K$, and the filter becomes very simple: $m_t = m_{t-1} + K\,(y_t - m_{t-1})$ with a constant $K$. What does it do with the old readings?
@@ -473,6 +505,52 @@ Can we resample with less noise? The number of offspring $O_i$ must have mean $N
 Lay the weights end to end on $[0, 1)$, so that particle $i$ owns an interval of length $w_i$. Draw a single $U$ uniformly from $[0, 1/N)$, and give particle $i$ one offspring for each of the $N$ evenly spaced points $U, U + \tfrac1N, \ldots, U + \tfrac{N-1}{N}$ that falls in its interval.
 :::
 
+@fig-pf-systematic shows the intervals and the points for $N = 5$ particles.
+
+::: {#fig-pf-systematic}
+
+```{ojs}
+{
+  // Five weights laid end to end, and the five evenly spaced points.
+  const weights = [0.12, 0.38, 0.06, 0.28, 0.16]
+  const n = weights.length
+  const u = 0.07
+  const stripTop = 1, stripBottom = 0.55, pointY = 0.25
+  const pieces = [], points = []
+  let left = 0
+  for (let i = 0; i < n; i++) {
+    const right = left + weights[i]
+    pieces.push({x1: left, x2: right, middle: (left + right) / 2, label: "w" + "₁₂₃₄₅"[i]})
+    left = right
+    let name = "U"
+    if (i > 0) name = `U + ${i}/${n}`
+    points.push({x: u + i / n, label: name})
+  }
+  const text = {fill: chartColors.ink, fontSize: 14}
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width: Math.min(width, 640), height: 130, marginTop: 24, marginBottom: 8, marginLeft: 22, marginRight: 22,
+    grid: false,
+    x: {domain: [0, 1], axis: null},
+    y: {domain: [0, 1], axis: null},
+    marks: [
+      Plot.rect(pieces, {x1: "x1", x2: "x2", y1: stripBottom, y2: stripTop,
+        fill: VM.plotting.alpha(chartColors.fn, 0.18), stroke: chartColors.fn, strokeWidth: 1.5}),
+      Plot.text(pieces, {x: "middle", y: stripTop, text: "label", dy: -11, ...text}),
+      Plot.ruleX(points, {x: "x", y1: pointY, y2: stripTop, stroke: chartColors.warn, strokeWidth: 2}),
+      Plot.dot(points, {x: "x", y: pointY, r: 4, fill: chartColors.warn}),
+      Plot.text(points, {x: "x", y: pointY, text: "label", dy: 16, ...text, fontSize: 12}),
+      Plot.text([{x: 0, label: "0"}], {x: "x", y: (stripTop + stripBottom) / 2, text: "label", dx: -10, ...text}),
+      Plot.text([{x: 1, label: "1"}], {x: "x", y: (stripTop + stripBottom) / 2, text: "label", dx: 10, ...text})
+    ]
+  }))
+  return VM.ui.staticFigure(chart, {})
+}
+```
+
+Systematic resampling.
+
+:::
+
 ::: {#exr-pf-systematic}
 ## One uniform instead of $N$
 In systematic resampling (@def-pf-systematic), let $O_i$ be the number of offspring of a particle whose weight is $w_i$.
@@ -645,6 +723,7 @@ rsUrlSync = VM.ui.syncUrlParams({rs_w: [rsWeightChoice.key, "equal"], rs_n: [rsN
 
 ::: {#exr-pf-resample-app}
 ## Resampling in the app
+
 a. In [the app](#resample-app), leave *Weights* on *Equal* and $N = 1000$, and click *Resample again* a few times. Compare *Kept, multinomial* with your answer to @exr-pf-resample-loss (c), and *Kept, systematic* with your answer to @exr-pf-systematic (d).
 b. Open [the app](?rs_w=sharp#resample-app) with *Weights* on *After a sharp reading*. Compare *Kept, multinomial* and *Kept, systematic* with *ESS before*. Why do both schemes lose most of the particles here?
 :::
@@ -966,7 +1045,7 @@ $$
 $$
 :::
 
-This is proved in @crisan2002; see also @delmoral2004 and @chopin2020. In general the constant $C_t$ may grow with $t$. But for models that forget their past quickly enough, as the Kalman filter did in @exr-pf-forget, it can be bounded for all $t$ at once [@delmoral2004], so that the filter can run for as long as we like with a fixed number of particles. Compare this with the exponential growth of @exr-pf-collapse! @fig-pf-rate measures the error of the particle mean against the Kalman filter on the data of @fig-pf-kalman, with and without resampling, over 20 runs for each $N$.
+This is proved in @crisan2002; see also @delmoral2004 and @chopin2020. In general the constant $C_t$ may grow with $t$. But for models that forget their past quickly enough, as the Kalman filter did in @exr-pf-forget, it can be bounded for all $t$ at once [@delmoral2004], so that the filter can run for as long as we like with a fixed number of particles. Compare this with the exponential growth of @exr-pf-collapse! @fig-pf-rate measures the error of the particle mean against the Kalman filter on the data of @fig-pf-kalman, with and without resampling, over 20 runs for each $N$. Here $\varphi(x) = x$ is not bounded, so the theorem does not apply directly, but the error of the bootstrap filter still falls at about the rate $N^{-1/2}$. Without resampling it falls much more slowly.
 
 ```{ojs}
 //| output: false
@@ -1017,14 +1096,6 @@ VM.plotting.convergencePlot(Plot, {series: pfRateSeries, references: [{label: "N
 Distance from the particle mean to the Kalman filter's mean: the RMS error, and the band holding the middle 80% of the runs.
 
 ::::
-
-::: {#exr-pf-rate}
-## With and without resampling
-@fig-pf-rate estimates the conditional mean, so $\varphi(x) = x$. This function is not bounded, and so @thm-pf-convergence does not apply to it directly.
-
-a. Compare the fitted order of the bootstrap filter in @fig-pf-rate with the rate in @thm-pf-convergence.
-b. Suppose that without resampling the error falls like $N^{-\alpha}$, where $\alpha$ is the fitted order of *No resampling*. *Error ratio* is the error without resampling divided by the error of the bootstrap filter, both at $N = 1000$. How many times more paths would we need without resampling to match the bootstrap filter at $N = 1000$?
-:::
 
 ### A nonlinear model {#sec-pf-nonlinear}
 
@@ -1170,7 +1241,7 @@ In the random-walk model with step variance $q$ and sensor variance $r$, suppose
 
 a. For the bootstrap filter, the particles are i.i.d. $\mathcal{N}(m, P + q)$ when they are weighted by the $\mathcal{N}(x, r)$ density at $y_t$. Use @exr-pf-rho (b) to find the ratio $\rho$.
 b. For the optimal proposal, the weight is the $\mathcal{N}(x, q + r)$ density at $y_t$, where $x$ is the position of the particle at time $t - 1$. Find the ratio $\rho$ in this case.
-c. Take $q = 1$ and $P = r$, which is roughly the variance that a precise sensor leads to (@exr-pf-steady). What happens to the two ratios as $r \to 0$?
+c. When the sensor is precise, the variance after a reading is close to the variance $r$ of that reading. So take $q = 1$ and $P = r$. What happens to the two ratios as $r \to 0$?
 :::
 
 @fig-pf-proposal compares the two proposals in simulation, with $N = 400$ particles. The curves are the average of $1/\rho$ over the readings the filter can expect, computed in closed form as in @exr-pf-rho.
