@@ -339,24 +339,10 @@ Let $(X_t, Y_t)$ be the Gibbs sampler for a joint density $f$. If $(X_{t-1}, Y_{
 
 This is the two-draw method of [the first section](#sec-gibbs-idea) again: a $Y$ from its marginal distribution and an $X$ from its conditional distribution given $Y$ make a pair with density $f$. The only difference is that the first draw, which we could not make, is replaced by a coordinate that we already have!
 
-### Is the sampler reversible? {#sec-gibbs-reversible}
-
-In the last chapter we checked that a distribution $\pi$ is stationary through the [*detailed balance*](../markov-chains/#sec-mc-reversible) equations
-$$
-\pi(a)\,P(a, b) = \pi(b)\,P(b, a) \qquad \text{for all states } a, b,
-$$
-which say that the chain, once stationary, looks the same when run backwards. A chain that satisfies them is called *reversible*. Detailed balance implies $\pi P = \pi$, as we see by summing over $a$, but it asks for more. Does a sweep of the Gibbs sampler satisfy it?
-
-::: {#exr-gibbs-reversible}
-## Is a sweep reversible?
-Take the table $p$ and the matrices $P_X$, $P_Y$ and $P = P_X P_Y$ of @exr-gibbs-table.
-
-a. Show that $P_X$ satisfies detailed balance, $p(a)\,P_X(a, b) = p(b)\,P_X(b, a)$, for every pair of states $a$, $b$. The same argument works for $P_Y$.
-b. Let $a = (0, 0)$ and $b = (1, 0)$. Compute $P(a, b)$ and $P(b, a)$ for the full sweep, and compare $p(a)\,P(a, b)$ with $p(b)\,P(b, a)$. Is the chain with transition matrix $P$ reversible?
-c. Suppose that we redraw $X$, then $Y$, and then $X$ again, so that the transition matrix is $P_X P_Y P_X$. Use (a) to show that this chain satisfies detailed balance.
+::: {#rem-gibbs-reversible .remark}
+## A sweep need not be reversible
+In the last chapter we checked that a distribution is stationary through the [detailed balance](../markov-chains/#sec-mc-reversible) equations. Redrawing a single coordinate satisfies them, but a full sweep in general does not. In @exr-gibbs-table, with $a = (0, 0)$ and $b = (1, 0)$, we have $p(a)\,P(a, b) \approx 0.032$ but $p(b)\,P(b, a) = 0.025$. This does no harm: detailed balance implies that $p$ is stationary, but it is not necessary, and @prp-gibbs-stationary shows directly that the target is stationary.
 :::
-
-So each single update is reversible, but a full sweep need not be, just as a product of two symmetric matrices need not be symmetric. For sampling this does not matter. Detailed balance is a convenient way to check that a distribution is stationary, and for the Gibbs sampler we have already shown this directly.
 
 ### Does it converge? {#sec-gibbs-fails}
 
@@ -809,11 +795,6 @@ c. Sketch the target for $\rho$ near 1. Starting from one end of the ellipse, dr
 
 So in the rotated coordinates every sweep gives a new independent sample, whatever $\rho$ is. The sampler was slow because of the coordinates we chose to update, and not because of the distribution itself: for the bivariate normal, the Gibbs sampler is fast when the two coordinates are nearly independent, and slow when they are strongly correlated. For a distribution that we do not understand well, we usually don't know the good coordinates in advance.
 
-::: {#rem-gibbs-gauss-seidel .remark}
-## Gibbs sampling and Gauss–Seidel
-For a normal target in any dimension, with density proportional to $\exp(-\tfrac12 x^T Q x)$, the conditional mean of $x_i$ given the other coordinates is $-\frac{1}{Q_{ii}}\sum_{j \ne i} Q_{ij} x_j$. This is exactly the update of the Gauss–Seidel iteration for the linear system $Qx = 0$. So the *mean* of the Gibbs chain follows the Gauss–Seidel iteration, and converges at the same rate, which in two dimensions is the factor $\rho^2$ of @exr-gibbs-ar1. See @roberts1997 for more on this connection.
-:::
-
 ### A bottleneck {#sec-gibbs-bottleneck}
 
 Strong correlation is one way for the Gibbs sampler to be slow. The two squares of @exr-gibbs-stuck suggest another. Let us slide the upper square toward the lower one by a distance $\delta$, so that the two overlap in a small square of side $\delta$, and let $f$ be uniform on the union of
@@ -1001,7 +982,7 @@ What if a full conditional is not a distribution that we know how to sample? The
 ## Summary
 
 - In [One coordinate at a time](#sec-gibbs-idea) we saw that a pair can be sampled with two draws when we can sample from a marginal and a conditional density, and met a density whose marginal CDF has no formula but whose conditionals are easy to sample. The Gibbs sampler alternates between the two conditionals, and its samples form a Markov chain.
-- In [Why it works](#sec-gibbs-stationary) we showed that redrawing one coordinate from its conditional density leaves the joint density unchanged, so the target is a stationary distribution. A full sweep [need not be reversible](#sec-gibbs-reversible). [Convergence](#sec-gibbs-fails) needs more than a stationary distribution: on two squares that touch only at a corner the chain never leaves its square, and the positivity condition rules this out.
+- In [Why it works](#sec-gibbs-stationary) we showed that redrawing one coordinate from its conditional density leaves the joint density unchanged, so the target is a stationary distribution. [Convergence](#sec-gibbs-fails) needs more than a stationary distribution: on two squares that touch only at a corner the chain never leaves its square, and the positivity condition rules this out.
 - In [How fast?](#sec-gibbs-normal) we computed the speed of the sampler for the bivariate normal. The chain [forgets its start](#sec-gibbs-burn-in) at the rate $\rho^2$ per sweep, and $N$ [dependent samples](#sec-gibbs-dependence) are worth $N/\tau$ independent ones, with $\tau = (1 + \rho^2)/(1 - \rho^2)$. [Conditioning](#sec-gibbs-conditioning) helps little where the sampler is slow, whereas [rotating the coordinates](#sec-gibbs-coordinates) makes the samples independent. A [bottleneck](#sec-gibbs-bottleneck) between two regions slows the sampler in the same way as a strong correlation.
 - In [More than two coordinates](#sec-gibbs-many) we saw that the sampler works in any dimension, and that it does not need the normalizing constant of the target.
 
