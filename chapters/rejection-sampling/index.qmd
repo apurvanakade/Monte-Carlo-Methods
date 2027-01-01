@@ -119,7 +119,53 @@ Part (a) is the whole idea of the chapter:
 To sample from a density $p$, draw a point uniformly from the region under the graph of $p$, and keep its $x$-coordinate.
 :::
 
-At first sight this replaces our problem by a harder one. We wanted a random number, and now we need a random point of a region with a curved boundary! But there is a simple way to get a uniform point of a complicated region $A$. We find a simple region $B$ that contains it, throw uniform points into $B$, and wait for one to land in $A$.
+At first sight this replaces our problem by a harder one. We wanted a random number, and now we need a random point of a region with a curved boundary! But there is a simple way to get a uniform point of a complicated region $A$. We find a simple region $B$ that contains it, throw uniform points $Z_1, Z_2, \ldots$ into $B$, and wait for one to land in $A$, as in @fig-rej-regions.
+
+::: {#fig-rej-regions}
+
+```{ojs}
+{
+  // B is the rectangle [0, 3] x [0, 1.6], and A a rounded region inside it.
+  const outline = []
+  for (let i = 0; i <= 120; i++) {
+    const angle = 2 * Math.PI * i / 120
+    const r = 0.55 + 0.12 * Math.cos(3 * angle)
+    outline.push({x: 1.6 + 1.5 * r * Math.cos(angle), y: 0.8 + r * Math.sin(angle)})
+  }
+
+  // The first two points miss A, and the third one lands in it.
+  const missed = [{x: 0.35, y: 1.15, label: "Z₁"}, {x: 2.7, y: 0.3, label: "Z₂"}]
+  const landed = [{x: 1.25, y: 0.62, label: "Z₃"}]
+  const names = [{x: 0.14, y: 0.16, label: "B"}, {x: 1.95, y: 0.9, label: "A"}]
+
+  // The same scale on both axes.
+  const w = Math.min(width, 440)
+  const margin = 8
+  const unit = (w - 2 * margin) / 3
+
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width: w, height: 1.6 * unit + 2 * margin,
+    marginTop: margin, marginBottom: margin, marginLeft: margin, marginRight: margin,
+    grid: false,
+    x: {domain: [0, 3], axis: null},
+    y: {domain: [0, 1.6], axis: null},
+    marks: [
+      Plot.rect([{}], {x1: 0, x2: 3, y1: 0, y2: 1.6, fill: VM.plotting.alpha(chartColors.muted, 0.1), stroke: chartColors.muted, strokeWidth: 1.5}),
+      Plot.line(outline, {x: "x", y: "y", curve: "linear-closed", fill: VM.plotting.alpha(chartColors.fn, 0.18), stroke: chartColors.fn, strokeWidth: 2}),
+      Plot.dot(missed, {x: "x", y: "y", fill: chartColors.warn, r: 4}),
+      Plot.dot(landed, {x: "x", y: "y", fill: chartColors.fn, r: 4}),
+      Plot.text(missed, {x: "x", y: "y", text: "label", dy: -14, fill: chartColors.ink, fontSize: 14}),
+      Plot.text(landed, {x: "x", y: "y", text: "label", dy: -14, fill: chartColors.ink, fontSize: 14}),
+      Plot.text(names, {x: "x", y: "y", text: "label", fill: chartColors.ink, fontSize: 18, fontStyle: "italic"})
+    ]
+  }))
+  return VM.ui.staticFigure(chart, {})
+}
+```
+
+Uniform points of a region $B$, the third of which lands in $A$.
+
+:::
 
 ::: {#exr-rej-conditioning}
 ## Keeping the points that land in $A$
@@ -512,7 +558,7 @@ No box can contain its graph, since it is positive on the whole line. So we need
 $$
 g_\lambda(x) = \frac{\lambda}{2}\,e^{-\lambda |x|}.
 $$
-A sample from it is an exponential random number with rate $\lambda$, which [we can sample](../inverse-transform/#exr-it-exponential) as $-\log(U)/\lambda$, with a random sign.
+A sample from it is an exponential random number with rate $\lambda$, which [we can sample](../inverse-transform/#exr-it-exponential) as $-\ln(U)/\lambda$, with a random sign.
 
 The app below runs rejection sampling with this proposal, and with the smallest constant $M$ that each $\lambda$ allows. As in the box app, each proposal $X$ is drawn at the height $Y = U\,M g_\lambda(X)$, which makes it a uniform point under the envelope.
 
@@ -702,13 +748,13 @@ This is where the $1.32$ attempts come from! It remains to recognize the recipe 
 Let $p(x) = \frac{1}{\sqrt{2\pi}}e^{-x^2/2}$ be the standard normal density, $g(x) = \frac12 e^{-|x|}$ the Laplace density with rate 1, and $M = \sqrt{2e/\pi}$. Rejection sampling (@def-rej-sampling) draws $X$ from $g$ and $U$ uniformly from $[0, 1]$, and returns $X$ if $U\,M g(X) \le p(X)$.
 
 a. Show that this test is the same as $U \le e^{-(|X| - 1)^2/2}$.
-b. If $U$ is uniform on $[0, 1]$, then $E = -\log U$ is exponential with mean 1. Rewrite the test in (a) in terms of $E$.
+b. If $U$ is uniform on $[0, 1]$, then $E = -\ln U$ is exponential with mean 1. Rewrite the test in (a) in terms of $E$.
 c. The recipe at the start of the chapter draws two exponentials $E_1$ and $E_2$ and a random sign. Which of them make up the proposal $X$, and which one is used for the test?
 :::
 
 ::: {#rem-rej-logs .remark}
 ## Compare logarithms
-In practice the test is usually written with logarithms, as in @exr-rej-recipe (b): we accept when $\log U \le \log p(X) - \log M - \log g(X)$. Far out in the tails, or in many dimensions where a density is a product of many small factors, the numbers $p(X)$ and $g(X)$ can be too small for floating-point arithmetic. They are then rounded to zero, and the ratio $p(X)/(M g(X))$ becomes $0/0$. Their logarithms cause no such trouble.
+In practice the test is usually written with logarithms, as in @exr-rej-recipe (b): we accept when $\ln U \le \ln p(X) - \ln M - \ln g(X)$. Far out in the tails, or in many dimensions where a density is a product of many small factors, the numbers $p(X)$ and $g(X)$ can be too small for floating-point arithmetic. They are then rounded to zero, and the ratio $p(X)/(M g(X))$ becomes $0/0$. Their logarithms cause no such trouble.
 :::
 
 Is this a good way to generate normals? An attempt uses two uniform random numbers, and the sign uses one more, so a normal costs about $2 \times 1.3155 + 1 \approx 3.6$ of them. The [Box–Muller transform](../inverse-transform/#sec-it-boxmuller) needs only one uniform random number for each normal. So rejection sampling is not the method of choice here. It is useful for the many densities for which no such trick is known [@devroye1986].
@@ -752,17 +798,6 @@ c. Suppose that $K$ of $N$ proposals are accepted. Use (b) to write down an unbi
 
 So we lose nothing by not knowing $Z$. In fact the acceptance rate gives us an estimate of it! Rejection sampling and hit-or-miss integration are the same experiment: in one we keep the hits, and in the other we count them.
 
-For example, the function $f(x) = e^{-x^2/2}$ has $Z = \sqrt{2\pi}$, so the acceptance rate of our [normal sampler](#sec-rej-normal) gives us an estimate of $\pi$. (Dividing both $f$ and $M$ by $\sqrt{2\pi}$ does not change the test $U\,M g(X) \le f(X)$, so it does not matter whether we run the sampler with $f$ or with the normal density.)
-
-::: {#exr-rej-pi}
-## Yet another estimator of $\pi$
-Let $f(x) = e^{-x^2/2}$, so that $Z = \int f(x)\,dx = \sqrt{2\pi}$, and let $g(x) = \frac12 e^{-|x|}$ be the Laplace density with rate 1.
-
-a. Find the smallest $M$ with $f \le M g$, and write the acceptance probability $q$ in terms of $\pi$.
-b. Solve for $\pi$, and write down an estimator $\hat\pi$ in terms of the number $K$ of accepted proposals out of $N$. Open [the app with 5000 proposals](?lap_rate=1&lap_n=5000#lap-app), read off *Acceptance rate* and compute $\hat\pi$.
-c. Compute $\mathbb{E}[\hat\pi]$ exactly. Is $\hat\pi$ biased, and if so, in which direction?
-:::
-
 ### Conditioning by rejection {#sec-rej-conditional}
 
 The simplest function $f$ with an unknown constant is a density restricted to a set. Let $X$ have density $p$, and suppose we want samples of $X$ *given* that $X$ lies in a set $S$. The conditional density is proportional to $f(x) = p(x)\,\mathbf{1}_{\{x \in S\}}$, with $Z = P(X \in S)$. Since $f \le p$, we can take the proposal $g = p$ and $M = 1$, and the acceptance test becomes simply $X \in S$. In other words, we draw samples of $X$ and keep those that happen to lie in $S$. This works for any event that we can check, and its acceptance probability is $P(X \in S)$.
@@ -775,10 +810,10 @@ Let $X$ be standard normal and $a > 0$. We want samples of $X$ given $X > a$, wh
 
 a. Show that $f(x) \le M g(x)$ for $x > a$, where $M = e^{-a^2/2}/a$, and that a proposal at $x$ is accepted with probability $e^{-(x - a)^2/2}$.
 b. Use @exr-rej-unnormalized (b) to write the acceptance probability $q$ in terms of $a$ and $P(X > a)$. Evaluate it for $a = 4$, where $P(X > 4) \approx 3.17 \times 10^{-5}$. What is the acceptance probability if we draw standard normals and keep those above 4?
-c. Find the tangent line to $\log f(x) = -x^2/2$ at $x = a$, and compare it with $\log\big(M g(x)\big)$.
+c. Find the tangent line to $\ln f(x) = -x^2/2$ at $x = a$, and compare it with $\ln\big(M g(x)\big)$.
 :::
 
-So the envelope $M g$ is the exponential of the tangent line to $\log f$ at $a$. We will see this construction again in [the last section](#sec-rej-adaptive). The rate $a$ is not quite the best one: Robert [-@robert1995] shows that the best rate is slightly larger than $a$.
+So the envelope $M g$ is the exponential of the tangent line to $\ln f$ at $a$. We will see this construction again in [the last section](#sec-rej-adaptive). The rate $a$ is not quite the best one: Robert [-@robert1995] shows that the best rate is slightly larger than $a$.
 
 
 ## Many dimensions {#sec-rej-dimension}
@@ -862,7 +897,7 @@ So rejection sampling is mostly a method for one dimension, or a few. In high di
 
 Every envelope in this chapter was found by hand, with some calculus for each new target. For a large class of densities the envelope can be built automatically, and it can even improve itself as the sampling goes on. This is *adaptive rejection sampling*, due to Gilks and Wild [-@gilks1992].
 
-A density $p$ is called *log-concave* if $h(x) = \log p(x)$ is a concave function. The normal and exponential densities are log-concave, and so are the gamma and beta densities when their shape parameters are at least 1. Now, the graph of a concave function lies below each of its tangent lines. So if we choose points $x_1 < \cdots < x_k$ and draw the tangent to $h$ at each of them, the lowest of these lines at each $x$ is still above $h$:
+A density $p$ is called *log-concave* if $h(x) = \ln p(x)$ is a concave function. The normal and exponential densities are log-concave, and so are the gamma and beta densities when their shape parameters are at least 1. Now, the graph of a concave function lies below each of its tangent lines. So if we choose points $x_1 < \cdots < x_k$ and draw the tangent to $h$ at each of them, the lowest of these lines at each $x$ is still above $h$:
 $$
 h(x) \le \min_{j}\ \big[\,h(x_j) + h'(x_j)\,(x - x_j)\,\big].
 $$
@@ -870,7 +905,7 @@ Taking exponentials turns this into an envelope for $p$ made of pieces of expone
 
 ::: {#exr-rej-tangent}
 ## Two tangent lines
-Let $f(x) = e^{-x^2/2}$, the standard normal density without its constant, and $h(x) = \log f(x) = -x^2/2$.
+Let $f(x) = e^{-x^2/2}$, the standard normal density without its constant, and $h(x) = \ln f(x) = -x^2/2$.
 
 a. Find the tangent line to $h$ at a point $x_0$.
 b. Take the two tangent lines at $x_0 = -1$ and $x_0 = 1$. Write the envelope they give as a single formula, and find the area under it.
