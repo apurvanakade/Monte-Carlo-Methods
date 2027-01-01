@@ -11,8 +11,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { loadVM } from '../../scripts/load-vm.mjs'
 import { brownianPaths, brownianEndpoints, coarsen, increments, endpointSummary, pathVariation, endpointSums,
-  gbmValue, gbmPath, gbmTheory, sampleSummary, eulerMaruyama, milstein, gbmStrongErrors,
-  emMean, emSecondMoment, emStrongRms, milsteinStrongRms, emWeakErrors, strongRmsPoints, budgetCurve } from './method.js'
+  gbmValue, gbmPath, gbmTheory, sampleSummary, eulerMaruyama, gbmStrongErrors,
+  emMean, emSecondMoment, emStrongRms, emWeakErrors, strongRmsPoints, budgetCurve } from './method.js'
 
 const VM = loadVM()
 
@@ -220,33 +220,15 @@ test('eulerMaruyama: Euler\'s method without noise, the Brownian path without dr
   assert.ok(Math.abs(time[N] - dt * dt * N * (N - 1) / 2) < 1e-12)
 })
 
-test('milstein: Euler-Maruyama when b is constant; the product formula on geometric Brownian motion', () => {
-  const N = 64, dt = 1 / N
-  const {paths} = brownianPaths(gaussianFor(4), 1, N, 1)
-  const dW = increments(paths[0])
-  // b' = 0: the correction vanishes.
-  const a = x => -x
-  assert.deepEqual(milstein(a, () => 0.7, () => 0, 1, dt, dW), eulerMaruyama(a, () => 0.7, 1, dt, dW))
-  // On dX = mu X dt + sigma X dW each step multiplies X by
-  // 1 + mu dt + sigma dW + (sigma^2 / 2)(dW^2 - dt).
-  const mu = 1, sigma = 0.8
-  const x = milstein(v => mu * v, v => sigma * v, () => sigma, 1, dt, dW)
-  let product = 1
-  for (const dw of dW) product *= 1 + mu * dt + sigma * dw + 0.5 * sigma * sigma * (dw * dw - dt)
-  assert.ok(Math.abs(x[N] - product) < 1e-12)
-})
-
-test('gbmStrongErrors: agrees with the general steppers', () => {
+test('gbmStrongErrors: agrees with the general stepper', () => {
   const mu = 1, sigma = 1, T = 1
   const {paths} = brownianPaths(gaussianFor(5), T, 64, 1)
   const r = gbmStrongErrors(paths, T, mu, sigma, [16])
   const dW = increments(coarsen(paths[0], 4))
   const exact = gbmValue(paths[0][64], T, mu, sigma, 1)
   const em = eulerMaruyama(v => mu * v, v => sigma * v, 1, T / 16, dW)
-  const mil = milstein(v => mu * v, v => sigma * v, () => sigma, 1, T / 16, dW)
   // One path, so the RMS error is that path's error.
-  assert.ok(Math.abs(r.em[0].error - Math.abs(em[16] - exact)) < 1e-12)
-  assert.ok(Math.abs(r.milstein[0].error - Math.abs(mil[16] - exact)) < 1e-12)
+  assert.ok(Math.abs(r[0].error - Math.abs(em[16] - exact)) < 1e-12)
 })
 
 test('emMean and emSecondMoment: the moments of the Euler-Maruyama product, against simulation', () => {
@@ -268,46 +250,39 @@ test('emMean and emSecondMoment: the moments of the Euler-Maruyama product, agai
   assert.ok(Math.abs(emSecondMoment(mu, sigma, T, 1e6) - Math.exp((2 * mu + sigma * sigma) * T)) < 1e-4)
 })
 
-test('emStrongRms and milsteinStrongRms: the closed forms, against simulation and the ODE', () => {
-  // sigma = 0: both are Euler's method, with error e^(mu T) - (1 + mu dt)^N.
+test('emStrongRms: the closed form, against simulation and the ODE', () => {
+  // sigma = 0: this is Euler's method, with error e^(mu T) - (1 + mu dt)^N.
   assert.ok(Math.abs(emStrongRms(1, 0, 1, 10) - (Math.E - 1.1 ** 10)) < 1e-9)
-  assert.ok(Math.abs(milsteinStrongRms(1, 0, 1, 10) - (Math.E - 1.1 ** 10)) < 1e-9)
   // sigma = 0.5: the mean of the squared error over M paths, within 4
   // estimated standard errors of the closed form's square.
   const mu = 1, sigma = 0.5, T = 1, N = 16, M = 20000
   const {paths} = brownianPaths(gaussianFor(9), T, N, M)
-  const emSq = [], milSq = []
+  const emSq = []
   for (const w of paths) {
     const dW = increments(w)
     const exact = gbmValue(w[N], T, mu, sigma, 1)
     const em = eulerMaruyama(v => mu * v, v => sigma * v, 1, T / N, dW)
-    const mil = milstein(v => mu * v, v => sigma * v, () => sigma, 1, T / N, dW)
     emSq.push((em[N] - exact) ** 2)
-    milSq.push((mil[N] - exact) ** 2)
   }
   const em = VM.distributions.sampleStats(emSq)
-  const mil = VM.distributions.sampleStats(milSq)
   assert.ok(Math.abs(em.mean - emStrongRms(mu, sigma, T, N) ** 2) < 4 * em.sd / Math.sqrt(M), `em ${em.mean}`)
-  assert.ok(Math.abs(mil.mean - milsteinStrongRms(mu, sigma, T, N) ** 2) < 4 * mil.sd / Math.sqrt(M), `milstein ${mil.mean}`)
   // The leading term sigma^2 sqrt(T dt / 2) e^((mu + sigma^2 / 2) T), within 5% at N = 100.
   const leading = Math.sqrt(0.5 / 100) * Math.exp(1.5)
   assert.ok(Math.abs(emStrongRms(1, 1, 1, 100) / leading - 1) < 0.05)
 })
 
-test('orders: Euler-Maruyama is strong 1/2 and weak 1, Milstein strong 1', () => {
+test('orders: Euler-Maruyama is strong 1/2 and weak 1', () => {
   const counts = powersOfTwo(2, 10)
   // From the closed forms.
-  assert.ok(Math.abs(fittedOrder(strongRmsPoints('em', 1, 1, 1, counts)) - 0.5) < 0.05)
-  assert.ok(Math.abs(fittedOrder(strongRmsPoints('milstein', 1, 1, 1, counts)) - 1) < 0.05)
+  assert.ok(Math.abs(fittedOrder(strongRmsPoints(1, 1, 1, counts)) - 0.5) < 0.05)
   assert.ok(Math.abs(fittedOrder(emWeakErrors(1, 1, counts)) - 1) < 0.05)
   // Without noise Euler-Maruyama is Euler's method: order 1.
-  assert.ok(Math.abs(fittedOrder(strongRmsPoints('em', 1, 0, 1, counts)) - 1) < 0.05)
+  assert.ok(Math.abs(fittedOrder(strongRmsPoints(1, 0, 1, counts)) - 1) < 0.05)
   // From simulation, as the page's figure runs it: seed 5, 1000 paths.
   const {paths} = brownianPaths(gaussianFor(5), 1, 1024, 1000)
   const r = gbmStrongErrors(paths, 1, 1, 1, counts)
-  assert.ok(Math.abs(fittedOrder(r.em) - 0.5) < 0.1, `em ${fittedOrder(r.em)}`)
-  assert.ok(Math.abs(fittedOrder(r.milstein) - 1) < 0.1, `milstein ${fittedOrder(r.milstein)}`)
-  for (const p of r.em) assert.ok(p.lo <= p.hi)
+  assert.ok(Math.abs(fittedOrder(r) - 0.5) < 0.1, `em ${fittedOrder(r)}`)
+  for (const p of r) assert.ok(p.lo <= p.hi)
 })
 
 test('budgetCurve: bias^2 + variance, minimized near N = (2 c^2 K / v)^(1/3)', () => {

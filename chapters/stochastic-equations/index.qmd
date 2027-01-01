@@ -126,7 +126,7 @@ How close is $y_N$ to $y(T)$? We answer this carefully now, so that we can see l
 Let $y_0, y_1, \ldots, y_N$ be the Euler approximations of $dy/dt = \lambda y$ on $[0, T]$ with step $\Delta t = T/N$, so that $y_{n+1} = y_n + \lambda\,y_n\,\Delta t$. The exact solution is $y(t) = y_0\,e^{\lambda t}$.
 
 a. Show that $y_N = y_0\,(1 + \lambda\,\Delta t)^N$.
-b. Expand $\log(1 + \lambda\,\Delta t)$ to second order to show
+b. Expand $\ln(1 + \lambda\,\Delta t)$ to second order to show
 $$
 y_N = y(T)\left(1 - \tfrac12\lambda^2\,T\,\Delta t + O(\Delta t^2)\right).
 $$
@@ -664,8 +664,8 @@ $$
 X_N = x_0 \prod_{i=0}^{N-1} \big(1 + \mu\,\Delta t + \sigma\,\Delta W_i\big).
 $$
 
-a. Take logarithms and expand $\log(1 + u) = u - \tfrac12 u^2 + O(u^3)$ with $u = \mu\,\Delta t + \sigma\,\Delta W_i$. By the square-root rule $\Delta W_i$ is of order $\sqrt{\Delta t}$. Which terms of $u^2$ are of order $\Delta t$, and which are smaller?
-b. Sum over the steps, keeping the terms of order $\Delta t$ and larger. Use $(dW)^2 = dt$ to find the limit of $\log X_N$ as $N \to \infty$.
+a. Take logarithms and expand $\ln(1 + u) = u - \tfrac12 u^2 + O(u^3)$ with $u = \mu\,\Delta t + \sigma\,\Delta W_i$. By the square-root rule $\Delta W_i$ is of order $\sqrt{\Delta t}$. Which terms of $u^2$ are of order $\Delta t$, and which are smaller?
+b. Sum over the steps, keeping the terms of order $\Delta t$ and larger. Use $(dW)^2 = dt$ to find the limit of $\ln X_N$ as $N \to \infty$.
 c. Compare with the guess $x_0\,e^{\mu t + \sigma W(t)}$ at $t = T$. Which term of the expansion makes the difference?
 :::
 
@@ -694,7 +694,7 @@ A proof is in [@oksendal2003]. One way to remember the formula is to expand $df 
 ::: {#exr-sde-ito-formula}
 ## Using Itô's formula
 
-a. Let $X$ solve $dX = \mu X\,dt + \sigma X\,dW$ with $X(0) = x_0 > 0$. Apply @thm-sde-ito with $f(x) = \log x$ and integrate the result to recover the formula of @prp-sde-gbm.
+a. Let $X$ solve $dX = \mu X\,dt + \sigma X\,dW$ with $X(0) = x_0 > 0$. Apply @thm-sde-ito with $f(x) = \ln x$ and integrate the result to recover the formula of @prp-sde-gbm.
 b. Apply @thm-sde-ito to $X = W$ (so $a = 0$ and $b = 1$) with $f(x) = x^2$. Integrate from $0$ to $T$ and compare with the limit of the left sum in @exr-sde-ito-sum.
 :::
 
@@ -1243,19 +1243,25 @@ Suppose the coefficients $a$ and $b$ of $dX = a(X)\,dt + b(X)\,dW$ are sufficien
 
 Precise conditions and proofs are in [@kloeden1992]; [@higham2001] is a short introduction with code. Notice how different this is from the noiseless case. To make the strong error ten times smaller we need not ten but a hundred times as many steps.
 
-For geometric Brownian motion we can check the strong order ourselves, because the strong error has a closed form as well.
+For geometric Brownian motion the strong error can also be computed exactly. With $X(0) = 1$, both $X_N$ and $X(T)$ are products of $N$ independent factors, one for each step, with the distributions of $F$ and $G$ above. Expanding the square of their difference and taking expectations gives the following formula.
 
-::: {#exr-sde-strong-exact}
+::: {#prp-sde-strong-exact}
 ## The strong error in closed form
-Let $F$ and $G$ be the one-step factors of @exr-sde-local, so that with $X(0) = 1$ and independent copies $(F_i, G_i)$ of $(F, G)$, one for each step, $X_N = \prod_i F_i$ and $X(T) = \prod_i G_i$.
-
-a. Show that $\mathbb{E}\big[(X_N - X(T))^2\big] = A^N - 2B^N + C^N$, where $A = \mathbb{E}[F^2]$, $B = \mathbb{E}[FG]$ and $C = \mathbb{E}[G^2]$.
-b. Compute $A$ and $C$.
-c. Compute $B = e^{\mu \Delta t}\big(1 + (\mu + \sigma^2)\,\Delta t\big)$, using $\mathbb{E}\big[e^{\sigma \Delta W}\big] = e^{\sigma^2 \Delta t/2}$ and $\mathbb{E}\big[\Delta W\,e^{\sigma \Delta W}\big] = \sigma\,\Delta t\,e^{\sigma^2 \Delta t/2}$.
-d. Take $\mu = \sigma = T = 1$. Evaluate the strong error at $N = 100$ and at $N = 400$ with a calculator or a few lines of code. By what factor does it shrink?
+For $dX = \mu X\,dt + \sigma X\,dW$ with $X(0) = 1$, the strong error of the Euler–Maruyama method with $N$ steps of length $\Delta t = T/N$ is
+$$
+e_{\text{strong}}(\Delta t) = \sqrt{A^N - 2B^N + C^N},
+$$
+where
+$$
+\begin{aligned}
+A &= \mathbb{E}[F^2] = (1 + \mu\,\Delta t)^2 + \sigma^2\,\Delta t, \\
+B &= \mathbb{E}[FG] = e^{\mu \Delta t}\,\big(1 + (\mu + \sigma^2)\,\Delta t\big), \\
+C &= \mathbb{E}[G^2] = e^{(2\mu + \sigma^2)\,\Delta t}.
+\end{aligned}
+$$
 :::
 
-@fig-sde-orders shows both errors for $dX = X\,dt + \sigma X\,dW$ on $[0, 1]$. The strong error is drawn twice, from a simulation of 1000 paths and from the formula of @exr-sde-strong-exact, and the weak error of the mean comes from @exr-sde-em-mean. Move the slider to change the strength of the noise.
+@fig-sde-orders shows both errors for $dX = X\,dt + \sigma X\,dW$ on $[0, 1]$. The strong error is drawn twice, from a simulation of 1000 paths and from the formula of @prp-sde-strong-exact, and the weak error of the mean comes from @exr-sde-em-mean. Move the slider to change the strength of the noise.
 
 <div class="ojs-panel ojs-grid">
 
@@ -1277,8 +1283,7 @@ sdeOrderSigmaPaused = sdePaused(viewof sdeOrderSigma)
 ```{ojs}
 //| output: false
 // 1000 Brownian paths on [0, 1] on the finest grid, drawn once with a fixed
-// seed and shared by the two error figures: every N and every sigma is run on
-// the same paths.
+// seed: every N and every sigma is run on the same paths.
 sdeWalks = brownianPaths(sdeGaussian(5), 1, 1024, 1000).paths
 ```
 
@@ -1288,8 +1293,8 @@ sdeOrderErrors = gbmStrongErrors(sdeWalks, 1, 1, sdeOrderSigmaPaused, sdeCounts)
 sdeOrderSeries = {
   const weak = emWeakErrors(1, 1, sdeCounts)
   return [
-    {label: "Strong error, 1000 paths", color: chartColors.fn, kind: "band", points: sdeOrderErrors.em},
-    {label: "Strong error, formula", color: chartColors.ink, kind: "dashed", points: strongRmsPoints("em", 1, sdeOrderSigmaPaused, 1, sdeCounts)},
+    {label: "Strong error, 1000 paths", color: chartColors.fn, kind: "band", points: sdeOrderErrors},
+    {label: "Strong error, formula", color: chartColors.ink, kind: "dashed", points: strongRmsPoints(1, sdeOrderSigmaPaused, 1, sdeCounts)},
     {label: "Weak error of the mean", color: chartColors.warn, kind: "scatter", points: weak, fit: sdeOrderFit(weak).fit}
   ]
 }
@@ -1329,84 +1334,14 @@ c. Set the slider to $\sigma = 0.5$. The fitted strong order is now between $\tf
 d. Use @exr-sde-em-mean (b) to explain why the weak error does not move with the slider.
 :::
 
-### The Milstein method {#sec-sde-milstein}
-
-Can we do better than strong order $\tfrac12$? @exr-sde-local tells us what the Euler–Maruyama method leaves out in each step, to leading order: the term $\tfrac12\sigma^2 X_n\big((\Delta W_n)^2 - \Delta t\big)$. Since we know $\Delta W_n$, we can simply put this term back. For a general equation there is a similar term, and the result is the following method.
-
-::: {#def-sde-milstein}
+::: {#rem-sde-milstein .remark}
 ## The Milstein method
-With the notation of @def-sde-em, and $b'$ the derivative of $b$ with respect to $x$, set $X_0 = x_0$ and
+Can we do better than strong order $\tfrac12$? For geometric Brownian motion, @exr-sde-local tells us what the Euler–Maruyama method leaves out in each step, to leading order, and we can simply put this term back. For a general equation the corresponding step is
 $$
-X_{n+1} = X_n + a(X_n, t_n)\,\Delta t + b(X_n, t_n)\,\Delta W_n + \tfrac12\,b(X_n, t_n)\,b'(X_n, t_n)\,\big((\Delta W_n)^2 - \Delta t\big).
+X_{n+1} = X_n + a\,\Delta t + b\,\Delta W_n + \tfrac12\,b\,b'\,\big((\Delta W_n)^2 - \Delta t\big),
 $$
+where $a$, $b$ and the derivative $b'$ of $b$ with respect to $x$ are evaluated at $(X_n, t_n)$. This is the *Milstein method*. For smooth enough $a$ and $b$ it has strong order $1$, like Euler's method without noise [@kloeden1992]. The new term has mean zero, and the weak order is still $1$.
 :::
-
-Here is where the new term comes from. Over one step, the largest part of the change of the solution is the noise, $X(s) - X_n \approx b(X_n)\,\big(W(s) - W(t_n)\big)$. So $b(X(s))$ is not constant over the step, as the Euler–Maruyama method assumes, but
-$$
-b(X(s)) \approx b(X_n) + b'(X_n)\,b(X_n)\,\big(W(s) - W(t_n)\big), \qquad t_n \le s \le t_{n+1}.
-$$
-
-::: {#exr-sde-milstein}
-## The missing term
-Let $X_n$ be the approximation at time $t_n$, and let $\Delta W_n = W(t_{n+1}) - W(t_n)$.
-
-a. Write out the Milstein step for $dX = \mu X\,dt + \sigma X\,dW$, and check that the term it adds to the Euler–Maruyama step is the one-step error $X_n D$ of @exr-sde-local (b).
-b. Apply @exr-sde-ito-sum (b) to the step $[t_n, t_{n+1}]$ to find $\int_{t_n}^{t_{n+1}} \big(W(s) - W(t_n)\big)\,dW(s)$.
-c. Substitute the approximation of $b(X(s))$ above into $\int_{t_n}^{t_{n+1}} b(X(s))\,dW(s)$, and use (b) to recover the last two terms of the Milstein step in @def-sde-milstein.
-:::
-
-::: {#thm-sde-milstein-order}
-## Order of the Milstein method
-Under smoothness conditions on $a$ and $b$ like those of @thm-sde-em-order, the Milstein method has strong order $1$ and weak order $1$.
-:::
-
-Again the conditions and the proof are in [@kloeden1992]. So the Milstein method has the strong order of Euler's method without noise, and the price is that we need the derivative of $b$. The weak order has not improved.
-
-::: {#exr-sde-milstein-compare}
-## Comparing the two methods
-
-a. For which diffusion coefficients $b$ do the Milstein and Euler–Maruyama methods coincide? What is the strong order of the Euler–Maruyama method for such an equation?
-b. Let $X_N$ be the Milstein approximation of $dX = \mu X\,dt + \sigma X\,dW$ with $X(0) = 1$. Show that $\mathbb{E}[X_N] = (1 + \mu\,\Delta t)^N$, the same as for the Euler–Maruyama method in @exr-sde-em-mean.
-:::
-
-@fig-sde-milstein compares the strong errors of the two methods on the same 1000 Brownian paths.
-
-```{ojs}
-//| output: false
-sdeMilsteinErrors = gbmStrongErrors(sdeWalks, 1, 1, 1, sdeCounts)
-sdeMilsteinSeries = [
-  {label: "Euler–Maruyama", color: chartColors.fn, kind: "band", points: sdeMilsteinErrors.em},
-  {label: "Milstein", color: chartColors.ok, kind: "band", points: sdeMilsteinErrors.milstein}
-]
-```
-
-:::: {#fig-sde-milstein}
-
-<div class="ojs-chart-block ojs-svg-block">
-
-```{ojs}
-VM.plotting.convergencePlot(Plot, {series: sdeMilsteinSeries,
-  references: [{label: "N⁻¹ᐟ²", order: 0.5, at: 5}, {label: "N⁻¹", order: 1, at: 5}], width,
-  x: {domain: [4, 1024], label: "Steps (N)"}, y: {domain: [1e-4, 10], label: "strong error at T = 1"}})
-```
-
-```{ojs}
-{
-  const last = sdeCounts.length - 1
-  return VM.ui.statRow([
-    sdeOrderStat("Euler–Maruyama", sdeMilsteinSeries[0].points),
-    sdeOrderStat("Milstein", sdeMilsteinSeries[1].points),
-    {label: "Error ratio", value: (sdeMilsteinErrors.em[last].error / sdeMilsteinErrors.milstein[last].error).toFixed(1),
-      title: "strong error of Euler–Maruyama divided by strong error of Milstein, at N = 1024"}
-  ])
-}
-```
-
-</div>
-
-Strong errors of the two methods for $dX = X\,dt + X\,dW$ at $T = 1$, over 1000 paths.
-
-::::
 
 
 ## The cost of an expectation {#sec-sde-cost}
@@ -1427,7 +1362,7 @@ Suppose the estimator $\hat\theta$ built from $M$ paths of $N$ steps has bias $c
 
 a. Write $\text{MSE}(\hat\theta)$ in terms of $c$, $v$, $N$ and $M$.
 b. To reach a root mean squared error of $\varepsilon$, both terms must be at most $\varepsilon^2$. How do $N$, $M$ and the cost $K$ have to grow as $\varepsilon \to 0$? How many times more work does one more correct decimal place cost?
-c. The Milstein method also has weak order 1. Would it change your answer to (b)? How would $K$ grow for a method of weak order 2, whose bias is $c/N^2$?
+c. The [Milstein method](#rem-sde-milstein) also has weak order 1. Would it change your answer to (b)? How would $K$ grow for a method of weak order 2, whose bias is $c/N^2$?
 :::
 
 So one more correct decimal place costs a thousand times the work, compared with a hundred for Monte Carlo with exact samples and ten for Euler's method.
@@ -1526,11 +1461,6 @@ b. At which $N$ do the *Bias* and *Standard deviation* curves cross? Is the best
 c. By what factor does *Smallest RMS error* fall each time the budget grows by a factor of 100? What does @exr-sde-cost (b) predict?
 :::
 
-::: {#rem-sde-mlmc .remark}
-## Strong errors matter after all
-Only the weak order enters the cost, so it may seem that strong errors are of no practical interest. But the cost can be brought down from $\varepsilon^{-3}$ to nearly $\varepsilon^{-2}$, the cost of Monte Carlo with exact samples, by *multilevel Monte Carlo* [@giles2008]. The idea is to simulate most paths on a coarse grid, and to correct the bias with a few pairs of paths, one on a coarse and one on a fine grid, driven by the same Brownian motion. The difference within a pair has a small variance when the two paths are close, that is, when the strong error is small. This is a control variate, one of the methods of [Variance reduction](../variance-reduction/).
-:::
-
 
 ## Summary
 
@@ -1540,7 +1470,7 @@ Only the weak order enters the cost, so it may seem that strong errors are of no
 - In [Stochastic integrals](#sec-sde-integral) we saw that Riemann sums against a Brownian path depend on where the integrand is evaluated. We chose the left end, and this gave a meaning to $dX = a\,dt + b\,dW$.
 - In [Geometric Brownian motion](#sec-sde-gbm) we solved an equation exactly and found the Itô correction $-\tfrac12\sigma^2 t$. It makes [the median smaller than the mean](#sec-sde-typical), and when the volatility is large the sample mean can be far from the true mean without any warning.
 - In [The Euler–Maruyama method](#sec-sde-em) we simulated an equation by keeping its coefficients fixed over each step, and saw that the error on a single path is itself random.
-- In [Strong and weak errors](#sec-sde-errors) we measured the error along paths and in distribution. To leading order, one step of the method leaves out $\tfrac12 b\,b'\big((\Delta W)^2 - \Delta t\big)$, which has mean zero, and the Euler–Maruyama method has strong order $\tfrac12$ and weak order $1$. [The Milstein method](#sec-sde-milstein) puts the term back and has strong order $1$.
+- In [Strong and weak errors](#sec-sde-errors) we measured the error along paths and in distribution. The one-step errors of the Euler–Maruyama method are of size $\Delta t$ with mean zero to leading order, and the method has strong order $\tfrac12$ and weak order $1$.
 - In [The cost of an expectation](#sec-sde-cost) we balanced the bias of the time step against the variance of the sampling, and found that an error of $\varepsilon$ costs work of order $\varepsilon^{-3}$: a thousand times the work for each decimal place.
 
 In this chapter we simulated a random process that we could watch. The next chapter, [Particle filters](../particle-filters/), asks how to follow one that we see only through noisy measurements.

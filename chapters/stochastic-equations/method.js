@@ -6,7 +6,7 @@
 
 // The methods behind chapters/stochastic-equations/index.qmd: Brownian paths
 // and their sums of increments, geometric Brownian motion from its exact
-// solution, the Euler-Maruyama and Milstein steppers, and their errors, by
+// solution, the Euler-Maruyama method, and its errors, by
 // simulation and in closed form. Imported by the page's OJS cells and by
 // method.test.js. Pure functions of numbers and a standard-normal source
 // `gaussian` (e.g. VM.sampling.gaussianRandom of a VM.sampling.seededRandom);
@@ -146,18 +146,6 @@ export function eulerMaruyama(a, b, x0, dt, dW) {
   return x
 }
 
-// The Milstein method: Euler-Maruyama plus (1/2) b b' (dW^2 - dt), with
-// db(x, t) the derivative of b in x.
-export function milstein(a, b, db, x0, dt, dW) {
-  const x = [x0]
-  for (let n = 0; n < dW.length; n++) {
-    const t = n * dt
-    const bn = b(x[n], t)
-    x.push(x[n] + a(x[n], t) * dt + bn * dW[n] + 0.5 * bn * db(x[n], t) * (dW[n] * dW[n] - dt))
-  }
-  return x
-}
-
 // ---------------------------------------------------------------------------
 // Errors for geometric Brownian motion with x0 = 1
 // ---------------------------------------------------------------------------
@@ -177,35 +165,32 @@ function errorSummary(n, errors) {
   return {n, error: Math.sqrt(sumSquares / sorted.length), lo: quantile(sorted, 0.1), hi: quantile(sorted, 0.9)}
 }
 
-// The strong error at time T of both steppers on dX = mu X dt + sigma X dW,
+// The strong error at time T of Euler-Maruyama on dX = mu X dt + sigma X dW,
 // X(0) = 1. `walks` are Brownian paths on [0, T] on one fine grid; for each N
 // in `counts` (each dividing the fine grid's steps) every walk is coarsened to
-// N steps, both steppers run on its increments, and |X_N - X(T)| is measured
-// against the exact solution on the same walk. Returns, per method, one
-// {n, error, lo, hi} for each N: the RMS error over the walks, and the 10% and
-// 90% quantiles of |X_N - X(T)|.
+// N steps, the method runs on its increments, and |X_N - X(T)| is measured
+// against the exact solution on the same walk. Returns one {n, error, lo, hi}
+// for each N: the RMS error over the walks, and the 10% and 90% quantiles of
+// |X_N - X(T)|.
 export function gbmStrongErrors(walks, T, mu, sigma, counts) {
   const fine = walks[0].length - 1
-  const em = [], mil = []
+  const points = []
   for (const n of counts) {
     const every = fine / n
     const dt = T / n
-    const emErrors = [], milErrors = []
+    const errors = []
     for (const walk of walks) {
       const exact = gbmValue(walk[fine], T, mu, sigma, 1)
-      let x = 1, y = 1
+      let x = 1
       for (let k = 0; k < n; k++) {
         const dw = walk[(k + 1) * every] - walk[k * every]
         x += mu * x * dt + sigma * x * dw
-        y += mu * y * dt + sigma * y * dw + 0.5 * sigma * sigma * y * (dw * dw - dt)
       }
-      emErrors.push(Math.abs(x - exact))
-      milErrors.push(Math.abs(y - exact))
+      errors.push(Math.abs(x - exact))
     }
-    em.push(errorSummary(n, emErrors))
-    mil.push(errorSummary(n, milErrors))
+    points.push(errorSummary(n, errors))
   }
-  return {em, milstein: mil}
+  return points
 }
 
 // Euler-Maruyama on geometric Brownian motion multiplies X by the independent
@@ -235,17 +220,6 @@ export function emStrongRms(mu, sigma, T, n) {
   return Math.sqrt(Math.max(0, A ** n - 2 * B ** n + C ** n))
 }
 
-// The same for the Milstein method, whose factor is
-// F = 1 + mu dt + sigma dW + (sigma^2 / 2)(dW^2 - dt).
-export function milsteinStrongRms(mu, sigma, T, n) {
-  const dt = T / n
-  const s2 = sigma * sigma
-  const A = (1 + mu * dt) ** 2 + s2 * dt + 0.5 * s2 * s2 * dt * dt
-  const B = Math.exp(mu * dt) * (1 + (mu + s2) * dt + 0.5 * s2 * s2 * dt * dt)
-  const C = Math.exp((2 * mu + s2) * dt)
-  return Math.sqrt(Math.max(0, A ** n - 2 * B ** n + C ** n))
-}
-
 // The weak error of Euler-Maruyama for the mean, |E[X_N] - E[X(T)]|, at each
 // N in counts, as {n, error}.
 export function emWeakErrors(mu, T, counts) {
@@ -254,14 +228,10 @@ export function emWeakErrors(mu, T, counts) {
   return points
 }
 
-// The closed-form strong errors of a stepper ("em" or "milstein") at each N.
-export function strongRmsPoints(method, mu, sigma, T, counts) {
+// The closed-form strong error of Euler-Maruyama at each N, as {n, error}.
+export function strongRmsPoints(mu, sigma, T, counts) {
   const points = []
-  for (const n of counts) {
-    let error = emStrongRms(mu, sigma, T, n)
-    if (method === "milstein") error = milsteinStrongRms(mu, sigma, T, n)
-    points.push({n, error})
-  }
+  for (const n of counts) points.push({n, error: emStrongRms(mu, sigma, T, n)})
   return points
 }
 
