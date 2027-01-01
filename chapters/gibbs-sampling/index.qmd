@@ -9,9 +9,15 @@ execute:
 This chapter is being rewritten in a question-first format and is currently being reviewed.
 :::
 
-Suppose the only random variables we know how to sample are one-dimensional. Can we still sample a random *pair* $(X, Y)$ whose two coordinates depend on each other? Take, for example, two standard normal variables with correlation $0.99$. In this chapter we build a sampler for such a pair out of nothing but one-dimensional draws, by changing one coordinate at a time. It works, but at a price: its samples are dependent, and at correlation $0.99$ ten thousand of them turn out to be worth only about a hundred independent ones!
+In the [last chapter](../markov-chains/) the Markov chain was given, and we looked for its stationary distribution. To sample from a distribution we have to go the other way: given a distribution, how do we find a Markov chain that has it as its stationary distribution?
 
-We will see why changing one coordinate at a time produces the right distribution, when it fails to, and where the factor of a hundred comes from.
+For example, suppose we want samples of a random pair $(X, Y)$ with density
+$$
+f(x, y) = c\, e^{-xy}, \qquad 0 \le x \le 4,\ 0 \le y \le 4,
+$$
+where $c$ is the constant that makes the density integrate to 1. The two coordinates depend on each other: when one of them is large, the other one tends to be small. The [inverse transform](../inverse-transform/) produces one number at a time. Can we still use it to sample such a pair?
+
+In this chapter we build a Markov chain for a pair of random variables by changing one coordinate at a time. We will see why it has the right stationary distribution, when it converges, and how many independent samples its dependent samples are worth.
 
 
 ```{ojs}
@@ -70,7 +76,7 @@ function gibbsPaused(input) {
 
 ## One coordinate at a time {#sec-gibbs-idea}
 
-So far we have sampled in one dimension: the [inverse transform](../inverse-transform/) turns a uniform random number into a sample from any distribution whose CDF we can invert. A joint density $f(x, y)$ of two variables can sometimes be reduced to this case. Let us write it as
+The [inverse transform](../inverse-transform/) turns a uniform random number into a sample from any one-dimensional distribution whose CDF we can invert. Sampling from a joint density $f(x, y)$ of two variables can sometimes be reduced to this case. Let us write the density as
 $$
 f(x, y) = f_X(x)\, f_{Y|X}(y \mid x),
 $$
@@ -85,36 +91,36 @@ $$
 
 a. Complete the square in $y$ to write $f(x, y)$ as the standard normal density in $x$ times a normal density in $y$ whose mean depends on $x$. Read off the marginal distribution of $X$ and the conditional distribution of $Y$ given $X = x$.
 b. Given two independent standard normal variables $Z_1$ and $Z_2$, write a formula for a pair $(X, Y)$ with density $f$.
-c. What happens to the conditional variance of $Y$ as $|\rho| \to 1$? What is it at $\rho = 0$? Interpret both.
+c. What is the conditional variance of $Y$ given $X = x$ when $\rho = 0$? What does it tend to as $|\rho| \to 1$, and what does this say about where the points $(X, Y)$ lie?
 :::
 
-You should find
-$$
-X \sim \mathcal{N}(0, 1), \qquad (Y \mid X = x) \sim \mathcal{N}(\rho x,\; 1 - \rho^2),
-$$
-and, by symmetry, $(X \mid Y = y) \sim \mathcal{N}(\rho y, 1 - \rho^2)$. So two normal draws give an exact sample of the pair. But notice that the method needs the marginal $f_X$, which is an integral, and this integral is not always so friendly. Consider the density
-$$
-f(x, y) = c\, e^{-xy} \qquad \text{for } 0 \le x \le 4,\ 0 \le y \le 4,
-$$
-where $c$ is the constant that makes it integrate to 1 [this is a variant of the example in @casella1992].
+So two normal draws give an exact sample of the pair. But the method needs the marginal density $f_X$, which is an integral, and this integral is not always so friendly. Let us try it on the density $c\,e^{-xy}$ of the introduction, which is a variant of an example in @casella1992.
 
 ::: {#exr-gibbs-marginal}
-## A marginal we cannot invert
+## The first draw
 Let $(X, Y)$ have density $f(x, y) = c\,e^{-xy}$ on the square $[0, 4] \times [0, 4]$.
 
 a. Compute the marginal density $f_X(x)$, in terms of $c$.
-b. The inverse transform needs the solution $x$ of $F_X(x) = u$, where $F_X$ is the CDF of $X$. Can you find $F_X$ in closed form?
-c. Compute the conditional density $f_{Y|X}(y \mid x)$ for $x > 0$. Which familiar distribution is it? What is it at $x = 0$?
-d. Solve $F_{Y|X}(y \mid x) = u$ for $y$, to turn a uniform random number $U$ into a sample of $Y$ given $X = x$.
+b. To draw $X$ by the inverse transform we have to solve $F_X(x) = u$ for $x$, where $F_X$ is the CDF of $X$. Try to compute $F_X$. Can you write it in terms of elementary functions?
 :::
 
-You should find $f_X(x) = c\,(1 - e^{-4x})/x$, whose integral is not an elementary function. So the first of our two draws is out of reach. The second one, however, is easy: given $X = x$, the variable $Y$ is exponential with rate $x$, truncated to $[0, 4]$, and the inverse transform gives
+The CDF $F_X$ has no formula, and so there is no formula for the first draw either. What about the second one?
+
+::: {#exr-gibbs-conditional}
+## The second draw
+Let $(X, Y)$ have density $f(x, y) = c\,e^{-xy}$ on the square $[0, 4] \times [0, 4]$.
+
+a. Compute the conditional density $f_{Y|X}(y \mid x)$ for $0 < x \le 4$. What is it at $x = 0$?
+b. Let $F_{Y|X}(y \mid x)$ be the CDF of $Y$ given $X = x$. Solve $F_{Y|X}(y \mid x) = u$ for $y$, to turn a uniform random number $U$ into a sample of $Y$ given $X = x$.
+:::
+
+So given $X = x$ with $x > 0$, the variable $Y$ is exponential with rate $x$, conditioned to lie in $[0, 4]$, and a single uniform $U$ is enough to sample it:
 $$
-Y = -\frac{1}{x}\,\log\!\big(1 - U\,(1 - e^{-4x})\big).
+Y = -\frac{1}{x}\,\ln\!\big(1 - U\,(1 - e^{-4x})\big).
 $$
 By symmetry, the same formula with the roles of $x$ and $y$ exchanged samples $X$ given $Y = y$.
 
-We are in a curious position. We cannot draw $X$ to get started, but if someone handed us a value of $Y$ we could draw $X$ given it, and from that $X$ a new $Y$, and so on. So let us start from an arbitrary point and alternate. This is the *Gibbs sampler* [@geman1984; @gelfand1990].
+We have no formula for drawing $X$ to get started. But if we had a value of $Y$, we could draw $X$ given this $Y$, then a new $Y$ given this $X$, and so on. So let us start from an arbitrary point and alternate. This is the *Gibbs sampler* [@geman1984; @gelfand1990].
 
 ::: {#def-gibbs-sampler}
 ## The Gibbs sampler
@@ -122,16 +128,16 @@ Let $f(x, y)$ be a joint density with conditional densities $f_{X|Y}$ and $f_{Y|
 $$
 X_t \sim f_{X|Y}(\,\cdot \mid Y_{t-1}), \qquad\text{and then}\qquad Y_t \sim f_{Y|X}(\,\cdot \mid X_t).
 $$
-One pass through both coordinates is called a *sweep*. The samples are $(X_1, Y_1), \ldots, (X_N, Y_N)$.
+The samples are $(X_1, Y_1), \ldots, (X_N, Y_N)$.
 :::
 
-Notice that $Y_t$ is drawn given the *new* value $X_t$, not the old value $X_{t-1}$. The idea behind the definition is the principle of this chapter:
+One pass through both coordinates is called a *sweep*. Notice that $Y_t$ is drawn given the *new* value $X_t$, not the old value $X_{t-1}$. The idea behind the definition is the principle of this chapter:
 
 ::: {.callout-important title="The Gibbs principle"}
-To sample from a joint distribution, keep redrawing one coordinate from its conditional distribution given the current values of the others. Each redraw leaves the joint distribution unchanged.
+To sample from a joint distribution, keep redrawing one coordinate from its conditional distribution given the current values of the others.
 :::
 
-Like the walker of the last chapter, and unlike the samplers before it, this one does not produce independent samples: each state is built from the one before it. In other words, the samples form a [Markov chain](../markov-chains/), and this is our first *Markov chain Monte Carlo* method for sampling from a density that we choose.
+Each state $(X_t, Y_t)$ is built from the one before it, so in general the samples are not independent. They form a [Markov chain](../markov-chains/), and this is our first *Markov chain Monte Carlo* method for sampling from a density that we choose.
 
 The app below runs the Gibbs sampler for the density $c\,e^{-xy}$, starting from $(2, 2)$. Each sweep is one horizontal move, to the new $X$, followed by one vertical move, to the new $Y$, so the path of the chain is a staircase.
 
@@ -287,17 +293,17 @@ gexpUrlSync = VM.ui.syncUrlParams({
 ## Checking the sampler
 Let $(X, Y)$ have density $c\,e^{-xy}$ on the square $[0, 4] \times [0, 4]$. Its normalizing constant is $c \approx 0.2985$.
 
-a. Use the marginal density of $X$ from @exr-gibbs-marginal to compute $\mathbb{E}[X]$. What is $\mathbb{E}[Y]$?
+a. Use the marginal density of $X$ from @exr-gibbs-marginal (a) to compute $\mathbb{E}[X]$. What is $\mathbb{E}[Y]$?
 b. Set *Sweeps N* to 5000 in [the app](#gexp-app). Do *Mean of X* and *Mean of Y* agree with (a)? Click *Run a new chain* a few times. By how much do they vary?
-c. Set *Sweeps N* to 20 and run a few chains. The chain makes some very long moves and some very short ones. How does the size of a horizontal move depend on the current value of $y$?
+c. Set *Sweeps N* to 20 and run a few chains. Where are the long horizontal moves, near $y = 0$ or near $y = 4$? Explain this with the conditional distribution of $X$ given $Y = y$.
 :::
 
-You should find $\mathbb{E}[X] = \mathbb{E}[Y] \approx 1.12$, and the averages in the app land within a few hundredths of it. So the sampler appears to work, even though no single point $(X_t, Y_t)$ was drawn from $f$, and consecutive points are clearly dependent. Why does it work? And is "a few hundredths" the accuracy we should expect from 5000 dependent samples? These two questions take up the rest of the chapter.
+The averages in the app settle near the exact means, even though we never drew a point from $f$ itself, and consecutive points are clearly dependent. Why does this work? And how accurate should we expect an average of 5000 dependent samples to be? These two questions take up the rest of the chapter.
 
 
 ## Why it works {#sec-gibbs-stationary}
 
-Let us first look at a case small enough to compute by hand. Suppose $X$ and $Y$ each take only the values 0 and 1, so their joint distribution is a table of four probabilities $p(x, y)$. The Gibbs sampler is then a Markov chain on the four states $(0,0)$, $(0,1)$, $(1,0)$, $(1,1)$, and it is described by a $4 \times 4$ *transition matrix* $P$: the entry $P(a, b)$ is the probability that the chain moves from state $a$ to state $b$. Recall that a distribution $\pi$ on the states, written as a row vector, is *stationary* for $P$ if $\pi P = \pi$. In other words, if the current state has distribution $\pi$, then so does the next one.
+Let us first look at a case small enough to compute by hand. Suppose $X$ and $Y$ each take only the values 0 and 1, so their joint distribution is a table of four probabilities $p(x, y)$. The Gibbs sampler is then a Markov chain on the four states $(0,0)$, $(0,1)$, $(1,0)$, $(1,1)$, and it is described by a $4 \times 4$ [*transition matrix*](../markov-chains/#sec-mc-chains) $P$: the entry $P(a, b)$ is the probability that the chain moves from state $a$ to state $b$. Recall that a distribution $\pi$ on the states, written as a row vector, is [*stationary*](../markov-chains/#sec-mc-stationary) for $P$ if $\pi P = \pi$. In other words, if the current state has distribution $\pi$, then so does the next one.
 
 ::: {#exr-gibbs-table}
 ## A four-state Gibbs sampler
@@ -311,46 +317,50 @@ a. Compute the conditional distribution of $X$ given $Y = 0$ and given $Y = 1$, 
 b. Let $P_X$ be the transition matrix of the first half of a sweep, in which $X$ is redrawn given $Y$ and $Y$ is kept. Write down $P_X$ and check that $p\,P_X = p$.
 c. Do the same for $P_Y$, the second half of a sweep, in which $Y$ is redrawn given $X$.
 d. A full sweep has transition matrix $P = P_X P_Y$. Without computing $P$, explain why $p\,P = p$.
-e. Compute the first row of $P$: the distribution of the state after one sweep from $(0, 0)$.
 :::
 
-You should find that each half of the sweep leaves the table $p$ unchanged, and therefore so does the whole sweep. Nothing in this computation is special to the numbers in the table, or to tables. The next exercise gives the general argument, and it is only one line long.
+So $p$ is a stationary distribution of this Gibbs sampler. Is this special to the numbers in the table, or to tables? The next exercise looks at one update for a general density.
 
 ::: {#exr-gibbs-invariance}
-## One update keeps the distribution
+## Redrawing one coordinate
 Let $(X, Y)$ have joint density $f$, with marginal densities $f_X$, $f_Y$ and conditional densities $f_{X|Y}$, $f_{Y|X}$. Draw a new value $X'$ from $f_{X|Y}(\,\cdot \mid Y)$, using the value of $Y$ and nothing else.
 
 a. What is the density of $Y$? Given $Y = y$, what is the density of $X'$?
 b. Conclude that the pair $(X', Y)$ has density $f$.
-c. Is $X'$ independent of $X$? Did you need to know anything about how $X'$ and $X$ are related?
-d. Let $(X_t, Y_t)$ be the Gibbs sampler of @def-gibbs-sampler. Show that if $(X_{t-1}, Y_{t-1})$ has density $f$, then so does $(X_t, Y_t)$.
+c. Let $(X_t, Y_t)$ be the Gibbs sampler of @def-gibbs-sampler. Show that if $(X_{t-1}, Y_{t-1})$ has density $f$, then so does $(X_t, Y_t)$.
 :::
 
-The update throws the old $X$ away and draws a fresh one given $Y$. A pair made of a $Y$ with the right marginal and an $X$ with the right conditional has the right joint density, and that is all there is to it. This is exactly the two-draw method of [the first section](#sec-gibbs-idea), except that the first draw, which we could not make, is replaced by a coordinate we already have! In the language of Markov chains, you have shown that $f$ is a stationary distribution of the Gibbs sampler.
+The exercise above proves the following proposition.
 
-### Stationary, but not reversible {#sec-gibbs-reversible}
+::: {#prp-gibbs-stationary}
+## The target is stationary
+Let $(X_t, Y_t)$ be the Gibbs sampler for a joint density $f$. If $(X_{t-1}, Y_{t-1})$ has density $f$, then so does $(X_t, Y_t)$. In other words, $f$ is a stationary distribution of the Gibbs sampler.
+:::
 
-The [Markov chains](../markov-chains/) chapter checks that a distribution $\pi$ is stationary through the *detailed balance* equations
+This is the two-draw method of [the first section](#sec-gibbs-idea) again: a $Y$ from its marginal distribution and an $X$ from its conditional distribution given $Y$ make a pair with density $f$. The only difference is that the first draw, which we could not make, is replaced by a coordinate that we already have!
+
+### Is the sampler reversible? {#sec-gibbs-reversible}
+
+In the last chapter we checked that a distribution $\pi$ is stationary through the [*detailed balance*](../markov-chains/#sec-mc-reversible) equations
 $$
 \pi(a)\,P(a, b) = \pi(b)\,P(b, a) \qquad \text{for all states } a, b,
 $$
-which say that the chain, once stationary, looks the same when run backwards. A chain that satisfies them is called *reversible*. Detailed balance implies $\pi P = \pi$, as we see by summing over $a$, but it asks for more. Does a Gibbs sweep satisfy it?
+which say that the chain, once stationary, looks the same when run backwards. A chain that satisfies them is called *reversible*. Detailed balance implies $\pi P = \pi$, as we see by summing over $a$, but it asks for more. Does a sweep of the Gibbs sampler satisfy it?
 
 ::: {#exr-gibbs-reversible}
 ## Is a sweep reversible?
-Take the table $p$ and the matrices $P_X$, $P_Y$ and $P = P_X P_Y$ of @exr-gibbs-table, and the two states $a = (0, 0)$ and $b = (1, 0)$.
+Take the table $p$ and the matrices $P_X$, $P_Y$ and $P = P_X P_Y$ of @exr-gibbs-table.
 
-a. Check that $p(a)\,P_X(a, b) = p(b)\,P_X(b, a)$. Explain why $P_X$ satisfies detailed balance for every pair of states, and $P_Y$ too.
-b. Compute $P(a, b)$ and $P(b, a)$ for the full sweep, and compare $p(a)\,P(a, b)$ with $p(b)\,P(b, a)$.
-c. Both halves of the sweep satisfy detailed balance. Why does their product not inherit it? Compare with the question of when a product of two symmetric matrices is symmetric.
-d. Suggest an order of updating the coordinates for which the chain is reversible.
+a. Show that $P_X$ satisfies detailed balance, $p(a)\,P_X(a, b) = p(b)\,P_X(b, a)$, for every pair of states $a$, $b$. The same argument works for $P_Y$.
+b. Let $a = (0, 0)$ and $b = (1, 0)$. Compute $P(a, b)$ and $P(b, a)$ for the full sweep, and compare $p(a)\,P(a, b)$ with $p(b)\,P(b, a)$. Is the chain with transition matrix $P$ reversible?
+c. Suppose that we redraw $X$, then $Y$, and then $X$ again, so that the transition matrix is $P_X P_Y P_X$. Use (a) to show that this chain satisfies detailed balance.
 :::
 
-You should find $0.1 \cdot \tfrac{9}{28} \approx 0.032$ on one side and $0.3 \cdot \tfrac{1}{12} = 0.025$ on the other. So each single update is reversible, but the sweep is not! Stationarity is passed on to a composition of updates, whereas reversibility is not, just as a product of symmetric matrices need not be symmetric. Updating in the order $X$, $Y$, $X$, or choosing the coordinate to update at random each time, gives a reversible chain. For sampling this makes no difference, because all we need is stationarity.
+So each single update is reversible, but a full sweep need not be, just as a product of two symmetric matrices need not be symmetric. For sampling this does not matter. Detailed balance is a convenient way to check that a distribution is stationary, and for the Gibbs sampler we have already shown this directly.
 
-### When it fails {#sec-gibbs-fails}
+### Does it converge? {#sec-gibbs-fails}
 
-A stationary distribution tells us that a chain *started* from $f$ stays in $f$. But our chain starts from a point that we picked, because we could not sample from $f$ in the first place. Does it ever get to $f$?
+Because $f$ is stationary, a chain whose first state has density $f$ has density $f$ at every later step. But our chain starts from a point that we picked, because we could not sample from $f$ in the first place. Does its distribution converge to $f$?
 
 ::: {#exr-gibbs-stuck}
 ## Two squares
@@ -358,13 +368,13 @@ Let $f$ be the uniform density on the union of the two squares $[0, 1] \times [0
 
 a. Find the conditional distribution of $X$ given $Y = y$, for $y < 1$ and for $y > 1$. Do the same for $Y$ given $X = x$.
 b. Start the Gibbs sampler at $(X_0, Y_0) = (0.5, 0.5)$. Describe the distribution of $X_1, X_2, \ldots$. Are they independent?
-c. What does the average $\frac{1}{N}\sum_{t=1}^N X_t$ converge to? Compare with $\mathbb{E}[X]$. What is the standard error of the average?
-d. Suppose you did not know the shape of $f$ and saw only the numbers $X_1, \ldots, X_N$. Would anything warn you that the answer is wrong?
+c. What does the average $\frac{1}{N}\sum_{t=1}^N X_t$ converge to? Compare with $\mathbb{E}[X]$.
+d. Suppose you did not know $f$ and saw only the numbers $X_1, \ldots, X_N$. Which distribution would you say they come from?
 :::
 
-You should find that the chain never leaves the square it starts in. The $X_t$ are independent and uniform on $[0, 1]$, so their average converges to $0.5$ with a standard error of $0.29/\sqrt{N}$, while $\mathbb{E}[X] = 1$. The sampler returns a confident wrong answer, and nothing in its output gives it away. Notice that $f$ is still a stationary distribution, since @exr-gibbs-invariance made no assumption about $f$. But the uniform distribution on the lower square alone is stationary too, and that is the one our chain has found.
+So the chain never leaves the square it starts in, and its average converges to the wrong number without any warning, as for [the walk that is stuck in a bell](../markov-chains/#exr-mc-stuck). Notice that $f$ is a stationary distribution here too, since @prp-gibbs-stationary made no assumption about $f$. But the uniform distribution on the lower square alone is also stationary, and that is the one our chain has found.
 
-The trouble is that moves parallel to the axes cannot get from one square to the other. The following theorem says that when there is no such obstruction, the sampler does converge.
+The trouble is that moves parallel to the axes cannot get from one square to the other. The following theorem gives a condition under which this does not happen.
 
 ::: {#thm-gibbs-convergence}
 ## Convergence of the Gibbs sampler
@@ -374,20 +384,24 @@ $$
 $$
 :::
 
-This is proved in @robert2004 [Chapters 9 and 10]. The hypothesis is called the *positivity condition*. It says that the set where $f$ is positive is a product set, so that no combination of an allowed $x$ with an allowed $y$ is forbidden. The two squares violate it: the point $(0.5, 1.5)$ has $f_X(0.5) > 0$ and $f_Y(1.5) > 0$, but $f(0.5, 1.5) = 0$. The density $c\,e^{-xy}$ on the square and the bivariate normal on the plane both satisfy it. So the averages in [the app](#gexp-app) do converge to $\mathbb{E}[X]$ and $\mathbb{E}[Y]$, which is the Monte Carlo principle again, now with dependent samples.
+This is proved in @robert2004 [Chapters 9 and 10]. The hypothesis is called the *positivity condition*. It says that the set where $f$ is positive is a product set, so that no combination of an allowed $x$ with an allowed $y$ is forbidden. The two squares violate it: the point $(0.5, 1.5)$ has $f_X(0.5) > 0$ and $f_Y(1.5) > 0$, but $f(0.5, 1.5) = 0$. The density $c\,e^{-xy}$ on the square and the bivariate normal on the plane both satisfy it. So the averages in [the app](#gexp-app) do converge to $\mathbb{E}[X]$ and $\mathbb{E}[Y]$.
 
 
 ## How fast? {#sec-gibbs-normal}
 
-The theorem promises convergence, but it says nothing about speed. To study the speed we go back to the standard bivariate normal with correlation $\rho$, where we can compute everything. We do not need the Gibbs sampler here, since @exr-gibbs-direct samples the pair exactly. But that is the point: we know the right answer, so we can see how well the sampler does.
+The theorem says that the sampler converges, but not how fast. To study the speed we go back to the standard bivariate normal with correlation $\rho$, where we can compute everything. We do not need the Gibbs sampler here, since @exr-gibbs-direct samples the pair exactly. But because we know the right answer, we can see how well the sampler does.
 
-In @exr-gibbs-direct we found both conditional distributions, $(X \mid Y = y) \sim \mathcal{N}(\rho y, 1 - \rho^2)$ and $(Y \mid X = x) \sim \mathcal{N}(\rho x, 1 - \rho^2)$. So one sweep of the Gibbs sampler is
+In @exr-gibbs-direct we found the conditional distribution of $Y$ given $X = x$, and by symmetry we know the other one too:
+$$
+(X \mid Y = y) \sim \mathcal{N}(\rho y,\; 1 - \rho^2), \qquad (Y \mid X = x) \sim \mathcal{N}(\rho x,\; 1 - \rho^2).
+$$
+So one sweep of the Gibbs sampler is
 $$
 X_t = \rho\,Y_{t-1} + \sqrt{1 - \rho^2}\;Z_t, \qquad Y_t = \rho\,X_t + \sqrt{1 - \rho^2}\;Z_t',
 $$
 where $Z_1, Z_1', Z_2, Z_2', \ldots$ are independent standard normal variables.
 
-The app below runs this chain from the point $(2.5, -2.5)$, far out in the tail of the distribution. Drag *Correlation ρ* toward $\pm 1$ and watch the ellipses of the target narrow, and the staircase shrink with them.
+The app below runs this chain from the point $(2.5, -2.5)$, far out in the tail of the distribution. The ellipses are contours of the target density. Drag *Correlation ρ* toward $\pm 1$ and watch what happens to the ellipses and to the staircase.
 
 ```{ojs}
 //| output: false
@@ -555,10 +569,10 @@ gibbsUrlSync = VM.ui.syncUrlParams({
 
 ### Forgetting the start {#sec-gibbs-burn-in}
 
-The first few points of the chain are clearly not samples of the target: they are still on their way in from $(2.5, -2.5)$. How long does the chain remember where it started? Here is a small trick that answers the question: the $X$ coordinates alone already form a Markov chain, and a very simple one.
+The first few points of the chain in the app are not typical of the target: they are still on their way in from $(2.5, -2.5)$. How long does the chain remember where it started? To find out, we use a small trick: the $X$ coordinates alone already form a Markov chain.
 
 ::: {#exr-gibbs-ar1}
-## The chain forgets its start
+## The $X$ coordinates alone
 Let $(X_t, Y_t)$ be the Gibbs sampler for the standard bivariate normal with correlation $\rho$, so that
 $$
 X_t = \rho\,Y_{t-1} + \sqrt{1 - \rho^2}\;Z_t, \qquad Y_t = \rho\,X_t + \sqrt{1 - \rho^2}\;Z_t',
@@ -572,23 +586,31 @@ $$
 where $W_t$ is a standard normal variable independent of $X_t$.
 b. Show by induction that, given $Y_0 = y_0$, the variable $X_t$ is normal with mean $\rho^{2t-1}\,y_0$ and variance $1 - \rho^{4t-2}$.
 c. What is the limit of this distribution as $t \to \infty$? Does it depend on $y_0$?
-d. The app starts at $y_0 = -2.5$. How many sweeps does it take until the mean of $X_t$ is within $0.01$ of zero, for $\rho = 0.9$ and for $\rho = 0.99$?
-e. Set $\rho = 0.99$ in [the app](#gibbs-app) and move *Sweeps N* slowly from 1 to 300. Does what you see agree with (d)?
 :::
 
-You should find that $X_t$ converges to $\mathcal{N}(0, 1)$ whatever the starting point. Here we can watch the convergence promised by @thm-gibbs-convergence happen, and even read off its rate: the influence of the start shrinks by a factor of $\rho^2$ with each sweep. At $\rho = 0.9$ it takes 27 sweeps to shrink it to $0.01$, and at $\rho = 0.99$ it takes 276. In practice one throws away the samples from this initial period, which is called the *burn-in*.
+This is the [autoregressive chain](../markov-chains/#exr-mc-ar1) of the last chapter, with $\rho^2$ in place of $\rho$. Here we can watch the convergence of @thm-gibbs-convergence happen, and even read off its rate: the influence of the start shrinks by a factor of $\rho^2$ with each sweep. How many sweeps does this take in practice?
+
+::: {#exr-gibbs-start}
+## How long until the start is forgotten?
+Let $(X_t, Y_t)$ be the Gibbs sampler for the standard bivariate normal with correlation $\rho$, started at $Y_0 = -2.5$ as in the app.
+
+a. Use the mean of $X_t$ from @exr-gibbs-ar1 (b) to find the number of sweeps until this mean is within $0.01$ of zero, for $\rho = 0.9$ and for $\rho = 0.99$.
+b. Open [the app with correlation 0.99](?gibbs_rho=0.99&gibbs_n=1#gibbs-app) and move *Sweeps N* slowly from 1 to 300. After roughly how many sweeps can you no longer tell where the chain started? Compare with (a).
+:::
+
+These first sweeps are the [burn-in](../markov-chains/#sec-mc-burn-in) of the chain, and in practice one throws them away.
 
 ### Dependent samples {#sec-gibbs-dependence}
 
-Forgetting the start is only half of the story. Even after the chain has reached the target distribution, consecutive samples remain close to each other. Let us measure this dependence by the *autocorrelation* at lag $k$, the correlation between $X_t$ and $X_{t+k}$.
+Even after the chain has forgotten its start, consecutive samples remain close to each other. As in the last chapter, we measure this dependence by the [*autocorrelation*](../markov-chains/#sec-mc-variance) at lag $k$, the correlation between $X_t$ and $X_{t+k}$.
 
 ::: {#exr-gibbs-acf}
 ## Autocorrelation
 Suppose the Gibbs sampler for the standard bivariate normal with correlation $\rho$ is started from the target itself, so that every $(X_t, Y_t)$ has the target distribution. By @exr-gibbs-ar1 (a), $X_{t+1} = \rho^2 X_t + \sqrt{1 - \rho^4}\,W_t$ with $W_t$ standard normal and independent of $X_t$.
 
-a. Show that $\text{Corr}(X_t, X_{t+k}) = \rho^{2k}$. Can it be negative?
+a. Show that $\text{Corr}(X_t, X_{t+k}) = \rho^{2k}$.
 b. For $\rho = 0.9$, compute the autocorrelation at lag 5. From which lag on is it below $0.05$?
-c. Set $\rho = 0.9$ and *Sweeps N* to 1000 in [the app](#gibbs-app), and compare your answer to (b) with the *Autocorrelation* panel of @fig-gibbs-diagnostics.
+c. Open [the app with correlation 0.9 and 1000 sweeps](?gibbs_rho=0.9&gibbs_n=1000#gibbs-app), and compare your answers to (b) with the sample autocorrelations in the second panel of @fig-gibbs-diagnostics.
 :::
 
 @fig-gibbs-diagnostics shows the $X$ coordinates of the chain in the app. The first panel plots them against the sweep number, and the second plots their sample autocorrelations against the formula of @exr-gibbs-acf. For $\rho$ near $\pm 1$ the trace wanders slowly, because each point is nearly a copy of the one before it.
@@ -645,37 +667,29 @@ The $X$ coordinates of the chain in [the app](#gibbs-app), and their autocorrela
 
 ::::
 
-Why should we care about the autocorrelation? Because we want the samples in order to average them, and the accuracy of an average depends on it. Let us estimate $\mathbb{E}[X] = 0$ by the sample mean $\bar X_N = \frac{1}{N}\sum_{t=1}^N X_t$. For independent samples, $\text{Var}(\bar X_N) = 1/N$. For dependent samples the variance of the sum also contains all the covariances.
+Why should we care about the autocorrelation? Because we want the samples in order to average them, and the accuracy of an average depends on it. Let us estimate $\mathbb{E}[X] = 0$ by the average $\bar X_N = \frac{1}{N}\sum_{t=1}^N X_t$. For independent samples $\text{Var}(\bar X_N) = 1/N$, since $\text{Var}(X) = 1$. For the samples of a Markov chain we saw in [the last chapter](../markov-chains/#sec-mc-variance) that, for large $N$,
+$$
+\text{Var}(\bar X_N) \approx \frac{\tau}{N}, \qquad \tau = 1 + 2\sum_{k=1}^{\infty} \rho_k,
+$$
+where $\rho_k$ is the autocorrelation at lag $k$. The number $\tau$ is the *integrated autocorrelation time*. So $N$ sweeps are worth $N/\tau$ independent samples, and this number is the *effective sample size*. What is it for the Gibbs sampler?
 
 ::: {#exr-gibbs-ess}
-## The price of dependence
-Let $X_1, \ldots, X_N$ be consecutive $X$ coordinates of the Gibbs sampler for the standard bivariate normal with correlation $\rho$, started from the target. Then $\text{Var}(X_t) = 1$ and $\text{Cov}(X_s, X_t) = r^{|s - t|}$ with $r = \rho^2$. Let $\bar X_N = \frac{1}{N}\sum_{t=1}^N X_t$.
+## What are the sweeps worth?
+Let $X_1, \ldots, X_N$ be consecutive $X$ coordinates of the Gibbs sampler for the standard bivariate normal with correlation $\rho$, started from the target. Let $\tau = 1 + 2\sum_{k \ge 1}\rho_k$ be its integrated autocorrelation time, where $\rho_k = \text{Corr}(X_t, X_{t+k})$.
 
-a. Expand $\text{Var}\big(\sum_t X_t\big)$ as a double sum of covariances, and count the pairs $(s, t)$ with $|s - t| = k$, to show
+a. Use @exr-gibbs-acf (a) to show that
 $$
-\text{Var}(\bar X_N) = \frac{1}{N}\left(1 + 2\sum_{k=1}^{N-1}\Big(1 - \frac{k}{N}\Big)\,r^k\right).
+\tau = \frac{1 + \rho^2}{1 - \rho^2}.
 $$
-b. For large $N$ the factors $1 - k/N$ can be replaced by 1. Why? Sum the resulting geometric series to get
-$$
-\text{Var}(\bar X_N) \approx \frac{\tau}{N}, \qquad \tau = \frac{1 + \rho^2}{1 - \rho^2}.
-$$
-c. How does the standard error of $\bar X_N$ change with $N$? What has the dependence changed, compared with independent samples?
-d. The *effective sample size* $N_{\text{eff}} = N/\tau$ is the number of independent samples whose average has the same variance. Evaluate $\tau$ for $\rho = 0.5$, $0.9$ and $0.99$. How many independent samples are 10,000 sweeps at $\rho = 0.99$ worth?
-e. Each conditional draw has standard deviation $\sqrt{1 - \rho^2}$, while the target has standard deviation 1. A random walk with steps of size $s$ needs about $1/s^2$ steps to travel a distance 1. Compare this with $\tau$ as $\rho \to 1$.
-f. Predict the *ESS of X* readout in [the app](#gibbs-app) at $\rho = 0.9$ and $N = 1000$. Run a few chains. Is your prediction about right?
+b. Evaluate $\tau$ for $\rho = 0.5$, $0.9$ and $0.99$. How many independent samples are 10,000 sweeps at $\rho = 0.99$ worth?
+c. Compute the effective sample size $N/\tau$ for $\rho = 0.9$ and $N = 1000$. Open [the app with these values](?gibbs_rho=0.9&gibbs_n=1000#gibbs-app), click *Run a new chain* a few times, and compare *ESS of X* with your answer.
 :::
 
-Part (c) is the main fact about averages along a Markov chain:
-
-::: {.callout-important title="The price of dependence"}
-The average of $N$ dependent samples from a Markov chain still has a standard error of order $N^{-1/2}$. Dependence changes only the constant: the variance is multiplied by $\tau = 1 + 2\sum_{k \ge 1} \rho_k$, where $\rho_k$ is the autocorrelation at lag $k$, provided this sum is finite.
-:::
-
-The number $\tau$ is called the *integrated autocorrelation time*, and the [Markov chains](../markov-chains/) chapter states the central limit theorem behind this. So [the $N^{-1/2}$ rate](../estimating-pi/#sec-pi-uncertainty) of the very first chapter survives, and once again all the difficulty is in the constant. You should find $\tau \approx 1.67$, $9.53$ and $99.5$ for the three correlations. At $\rho = 0.99$, ten thousand sweeps are worth about a hundred independent samples, which is the number we promised in the introduction. The *ESS of X* readout estimates $N/\tau$ from the sample autocorrelations of the chain, so it is itself a noisy number, especially when it is small.
+The readout *ESS of X* varies from chain to chain because it is itself an estimate: it is computed from the sample autocorrelations. The standard error of $\bar X_N$ still falls like $N^{-1/2}$, and the dependence changes only the constant in front of it. But when $\rho$ is close to $\pm 1$ this constant is large. Can we make it smaller?
 
 ### Conditioning, again {#sec-gibbs-conditioning}
 
-In [Estimating integrals](../estimating-integrals/#sec-int-compare) we met a general way to improve an estimator: conditioning reduces variance, which is the idea behind [the Rao-Blackwell theorem](../rao-blackwell/). Replacing a random variable by its conditional expectation keeps the mean and lowers the variance. The Gibbs sampler hands us conditional distributions for free. We do not have to average the draws $X_t$ themselves; we can average their conditional means $\mathbb{E}[X_t \mid Y_{t-1}] = \rho\,Y_{t-1}$ instead [@gelfand1990]. How much do we gain?
+In [Estimating integrals](../estimating-integrals/#sec-int-compare) we met a general way to improve an estimator: replacing a random variable by its conditional expectation keeps the mean and does not increase the variance. This is the idea behind [the Rao-Blackwell theorem](../rao-blackwell/). In the Gibbs sampler we know the conditional distributions, because we sample from them. So instead of averaging the draws $X_t$ themselves, we can average their conditional means $\mathbb{E}[X_t \mid Y_{t-1}] = \rho\,Y_{t-1}$ [@gelfand1990]. How much do we gain?
 
 ::: {#exr-gibbs-rao-blackwell}
 ## Averaging conditional means
@@ -690,9 +704,9 @@ c. Now take the Gibbs chain. By symmetry, the $Y$ coordinates have the same auto
 d. For which values of $\rho$ is the Gibbs sampler slow? For which values does conditioning help?
 :::
 
-You should find that conditioning multiplies the variance by $\rho^2$, and so the standard error by $\rho$, for independent samples and for the Gibbs chain alike. For small $\rho$ this is spectacular: at $\rho = 0.1$ it is worth a hundred times as many samples. But for small $\rho$ the Gibbs sampler was nearly as good as independent sampling anyway. For $\rho$ close to 1, where we need help, conditioning gains almost nothing! It removes the noise of the last draw, but the slow wandering of the chain is still there in the $Y_t$.
+So conditioning helps when $\rho$ is near 0, where the Gibbs sampler was already nearly as good as independent sampling. For $\rho$ close to $\pm 1$, where we need help, it gains almost nothing! It removes the noise of the last draw, but the slow wandering of the chain is still there in the $Y_t$.
 
-@fig-gibbs-error shows all of this at once. It runs the chain many times and plots the error of both estimators against the number of sweeps. The dashed line is the standard error $1/\sqrt{N}$ of $N$ independent samples.
+@fig-gibbs-error runs the chain many times and plots the error of both estimators against the number of sweeps. The dashed line is the standard error $1/\sqrt{N}$ of $N$ independent samples.
 
 <div class="ojs-panel ojs-grid">
 
@@ -770,16 +784,16 @@ Two estimators of $\mathbb{E}[X] = 0$ from the Gibbs chain: the RMS error over 2
 
 ::: {#exr-gibbs-error-figure}
 ## Reading the constants
-In @fig-gibbs-error, the readout *Error × √N* is the error of the average $\bar X_N$ of the Gibbs samples divided by $1/\sqrt{N}$, the standard error of $N$ independent samples, and *Error ratio* is the error of the average $\tilde X_N$ of the conditional means $\rho\,Y_{t-1}$ divided by the error of $\bar X_N$, both at $N = 10{,}000$.
+Let $\bar X_N$ be the average of the Gibbs samples $X_t$, and $\tilde X_N$ the average of their conditional means $\rho\,Y_{t-1}$. Under @fig-gibbs-error, the readout *Error × √N* is the error of $\bar X_N$ divided by $1/\sqrt{N}$, the standard error of $N$ independent samples, and *Error ratio* is the error of $\tilde X_N$ divided by the error of $\bar X_N$, both at $N = 10{,}000$.
 
-a. Use @exr-gibbs-ess and @exr-gibbs-rao-blackwell to predict both readouts at $\rho = 0.9$, and compare.
-b. Do the same at $\rho = 0.5$ and $\rho = 0.1$.
-c. What should the two fitted orders be, at every $\rho$?
+a. Use @exr-gibbs-ess (a) to predict *Error × √N* at $\rho = 0.9$, $0.5$ and $0.1$. Set *Correlation ρ* to each of these values and compare.
+b. Use @exr-gibbs-rao-blackwell (c) to predict *Error ratio* at the same three values, and compare.
+c. The readouts *Samples* and *Conditional means* show the fitted orders of the two errors. What should they be? Do they depend on $\rho$?
 :::
 
 ### A better pair of coordinates {#sec-gibbs-coordinates}
 
-If conditioning cannot repair a slow Gibbs sampler, what can? Look again at [the app](#gibbs-app) for $\rho$ close to 1. The target is a thin ellipse along the diagonal, and the sampler is only allowed to move parallel to the axes. What if we let it move along the ellipse instead?
+If conditioning cannot repair a slow Gibbs sampler, what can? Look again at [the app](#gibbs-app) for $\rho$ close to 1. The target is a thin ellipse along the diagonal, and the sampler only moves parallel to the axes. What if we let it move along the ellipse instead?
 
 ::: {#exr-gibbs-rotate}
 ## Rotating the axes
@@ -790,14 +804,14 @@ $$
 
 a. Show that $U$ and $V$ are uncorrelated, with variances $1 + \rho$ and $1 - \rho$. They are jointly normal, so they are independent.
 b. What are the conditional distributions of $U$ given $V$ and of $V$ given $U$? Describe the Gibbs sampler in the coordinates $(U, V)$. What is its integrated autocorrelation time $\tau$?
-c. Explain with a picture why moves parallel to the $x$ and $y$ axes are slow for $\rho$ near 1, while moves parallel to the $u$ and $v$ axes are not.
+c. Sketch the target for $\rho$ near 1. Starting from one end of the ellipse, draw a typical sweep in the coordinates $(x, y)$ and a typical sweep in the coordinates $(u, v)$. Which one can reach the other end?
 :::
 
-You should find that in the rotated coordinates a single sweep produces an exact, independent sample, for every $\rho$. So the slowness was never a property of the distribution. It is a property of the coordinates we chose to update: the Gibbs sampler is fast when the coordinates are nearly independent, and slow when they are strongly dependent. Of course, for a distribution we do not understand, we will not know the good coordinates in advance.
+So in the rotated coordinates every sweep gives a new independent sample, whatever $\rho$ is. The sampler was slow because of the coordinates we chose to update, and not because of the distribution itself: for the bivariate normal, the Gibbs sampler is fast when the two coordinates are nearly independent, and slow when they are strongly correlated. For a distribution that we do not understand well, we usually don't know the good coordinates in advance.
 
 ::: {#rem-gibbs-gauss-seidel .remark}
 ## Gibbs sampling and Gauss–Seidel
-For a normal target in any dimension, with density proportional to $\exp(-\tfrac12 x^T Q x)$, the conditional mean of $x_i$ given the other coordinates is $-\frac{1}{Q_{ii}}\sum_{j \ne i} Q_{ij} x_j$. This is exactly the update of the Gauss–Seidel iteration for the linear system $Qx = 0$. So the *mean* of the Gibbs chain follows the Gauss–Seidel iteration, and the chain forgets its start at the Gauss–Seidel convergence rate, which in two dimensions is the factor $\rho^2$ of @exr-gibbs-ar1; see @roberts1997 for much more on this connection. A slow linear solver and a slow sampler are the same phenomenon.
+For a normal target in any dimension, with density proportional to $\exp(-\tfrac12 x^T Q x)$, the conditional mean of $x_i$ given the other coordinates is $-\frac{1}{Q_{ii}}\sum_{j \ne i} Q_{ij} x_j$. This is exactly the update of the Gauss–Seidel iteration for the linear system $Qx = 0$. So the *mean* of the Gibbs chain follows the Gauss–Seidel iteration, and converges at the same rate, which in two dimensions is the factor $\rho^2$ of @exr-gibbs-ar1. See @roberts1997 for more on this connection.
 :::
 
 ### A bottleneck {#sec-gibbs-bottleneck}
@@ -909,59 +923,87 @@ The Gibbs sampler for the uniform distribution on two overlapping squares.
 
 ::::
 
-Because the conditional distributions are uniform, we can again compute how fast the chain forgets its start.
+How fast does the chain forget which square it started in? To answer this we don't need to follow the exact position of the chain. It is enough to record for each coordinate whether it lies below the overlap, in it, or above it.
 
 ::: {#exr-gibbs-bottleneck}
-## Crossing the overlap
-Let $0 < \delta < 1$, and let $f$ be uniform on the union of the squares $[0, 1]^2$ and $[1 - \delta, 2 - \delta]^2$. Call a number $v$ *low* if $v < 1 - \delta$, *middle* if $1 - \delta \le v \le 1$ and *high* if $v > 1$, and set $s(v) = -1$, $0$ or $1$ accordingly. Let $(X_t, Y_t)$ be the Gibbs sampler for $f$.
+## Low, middle and high
+Let $0 < \delta < 1$, and let $f$ be uniform on the union of the squares $[0, 1]^2$ and $[1 - \delta, 2 - \delta]^2$. Call a number $v$ *low* if $v < 1 - \delta$, *middle* if $1 - \delta \le v \le 1$, and *high* if $v > 1$. Let $(X_t, Y_t)$ be the Gibbs sampler for $f$.
 
-a. Find the conditional distribution of $X$ given $Y = y$ when $y$ is low, middle and high. In each case, find the probabilities that $X$ is low, middle and high.
-b. By (a) and symmetry, whether a newly drawn coordinate is low, middle or high depends on the other coordinate only through whether *it* is low, middle or high. So the levels of $Y_0, X_1, Y_1, X_2, \ldots$ form a Markov chain with three states. Write down its transition matrix $K$, with the states in the order low, middle, high.
-c. Check that the vector $s = (-1, 0, 1)^T$ satisfies $K s = (1 - \delta)\,s$, and conclude that $\mathbb{E}[s(Y_t) \mid Y_0 \text{ low}] = -(1 - \delta)^{2t}$.
-d. How many sweeps does it take until this expectation is above $-0.01$, for $\delta = 0.1$ and for $\delta = 0.01$?
-e. Compare with @exr-gibbs-ar1. Which quantity plays the role of $\rho$ here? What do you expect for the integrated autocorrelation time $\tau$ of $s(Y_t)$, and for the effective sample size of 2000 sweeps at $\delta = 0.01$?
-f. By symmetry, $\mathbb{E}[X] = 1 - \delta/2$. Set *Overlap δ* to $0.01$ in @fig-gibbs-squares, and then to $0$. What do the readouts show? Which of them warns you at $\delta = 0$?
+a. Find the conditional distribution of $X$ given $Y = y$ when $y$ is low, when it is middle, and when it is high.
+b. In each of the three cases, find the probabilities that $X$ is low, middle and high.
+c. By symmetry, the same probabilities hold for $Y$ given $X$. Explain why the levels (low, middle or high) of $Y_0, X_1, Y_1, X_2, Y_2, \ldots$ form a Markov chain, and write down its $3 \times 3$ transition matrix.
 :::
 
-You should find
+So the levels form a Markov chain with transition matrix
 $$
 K = \begin{pmatrix} 1 - \delta & \delta & 0 \\[2pt] \dfrac{1 - \delta}{2 - \delta} & \dfrac{\delta}{2 - \delta} & \dfrac{1 - \delta}{2 - \delta} \\[8pt] 0 & \delta & 1 - \delta \end{pmatrix},
 $$
-and that the chain forgets which square it started in at the rate $(1 - \delta)^2$ per sweep. This is the bivariate normal's $\rho^2$ with $1 - \delta$ in place of $\rho$, so $\tau \approx 1/\delta$ for small $\delta$: at $\delta = 0.01$ it takes 230 sweeps to forget the start, and 2000 sweeps are worth only about 20 independent samples. As $\delta \to 0$ the autocorrelation time grows without bound, and at $\delta = 0$ we are back at the chain that never crosses. So the failure of @exr-gibbs-stuck is the limit of slower and slower convergence. At $\delta = 0$ the readouts are at their most reassuring: the samples look perfectly independent, and the mean is wrong by $0.5$!
+with the states in the order low, middle, high. One step of this chain is half a sweep. As in the last chapter, an [eigenfunction](../markov-chains/#sec-mc-eigenfunctions) of $K$ tells us how fast it forgets its start.
 
-Notice also that these overlapping squares violate the positivity condition of @thm-gibbs-convergence for every $\delta < 1$, and yet the chain converges for every $\delta > 0$. The condition is sufficient, not necessary.
+::: {#exr-gibbs-bottleneck-rate}
+## Forgetting the square
+Let $(X_t, Y_t)$ be the Gibbs sampler of @exr-gibbs-bottleneck, and let $K$ be the transition matrix of its levels. Let
+$$
+s(v) = \begin{cases} -1 & \text{if } v \text{ is low}, \\ \phantom{-}0 & \text{if } v \text{ is middle}, \\ \phantom{-}1 & \text{if } v \text{ is high}. \end{cases}
+$$
+
+a. Check that the vector $s = (-1, 0, 1)^T$ satisfies $K s = (1 - \delta)\,s$.
+b. Suppose that $Y_0$ is low, so that $s(Y_0) = -1$. Show that $\mathbb{E}[s(Y_t)] = -(1 - \delta)^{2t}$.
+c. How many sweeps does it take until this expectation is above $-0.01$, for $\delta = 0.1$ and for $\delta = 0.01$?
+:::
+
+So the chain forgets its square at the rate $(1 - \delta)^2$ per sweep. This is the rate $\rho^2$ of the bivariate normal, with $1 - \delta$ in place of $\rho$. What does this mean for averages?
+
+::: {#exr-gibbs-bottleneck-ess}
+## What are 2000 sweeps worth?
+Let $(X_t, Y_t)$ be the Gibbs sampler of @exr-gibbs-bottleneck, and let $s$ be the function of @exr-gibbs-bottleneck-rate. By symmetry, $\mathbb{E}[X] = 1 - \delta/2$.
+
+a. Start the chain from $f$. Show that the autocorrelation of $s(Y_t)$ at lag $k$ is $(1 - \delta)^{2k}$, and find its integrated autocorrelation time $\tau$.
+b. What is the effective sample size $2000/\tau$ of 2000 sweeps at $\delta = 0.01$? Set *Overlap δ* to $0.01$ in @fig-gibbs-squares, and compare it with *ESS of X*.
+c. Now set *Overlap δ* to $0$. Compare *Mean of X* with $\mathbb{E}[X]$. What does *ESS of X* say about this chain?
+:::
+
+For small $\delta$ the autocorrelation time is about $1/\delta$. As $\delta \to 0$ it grows without bound, and at $\delta = 0$ we are back at the chain of @exr-gibbs-stuck, which never crosses. So here the chain that does not converge is the limit of chains that converge more and more slowly. The effective sample size warns us about a slow chain only if the chain crosses from one square to the other while we are watching.
+
+Notice also that the overlapping squares violate the positivity condition of @thm-gibbs-convergence for every $0 < \delta < 1$, and yet the chain converges. The condition is sufficient, but not necessary.
 
 
 ## More than two coordinates {#sec-gibbs-many}
 
-Nothing so far was really about two coordinates. Let $f(x_1, \ldots, x_d)$ be a density in $d$ dimensions. The *full conditional* of the coordinate $x_i$ is its conditional density given all the other coordinates,
+The same idea works for more than two coordinates.
+
+::: {#def-gibbs-full-conditional}
+## Full conditional
+Let $f(x_1, \ldots, x_d)$ be a density in $d$ dimensions. The *full conditional* of the coordinate $x_i$ is its conditional density given all the other coordinates,
 $$
 f(x_i \mid x_1, \ldots, x_{i-1}, x_{i+1}, \ldots, x_d) = \frac{f(x_1, \ldots, x_d)}{\int f(x_1, \ldots, x_d)\,dx_i}.
 $$
-A sweep of the Gibbs sampler redraws $x_1$, then $x_2$, and so on up to $x_d$, each from its full conditional given the current values of all the others. The argument of @exr-gibbs-invariance applies word for word, with $Y$ standing for all the coordinates that are not being redrawn, so $f$ is again stationary.
+:::
 
-In many dimensions the Gibbs sampler has one more advantage, which is the reason it is used so widely. Densities in high dimensions are often known only up to their normalizing constant.
+A sweep of the Gibbs sampler redraws $x_1$, then $x_2$, and so on up to $x_d$, each from its full conditional given the current values of all the others. The argument of @exr-gibbs-invariance applies to each of these updates, with $Y$ standing for all the coordinates that are not being redrawn, so $f$ is again stationary.
+
+In many dimensions the Gibbs sampler has one more advantage. Densities in high dimensions are often known only up to their normalizing constant, as $f(x) = g(x)/Z$, where $g$ has a formula but the constant $Z$ is an integral or a sum that we cannot compute. Do we need $Z$ to run the Gibbs sampler?
 
 ::: {#exr-gibbs-constant}
-## The constant cancels
+## Do we need the constant?
 Let $f(x) = g(x)/Z$ be a distribution on $d$ coordinates, where $g$ is a function we can evaluate and $Z$ is the normalizing constant.
 
-a. Show that the full conditional of $x_i$ can be computed from $g$ alone, without knowing $Z$.
+a. Write the full conditional of $x_i$ (@def-gibbs-full-conditional) in terms of $g$. Does it depend on $Z$?
 b. Suppose each coordinate takes only the two values $-1$ and $+1$, so that $Z$ is a sum of $g$ over all states. For $d = 100$, how many terms does this sum have?
 c. In the setting of (b), how many evaluations of $g$ does it take to redraw one coordinate? How many for a full sweep?
 :::
 
-You should find that $Z$ is a sum of $2^{100} \approx 10^{30}$ terms, which we will never compute, while a sweep of the Gibbs sampler needs only 200 evaluations of $g$. This is how Gibbs sampling is used in the [Ising model](../ising-model/), a model of a magnet with one coordinate for every atom, and models of this kind are where @geman1984 gave the method its name.
+So we can run the Gibbs sampler even when $Z$ is far beyond our reach. This is how we will use it in the [Ising model](../ising-model/), a model of a magnet with one coordinate for every atom. It was for models of this kind that @geman1984 gave the method its name.
 
-What if a full conditional is not a distribution we know how to sample? Then we cannot redraw the coordinate exactly. But we can propose a new value and then decide at random whether to accept it, in such a way that $f$ is still stationary. This is the idea of the next chapter.
+What if a full conditional is not a distribution that we know how to sample? Then we cannot redraw the coordinate from it, but we can propose a new value and then decide at random whether to accept it, in such a way that $f$ is still stationary. This is the idea of the next chapter.
 
 
 ## Summary
 
-- In [One coordinate at a time](#sec-gibbs-idea) we saw that a joint density can be sampled exactly when its marginal can, and met a density whose marginal cannot be inverted but whose conditionals are easy. The Gibbs sampler alternates between the conditionals, and its samples form a Markov chain.
-- In [Why it works](#sec-gibbs-stationary) we showed that redrawing one coordinate from its conditional leaves the joint distribution unchanged, so the target is stationary. A sweep is [stationary but not reversible](#sec-gibbs-reversible). Stationarity is not convergence: on [two squares](#sec-gibbs-fails) that touch at a corner the sampler returns a confident wrong answer, and the positivity condition rules this out.
-- In [How fast?](#sec-gibbs-normal) we computed everything for the bivariate normal. The chain [forgets its start](#sec-gibbs-burn-in) at the rate $\rho^2$ per sweep, and the average of [dependent samples](#sec-gibbs-dependence) still has error of order $N^{-1/2}$, with the variance multiplied by $\tau = (1 + \rho^2)/(1 - \rho^2)$. [Conditioning](#sec-gibbs-conditioning) multiplies the standard error by $\rho$, which does not help where the sampler is slow, whereas [rotating the coordinates](#sec-gibbs-coordinates) makes the samples independent. A [bottleneck](#sec-gibbs-bottleneck) between two regions slows the sampler in the same way as a strong correlation.
-- In [More than two coordinates](#sec-gibbs-many) we saw that the sampler works in any dimension, and that it never needs the normalizing constant of the target.
+- In [One coordinate at a time](#sec-gibbs-idea) we saw that a pair can be sampled with two draws when we can sample from a marginal and a conditional density, and met a density whose marginal CDF has no formula but whose conditionals are easy to sample. The Gibbs sampler alternates between the two conditionals, and its samples form a Markov chain.
+- In [Why it works](#sec-gibbs-stationary) we showed that redrawing one coordinate from its conditional density leaves the joint density unchanged, so the target is a stationary distribution. A full sweep [need not be reversible](#sec-gibbs-reversible). [Convergence](#sec-gibbs-fails) needs more than a stationary distribution: on two squares that touch only at a corner the chain never leaves its square, and the positivity condition rules this out.
+- In [How fast?](#sec-gibbs-normal) we computed the speed of the sampler for the bivariate normal. The chain [forgets its start](#sec-gibbs-burn-in) at the rate $\rho^2$ per sweep, and $N$ [dependent samples](#sec-gibbs-dependence) are worth $N/\tau$ independent ones, with $\tau = (1 + \rho^2)/(1 - \rho^2)$. [Conditioning](#sec-gibbs-conditioning) helps little where the sampler is slow, whereas [rotating the coordinates](#sec-gibbs-coordinates) makes the samples independent. A [bottleneck](#sec-gibbs-bottleneck) between two regions slows the sampler in the same way as a strong correlation.
+- In [More than two coordinates](#sec-gibbs-many) we saw that the sampler works in any dimension, and that it does not need the normalizing constant of the target.
 
 The next chapter, [Metropolis–Hastings](../metropolis-hastings/), builds Markov chains for targets whose conditional distributions we cannot sample.
 
