@@ -125,6 +125,68 @@ A *resample* $x_1^*, \ldots, x_n^*$ is a sample of $n$ independent draws from $\
 
 In this chapter we write $P^*$, $\mathbb{E}^*$ and $\text{Var}^*$ for probabilities, expectations and variances in the bootstrap world, where the data $x_1, \ldots, x_n$ are fixed numbers and only the resample is random.
 
+@fig-bs-worlds shows the two worlds side by side. They are connected by the sample, from which we build $\hat F$. In the real world we can go down the column only once, but in the bootstrap world we can do it as many times as we like.
+
+::: {#fig-bs-worlds}
+
+```{ojs}
+{
+  // Two columns of three boxes, joined by arrows: the real world on the left
+  // and the bootstrap world on the right. Positions are in pixels, with y
+  // pointing down, and the columns narrow with the page.
+  const w = Math.min(width, 540), h = 300, margin = 2
+  const right = w - 2 * margin, bottom = h - 2 * margin
+  const boxWidth = Math.min(180, (right - 46) / 2), boxHeight = 56
+  const tops = [32, 136, 240]
+  const columns = [
+    {title: "Real world", x: 0, color: chartColors.alt,
+      boxes: [["Distribution", "F, unknown"], ["Sample", "x₁, …, xₙ"], ["Estimate", "θ\u0302"]]},
+    {title: "Bootstrap world", x: right - boxWidth, color: chartColors.fn,
+      boxes: [["Distribution", "F\u0302, known"], ["Resample", "x₁*, …, xₙ*"], ["Replicate", "θ\u0302*"]]}
+  ]
+  const steps = ["draw", "apply T"]
+
+  const titles = [], boxes = [], arrows = [], stepLabels = [], frames = []
+  for (const column of columns) {
+    frames.push(Plot.rect(tops, {x1: column.x, x2: column.x + boxWidth, y1: top => top, y2: top => top + boxHeight, rx: 6,
+      fill: VM.plotting.alpha(column.color, 0.12), stroke: column.color, strokeWidth: 1.5}))
+    const center = column.x + boxWidth / 2
+    titles.push({x: center, y: 12, text: column.title})
+    for (let k = 0; k < tops.length; k++) {
+      boxes.push({x: center, top: tops[k], name: column.boxes[k][0], symbol: column.boxes[k][1]})
+      if (k > 0) {
+        const from = tops[k - 1] + boxHeight
+        arrows.push({x1: center, y1: from + 3, x2: center, y2: tops[k] - 3})
+        stepLabels.push({x: center + 9, y: (from + tops[k]) / 2, text: steps[k - 1]})
+      }
+    }
+  }
+  // The empirical distribution is built from the sample.
+  arrows.push({x1: boxWidth + 4, y1: tops[1] + boxHeight / 2, x2: right - boxWidth - 4, y2: tops[0] + boxHeight / 2})
+
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width: w, height: h,
+    marginTop: margin, marginBottom: margin, marginLeft: margin, marginRight: margin,
+    grid: false,
+    x: {domain: [0, right], axis: null},
+    y: {domain: [bottom, 0], axis: null},
+    marks: [
+      ...frames,
+      Plot.arrow(arrows, {x1: "x1", y1: "y1", x2: "x2", y2: "y2", stroke: chartColors.ink, strokeWidth: 1.5, headLength: 7}),
+      Plot.text(titles, {x: "x", y: "y", text: "text", fill: chartColors.ink, fontSize: 14, fontWeight: 600}),
+      Plot.text(boxes, {x: "x", y: d => d.top + 17, text: "name", fill: chartColors.ink, fontSize: 12}),
+      Plot.text(boxes, {x: "x", y: d => d.top + 38, text: "symbol", fill: chartColors.ink, fontSize: 15}),
+      Plot.text(stepLabels, {x: "x", y: "y", text: "text", textAnchor: "start", fill: chartColors.ink, fontSize: 12})
+    ]
+  }))
+  return VM.ui.staticFigure(chart, {})
+}
+```
+
+The real world and the bootstrap world.
+
+:::
+
 The app below draws one resample of the 25 lifetimes and shows how many times each data point was drawn.
 
 ```{ojs}
@@ -511,7 +573,6 @@ Set *Statistic* to *Median* and *Resamples B* to 5000 in [the app](?boot_stat=me
 a. Compare *Bootstrap SE* with *True SE*, and with the value that the formula $1/(2 f(m)\sqrt n)$ of @thm-bs-median gives for exponential lifetimes with rate 1.
 b. Around which value is the bootstrap histogram centered, and around which value is the outline centered? Why are the two centers different?
 c. The bootstrap histogram is a row of spikes, while the outline is smooth. Which values can the median of a resample take?
-d. Click *Resample again* a few times. By about how much does *Bootstrap SE* change from one click to the next at $B = 5000$? And at $B = 50$?
 :::
 
 So the bootstrap does not imitate the center of the sampling distribution, and it has no way of knowing where the true median is. What it imitates is the *spread* and the *shape* of the sampling distribution about its center, and for a standard error the spread is all we need.
@@ -605,7 +666,17 @@ So the relative Monte Carlo error of the bootstrap standard error is
 $$
 \frac{\text{SD}(\text{se}_B)}{\text{se}_{\text{boot}}} \approx \sqrt{\frac{\kappa - 1}{4B}},
 $$
-where $\kappa$ is the kurtosis of the replicates. This is the familiar [$N^{-1/2}$ rate](../estimating-pi/#sec-pi-uncertainty). @fig-bs-montecarlo shows it for the median of the lifetimes.
+where $\kappa$ is the kurtosis of the replicates. This is the familiar [$N^{-1/2}$ rate](../estimating-pi/#sec-pi-uncertainty). Let us check the formula on the median of the lifetimes, for which we know the ideal value exactly.
+
+::: {#exr-bs-clicks}
+## The Monte Carlo error of the median
+For the median of the 25 lifetimes $\text{se}_{\text{boot}} = 0.2146$, and $\text{se}_B$ is its estimate from $B$ resamples.
+
+a. Suppose that the replicates are roughly normal, so that $\kappa \approx 3$. How far from $0.2146$ do you expect $\text{se}_B$ to be, typically, at $B = 50$ and at $B = 5000$?
+b. Set *Statistic* to *Median* and *Resamples B* to 50 in [the app](?boot_stat=median&boot_b=50#boot-app), and click *Resample again* ten times. How far is *Bootstrap SE* from $0.2146$, typically? Repeat this with *Resamples B* at 5000, and compare with (a).
+:::
+
+@fig-bs-montecarlo shows how the Monte Carlo error falls as $B$ grows.
 
 ```{ojs}
 //| output: false
@@ -804,22 +875,9 @@ c. The 25 lifetimes have $\hat\sigma^2 = 0.7536$. Compute the bootstrap estimate
 
 So the bootstrap estimate of the bias of $\hat\sigma^2$ is $-\hat\sigma^2/n$, and we found it without drawing a single resample. Part (b) is worth remembering: an identity that holds for every distribution $F$ holds in particular for $\hat F$, so it is also true in the bootstrap world.
 
-Once we have an estimate of the bias, we can subtract it. Does this give a better estimator?
-
-::: {#exr-bs-correct}
-## Correcting the bias
-Let $\hat\sigma^2$ be the plug-in variance of $n$ i.i.d. draws from a distribution with variance $\sigma^2$, so that $\mathbb{E}_F[\hat\sigma^2] = \frac{n-1}{n}\,\sigma^2$. Subtracting the bootstrap estimate of its bias, $-\hat\sigma^2/n$, gives the corrected estimator
-$$
-\hat\sigma^2 + \frac{\hat\sigma^2}{n}.
-$$
-
-a. What is the bias of the corrected estimator? Compare how fast it shrinks with $n$ with the bias of $\hat\sigma^2$.
-b. The unbiased estimator of $\sigma^2$ is $s^2 = \hat\sigma^2/(1 - 1/n)$. Expand $1/(1 - 1/n)$ in powers of $1/n$. Which terms of the expansion does the corrected estimator contain?
-:::
-
 ::: {#rem-bs-bias .remark}
 ## Correct with care
-An estimate of bias has a statistical error of its own, which can be larger than the bias. For the median of the lifetimes the ideal bootstrap estimates a bias of $0.6034 - 0.55 \approx 0.053$, whereas by @exr-bs-truth the true bias is $0.7127 - 0.6931 \approx 0.020$. Subtracting a noisy estimate of a small bias can increase the mean squared error, so in practice the bootstrap estimate of bias is used more often as a warning than as a correction.
+Once we have an estimate of the bias, it is tempting to subtract it from $\hat\theta$. But an estimate of bias has a statistical error of its own, which can be larger than the bias. For the median of the lifetimes the ideal bootstrap estimates a bias of $0.6034 - 0.55 \approx 0.053$, whereas by @exr-bs-truth the true bias is $0.7127 - 0.6931 \approx 0.020$. Subtracting a noisy estimate of a small bias can increase the mean squared error, so in practice the bootstrap estimate of bias is used more often as a warning than as a correction.
 :::
 
 ## Confidence intervals {#sec-bs-intervals}
@@ -1024,7 +1082,7 @@ So the parametric bootstrap trades the statistical error of $\hat F$ for the err
 - In [A standard error without a formula](#sec-bs-problem) we saw that the standard error of an average is a formula plus an estimate of $\sigma$ from the data, and that already for the median the formula needs the unknown density at the unknown median.
 - In [Resampling](#sec-bs-resample) we met the bootstrap principle: replace the unknown distribution by the empirical distribution of the data, and estimate the [standard error](#sec-bs-se) by the spread of the statistic over resamples. There are far too many resamples to list, so we draw $B$ of them at random. For the mean this nearly reproduces $s/\sqrt n$.
 - In [Two sources of error](#sec-bs-errors) we separated the Monte Carlo error, which falls like $B^{-1/2}$ and which we control, from the statistical error, which depends only on the data. We found the [bootstrap distribution of the median](#sec-bs-exact) exactly, and saw that the statistical error falls like $n^{-1/2}$ for the mean, but only like $n^{-1/4}$ for the median.
-- In [Bias](#sec-bs-bias) we estimated the bias of the plug-in variance without resampling, by using an identity in the bootstrap world, and then used the estimate to correct the bias.
+- In [Bias](#sec-bs-bias) we estimated the bias of the plug-in variance without resampling, by using an identity in the bootstrap world, and saw why it is risky to subtract an estimated bias.
 - In [Confidence intervals](#sec-bs-intervals) we read an interval off the bootstrap histogram. For the median it runs between two of the sorted data points, and its coverage does not depend on the distribution, as long as it is continuous. A percentile interval needs thousands of resamples rather than hundreds.
 - In [When the bootstrap fails](#sec-bs-fails) we saw that a resample contains the largest data point with probability about $1 - e^{-1}$, so the bootstrap distribution of the maximum of uniform data is wrong at every sample size.
 - In [The parametric bootstrap](#sec-bs-parametric) we resampled from a fitted model instead of from the data. For uniform data this reproduces the distribution of the scaled gap between the maximum and the endpoint exactly, but with a wrong model the standard error can be wrong however much data we have.
