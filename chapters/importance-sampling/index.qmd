@@ -9,11 +9,15 @@ execute:
 This chapter is being rewritten in a question-first format and is currently being reviewed.
 :::
 
-In [Estimating integrals](../estimating-integrals/#sec-int-ball) we tried to measure the volume of the unit ball in twenty dimensions by throwing uniform points into the cube around it, and we found that we would need about four billion points to get the answer to within 10%. By the end of this chapter, about 300 points will do!
+The methods of the [last chapter](../variance-reduction/) keep the samples where they are and make better use of them. This is no help when almost every sample contributes nothing to the estimate.
 
-The methods of [Variance reduction](../variance-reduction/) would not get us there. They all keep the samples where they are and play their errors off against each other. But the trouble with the ball is not that the samples are noisy. It is that almost every one of them contributes exactly zero. So in this chapter we move the samples instead. This is called *importance sampling*, and you can read more about it in @rubinstein2017 and @owen2013.
+We met such a problem in [Estimating integrals](../estimating-integrals/#sec-int-ball), where we measured the volume $V_d$ of the unit ball in $d$ dimensions. We drew uniform points in the cube $[-1, 1]^d$, which has volume $2^d$, and used
+$$
+V_d \approx 2^d \cdot (\text{fraction of the points that land in the ball}).
+$$
+In twenty dimensions only about one point in 40 million lands in the ball, so we would need about four billion points for a relative standard error of 10%. Can we send more of the points to the ball, and still get the right answer?
 
-Recall that the average of $N$ independent samples with variance $\sigma^2$ has standard error $\sigma/\sqrt N$. So if we replace the random variable we average by another one with the same mean and a variance $k$ times smaller, each new sample is worth $k$ old ones. As [before](../variance-reduction/#sec-vr-efficiency), we call $k$ the *variance reduction factor*. We will see it reach the millions, and we will also see it drop to zero.
+In this chapter we draw the samples from a different distribution than the one the problem asks for, and then correct for the change. This is called *importance sampling*, and you can read more about it in @rubinstein2017 and @owen2013. We will also see how it can fail.
 
 
 ```{ojs}
@@ -64,11 +68,15 @@ function impNumber(value) {
 
 ## Rare events {#sec-is-rare}
 
-Let us begin with the simplest problem in which nearly every sample is wasted, one that lives in one dimension. Let $Z$ be a standard normal random variable, with density $\varphi(x) = e^{-x^2/2}/\sqrt{2\pi}$, and suppose we want the tail probability
+Let us begin with a problem in one dimension in which nearly every sample is wasted. Let $Z$ be a standard normal random variable, with density
+$$
+\varphi(x) = \frac{1}{\sqrt{2\pi}}\,e^{-x^2/2},
+$$
+and suppose we want the tail probability
 $$
 \ell = P(Z > \gamma)
 $$
-for a large threshold $\gamma$. For $\gamma = 4.5$ the answer is $\ell \approx 3.4 \times 10^{-6}$, about one in 300,000. The obvious estimator, *crude Monte Carlo*, draws $N$ standard normal samples and reports the fraction of them that exceed $\gamma$.
+for a large threshold $\gamma$. For example, a measurement error may be normally distributed, and we want to know how often it exceeds 4.5 standard deviations. For $\gamma = 4.5$ the answer is $\ell \approx 3.4 \times 10^{-6}$, about one in 300,000. The obvious estimator, *crude Monte Carlo*, draws $N$ standard normal samples and reports the fraction of them that exceed $\gamma$.
 
 ::: {#exr-is-rare}
 ## A rare event
@@ -76,15 +84,16 @@ Let $\ell = P(Z > \gamma)$ for a standard normal $Z$, and let $\hat\ell_N$ be th
 
 a. Find the relative standard error $\text{SE}(\hat\ell_N)/\ell$ in terms of $\ell$ and $N$. How does it behave when $\ell$ is small?
 b. For $\gamma = 4.5$, where $\ell \approx 3.4 \times 10^{-6}$, how many samples give a relative standard error of 10%?
-c. With $N = 10{,}000$ samples and $\gamma = 4.5$, how many samples do you expect above the threshold? What is the probability that there are none? What do the estimate and its estimated standard error say then?
+c. With $N = 10{,}000$ samples and $\gamma = 4.5$, how many samples do you expect above the threshold? What is the probability that there are none?
+d. Suppose that none of the samples exceed the threshold. What are the estimate and its estimated standard error?
 :::
 
-You should find a relative standard error of about $1/\sqrt{N\ell}$: to see the event at all we need about $1/\ell$ samples, and to measure its probability to 10% we need $100/\ell$, about 29 million. With ten thousand samples we will almost certainly see nothing, and report the probability $0$ with standard error $0$. This is the confident wrong answer that we met for [the ball](../estimating-integrals/#sec-int-ball).
+This is the same problem that we had with [the ball](../estimating-integrals/#sec-int-ball): nearly all of the samples land where they contribute nothing to the estimate.
 
 
 ## Sampling from the wrong distribution {#sec-is-proposal}
 
-The remedy is to draw the samples from a different distribution, one that puts them where they matter, and then to correct for having done so. The correction is a one-line trick. Suppose we want $\ell = \mathbb{E}_p[f(X)] = \int f(x)\,p(x)\,dx$, where $X$ has density $p$. For any other density $q$ we can multiply and divide by $q$,
+The remedy is to draw the samples from a different distribution, one that puts more of them where they matter, and then to correct for having done so. Suppose we want $\ell = \mathbb{E}_p[f(X)] = \int f(x)\,p(x)\,dx$, where $X$ has density $p$. For any other density $q$ we can multiply and divide by $q$,
 $$
 \ell = \int f(x)\,p(x)\,dx = \int f(x)\,\frac{p(x)}{q(x)}\,q(x)\,dx = \mathbb{E}_q\!\left[f(Y)\,\frac{p(Y)}{q(Y)}\right],
 $$
@@ -96,26 +105,45 @@ Let $p$ be the *target* density and $q$ a *proposal* density with $q(x) > 0$ whe
 $$\hat\ell_N^{\,\text{IS}} = \frac1N\sum_{i=1}^N f(Y_i)\,w(Y_i).$$
 :::
 
-We have met proposal densities before, in [Rejection sampling](../rejection-sampling/). There a poor proposal was paid for in rejected samples. Here no sample is ever rejected. Each one is kept and *reweighted*: a point that $q$ produces too often, compared with $p$, gets a small weight, and a point that $q$ produces too rarely gets a large one.
+If we take $q = p$, then all the weights are 1 and we are back to crude Monte Carlo.
+
+We have met proposal densities before, in [Rejection sampling](../rejection-sampling/). There a poor proposal led to many rejected samples. Here no sample is ever rejected. Each one is kept and *reweighted*: a point that $q$ produces too often, compared with $p$, gets a small weight, and a point that $q$ produces too rarely gets a large one.
 
 ::: {#exr-is-unbiased}
 ## Unbiased, with a new variance
 Let $Y$ have density $q$, and let $w = p/q$ be the weight of @def-is-estimator.
 
-a. Show that $\mathbb{E}_q[f(Y)\,w(Y)] = \ell$. Where do you use the condition on $q$? What does the estimator converge to if $q$ vanishes on a set where $f p \ne 0$?
+a. Show that $\mathbb{E}_q[f(Y)\,w(Y)] = \ell$. Where do you use the condition that $q(x) > 0$ wherever $f(x)\,p(x) \ne 0$?
 b. Show that
-$$\text{Var}_q\big(f(Y)\,w(Y)\big) = \int \frac{f(x)^2\,p(x)^2}{q(x)}\,dx - \ell^2.$$
-c. Check that $q = p$ gives back crude Monte Carlo.
-d. Suppose $f \ge 0$ and $\ell > 0$, and take $q^*(x) = f(x)\,p(x)/\ell$. Show that $q^*$ is a density and that the variance in (b) is zero. Why can't we use $q^*$?
+$$
+\text{Var}_q\big(f(Y)\,w(Y)\big) = \int \frac{f(x)^2\,p(x)^2}{q(x)}\,dx - \ell^2.
+$$
+c. Suppose that $q$ vanishes on a set $A$ on which $f(x)\,p(x) > 0$. What does the estimator converge to as $N \to \infty$?
 :::
 
-You should find that with the proposal $q^*$ every single sample returns exactly $\ell$! Of course this is useless as it stands, because to write down $q^*$ we need $\ell$, the very number we are after. But it tells us what to aim for.
+So the mean does not depend on the proposal, but the variance does. We are free to choose $q$, and we would like to make the variance as small as possible. What happens if we take $q$ proportional to $f \cdot p$?
+
+::: {#exr-is-ideal}
+## A proposal proportional to $f \cdot p$
+Suppose that $f \ge 0$ and $\ell = \int f(x)\,p(x)\,dx > 0$, and let
+$$
+q^*(x) = \frac{f(x)\,p(x)}{\ell}.
+$$
+
+a. Show that $q^*$ is a density.
+b. Let $Y$ have density $q^*$. Compute $f(Y)\,w(Y)$, where $w = p/q^*$. What is its variance?
+c. What do we need to know to write down $q^*$? Why can't we use it in practice?
+:::
+
+Even though we cannot use the ideal proposal $q^*$, it tells us what to aim for.
 
 ::: {.callout-important title="Sample where it matters"}
 The ideal proposal is proportional to $f \cdot p$. A good proposal puts its samples where $f \cdot p$ is large, so that the weighted values $f(Y)\,w(Y)$ are nearly constant.
 :::
 
-For the tail probability, $f$ is the indicator of $\{x > \gamma\}$, so the ideal proposal $q^*$ is the normal density cut off below $\gamma$. Let us first try something simpler: slide the whole bell over to the threshold, and take for $q$ the normal density with mean $\mu$ and variance 1. The app below does this. At $\mu = 0$ it is crude Monte Carlo, and the samples are drawn as dots under the two densities.
+For the tail probability, $f$ is the indicator of $\{x > \gamma\}$, so the ideal proposal $q^*$ is proportional to the normal density above $\gamma$, and zero below it. Let us first try something simpler: slide the whole bell towards the threshold, and take for $q$ the normal density with mean $\mu$ and variance 1.
+
+The app below draws $N$ samples from this proposal and computes the importance sampling estimate of $\ell$. The samples are the dots under the two densities. At $\mu = 0$ the proposal is the target itself, and we have crude Monte Carlo.
 
 
 ```{ojs}
@@ -312,18 +340,29 @@ tailUrlSync = VM.ui.syncUrlParams({
 ```
 
 
+How much do we gain by sliding the bell? To compare estimators of a small number $\ell$, we use the *relative variance* of one sample, which is its variance divided by $\ell^2$.
+
 ::: {#exr-is-tail}
 ## Sliding the bell
 Let $\ell = P(Z > \gamma)$ for a standard normal $Z$ with density $\varphi$. We sample $Y$ from the normal density $q(y) = \varphi(y - \mu)$ with mean $\mu$ and variance 1, and one sample of the importance sampling estimator (@def-is-estimator) is $\mathbf{1}_{\{Y > \gamma\}}\,w(Y)$ with $w = \varphi/q$.
 
 a. Show that $w(y) = e^{-\mu y + \mu^2/2}$.
-b. Show that $\mathbb{E}_q\big[\mathbf{1}_{\{Y > \gamma\}}\,w(Y)^2\big] = e^{\mu^2}\,P(Z > \gamma + \mu)$. (Write the expectation as an integral against $\varphi$, and complete the square.)
-c. Take $\mu = \gamma = 4.5$, with $\ell \approx 3.40 \times 10^{-6}$ and $P(Z > 9) \approx 1.13 \times 10^{-19}$. Compute the relative variance $\text{Var}/\ell^2$ of one sample. How many samples give a relative standard error of 10%? Compare with @exr-is-rare (b).
-d. In [the app](#tail-app), with $\gamma = 4.5$ and $N = 1000$, move *Proposal mean μ* from $0$ up to $4.5$. Does *Standard error* divided by *Estimate* match your prediction from (c)?
-e. Now set $\mu = 9$, so that every sample lands above the threshold. Is the estimate better? Compare it with *True value*, and explain what you see with the formula in (b).
+b. Show that $\mathbb{E}_q\big[\mathbf{1}_{\{Y > \gamma\}}\,w(Y)^2\big] = e^{\mu^2}\,P(Z > \gamma + \mu)$.
+c. Take $\mu = \gamma = 4.5$, with $\ell \approx 3.40 \times 10^{-6}$ and $P(Z > 9) \approx 1.13 \times 10^{-19}$. Compute the relative variance of one sample. How many samples give a relative standard error of 10%? Compare with @exr-is-rare (b).
 :::
 
-You should find a relative variance of about $5.1$ at $\mu = \gamma = 4.5$, so about 510 samples do the work of 29 million. But notice what happens when we overshoot. At $\mu = 9$ every sample is in the tail, and the relative variance is about $10^5$: the weights $e^{-9y + 40.5}$ now differ enormously from one sample to the next, and the few samples nearest the threshold carry the whole estimate. So landing in the right region is not enough. The proposal has to follow the *shape* of $f \cdot p$ there.
+With $\mu = \gamma$ about half of the samples land above the threshold. If we slide the bell further, then nearly all of them do. Is this better?
+
+::: {#exr-is-overshoot}
+## How far should we slide?
+In the app, $\gamma$ is the threshold, $\mu$ is the mean of the proposal, and *Estimate* is the importance sampling estimate of $\ell = P(Z > \gamma)$.
+
+a. Open [the app](?tail_mu=4.5#tail-app) with *Threshold γ* and *Proposal mean μ* both at 4.5, and *Samples N* at 1000. Divide *Standard error* by *Estimate*, and compare with the relative standard error for $N = 1000$ that follows from @exr-is-tail (c).
+b. Now set *Proposal mean μ* to 9. How many samples land above the threshold? Click *Draw new points* ten times. How often is *Estimate* smaller than *True value*?
+c. Use @exr-is-tail (b) to compute the relative variance of one sample at $\mu = 9$, with $P(Z > 13.5) \approx 7.8 \times 10^{-42}$. How many samples would give a relative standard error of 10%?
+:::
+
+At $\mu = 9$ the weights $e^{-9y + 40.5}$ differ enormously from one sample to the next, and the few samples nearest the threshold carry nearly the whole estimate. So it is not enough to land in the right region. The proposal also has to follow the *shape* of $f \cdot p$ there.
 
 How close is the shifted bell to the ideal proposal? @fig-is-proposals shows both for $\gamma = 2$. The ideal proposal $q^*$ is not bell-shaped at all: it jumps up at $\gamma$ and then falls away quickly, while half of the shifted bell lies below the threshold, where its samples are wasted.
 
@@ -369,19 +408,22 @@ Can we find a proposal that is closer to $q^*$? Just above the threshold the nor
 $$
 \varphi(\gamma + t) = \varphi(\gamma)\,e^{-\gamma t - t^2/2},
 $$
-and for large $\gamma$ the factor $e^{-\gamma t}$ falls so fast that $e^{-t^2/2}$ hardly matters. So the tail of a normal density looks like an exponential density of rate $\gamma$ that starts at $\gamma$. This suggests the proposal $Y = \gamma + T$, where $T$ is exponential with rate $\gamma$, which is the third curve in @fig-is-proposals.
+and for large $\gamma$ the factor $e^{-\gamma t}$ falls so fast that $e^{-t^2/2}$ hardly matters. So the tail of a normal density looks like an exponential density of rate $\gamma$ that starts at $\gamma$. This suggests the proposal
+$$
+Y = \gamma + T, \qquad T \text{ exponential with rate } \gamma,
+$$
+which is the third curve in @fig-is-proposals.
 
 ::: {#exr-is-exponential}
 ## An exponential proposal
 Let $\ell = P(Z > \gamma)$ for a standard normal $Z$ with density $\varphi$, and $\gamma > 0$. Let $Y = \gamma + T$, where $T$ is exponential with rate $\gamma$, so that $Y$ has density $q(y) = \gamma\,e^{-\gamma(y - \gamma)}$ for $y > \gamma$.
 
 a. Show that the weight $w = \varphi/q$ is $w(y) = \dfrac{\varphi(\gamma)}{\gamma}\,e^{-(y - \gamma)^2/2}$ for $y > \gamma$.
-b. Every sample is above the threshold, so the estimator is the average of the weights. Deduce that $\ell = \dfrac{\varphi(\gamma)}{\gamma}\,\mathbb{E}\big[e^{-T^2/2}\big]$, and hence that $P(Z > \gamma) \le \varphi(\gamma)/\gamma$, without computing an integral.
-c. For large $\gamma$, $T$ is small: $\mathbb{E}[T^2] = 2/\gamma^2$ and $\mathbb{E}[T^4] = 24/\gamma^4$. Use $e^{-T^2/2} \approx 1 - T^2/2$ to show that the relative variance of one weight is about $5/\gamma^4$. What happens to the relative error as the event gets rarer?
-d. For $\gamma = 4.5$ the exact relative variance is $0.0072$. What is the relative standard error of a *single* sample?
+b. Every sample is above the threshold, so one sample of the estimator is $w(Y) = \dfrac{\varphi(\gamma)}{\gamma}\,e^{-T^2/2}$. For large $\gamma$, $T$ is small: $\mathbb{E}[T^2] = 2/\gamma^2$ and $\mathbb{E}[T^4] = 24/\gamma^4$. Use $e^{-T^2/2} \approx 1 - T^2/2$ to show that the relative variance of $w(Y)$ is about $5/\gamma^4$.
+c. For $\gamma = 4.5$ the exact relative variance is $0.0072$. How many samples give a relative standard error of 10%?
 :::
 
-You should find that the relative variance *decreases* as $\gamma$ grows: the rarer the event, the easier it is to estimate! At $\gamma = 4.5$ one single sample already has a relative standard error of 8.5%. So for the same accuracy we needed 29 million samples from the target, 510 from the shifted bell, and one from the exponential. @fig-is-tail shows the three counts for every threshold. For the shifted bell the relative variance still grows with $\gamma$, but only linearly, like $1.25\,\gamma$.
+So for $\gamma = 4.5$ and a relative standard error of 10%, we need about 29 million samples from the target, 510 from the shifted bell, and only one from the shifted exponential! @fig-is-tail shows the three counts for other thresholds. Notice that for the shifted exponential the count *decreases* as $\gamma$ grows: the rarer the event, the easier it is to estimate.
 
 ```{ojs}
 //| output: false
@@ -445,11 +487,17 @@ We can now return to the question we started with: the volume $V_d$ of the unit 
 $$
 V_d = \int_{\mathbb{R}^d} \mathbf{1}_{\{\|x\| \le 1\}}\,dx,
 $$
-but the trick of multiplying and dividing by $q$ works just as well: $V_d = \mathbb{E}_q\big[\mathbf{1}_{\{\|Y\| \le 1\}}/q(Y)\big]$ for any density $q$ that is positive on the ball. Hit-or-miss is the special case where $q$ is uniform on the cube $[-1, 1]^d$, and it fails because nearly all of the cube is far from the ball. We want a proposal that concentrates near the ball instead. Let us take the coordinates of $Y$ to be independent normal with mean 0 and variance $s^2$, so that
+but we can multiply and divide by $q$ just as before:
+$$
+V_d = \int_{\mathbb{R}^d} \frac{\mathbf{1}_{\{\|x\| \le 1\}}}{q(x)}\,q(x)\,dx = \mathbb{E}_q\!\left[\frac{\mathbf{1}_{\{\|Y\| \le 1\}}}{q(Y)}\right]
+$$
+for any density $q$ that is positive on the ball. Hit-or-miss is the special case where $q$ is uniform on the cube $[-1, 1]^d$, and it fails because nearly all of the cube is far from the ball.
+
+We want a proposal that concentrates near the ball instead. Let us take the coordinates of $Y$ to be independent normal with mean 0 and variance $s^2$, so that
 $$
 q(y) = (2\pi s^2)^{-d/2}\,e^{-\|y\|^2/(2s^2)}.
 $$
-Then $\mathbb{E}\|Y\|^2 = d\,s^2$, and the choice $s^2 = 1/d$ puts a typical sample at distance about 1 from the origin, which is right at the surface of the ball.
+How should we choose $s$? In high dimensions most of the volume of the ball is close to its surface, so we would like a typical sample to be at distance about 1 from the origin. Since $\mathbb{E}\|Y\|^2 = d\,s^2$, we take $s^2 = 1/d$.
 
 ::: {#exr-is-ball}
 ## The ball by importance sampling
@@ -458,12 +506,23 @@ $$W = \frac{\mathbf{1}_{\{\|Y\| \le 1\}}}{q(Y)}.$$
 
 a. Show that $\mathbb{E}[W] = V_d$, the volume of the unit ball.
 b. Where on the ball is $1/q$ largest? Show that $W \le M_d$, where $M_d = (2\pi e/d)^{d/2}$.
-c. Since $0 \le W \le M_d$, we have $W^2 \le M_d\,W$. Deduce that $\mathbb{E}[W^2]/V_d^2 \le M_d/V_d$, so that the relative variance of $W$ is at most $M_d/V_d - 1$.
+c. Use (b) to show that $\mathbb{E}[W^2] \le M_d\,V_d$. Deduce that the relative variance $\text{Var}(W)/V_d^2$ is at most $M_d/V_d - 1$.
 d. For $d = 20$, $V_{20} = \pi^{10}/10! \approx 0.02581$. Evaluate the bound in (c). How many samples guarantee a relative standard error of 10%? Compare with the $4 \times 10^9$ points of [hit-or-miss](../estimating-integrals/#exr-int-ball).
-e. Use $V_d = \pi^{d/2}/\Gamma(\tfrac d2 + 1)$ and Stirling's formula $\Gamma(n + 1) \approx \sqrt{2\pi n}\,(n/e)^n$ to show that $M_d/V_d \approx \sqrt{\pi d}$. How does the number of samples grow with the dimension?
 :::
 
-You should find $M_{20}/V_{20} \approx 8.0$, so that 700 samples are certainly enough. The bound is not sharp: the exact value of $\mathbb{E}[W^2]/V_{20}^2$ is about $4.1$, and about 310 samples do. More striking still is part (e). The number of samples needed for a fixed relative accuracy grows like $\sqrt d$, where for hit-or-miss it grew faster than exponentially! The argument in (c) is worth remembering too: if the weights are bounded, then so is the relative variance. @fig-is-ball compares the two methods in every even dimension up to 40.
+The bound in (c) is not sharp. The exact relative variance for $d = 20$ is about $3.1$, so about 310 samples are enough to measure the ball in twenty dimensions!
+
+Hit-or-miss became hopeless as the dimension grew. Does the same happen here?
+
+::: {#exr-is-ball-dimension}
+## The cost in $d$ dimensions
+Let $V_d = \pi^{d/2}/\Gamma(\tfrac d2 + 1)$ be the volume of the unit ball, and let $M_d = (2\pi e/d)^{d/2}$ be the largest value of $W$ in @exr-is-ball.
+
+a. Use Stirling's formula $\Gamma(n + 1) \approx \sqrt{2\pi n}\,(n/e)^n$ to show that $M_d/V_d \approx \sqrt{\pi d}$ for large $d$.
+b. By @exr-is-ball (c), the relative variance of $W$ is at most $M_d/V_d - 1$. How does the number of samples that guarantees a relative standard error of 10% grow with the dimension?
+:::
+
+@fig-is-ball compares the two methods in every even dimension up to 40.
 
 ```{ojs}
 //| output: false
@@ -517,27 +576,43 @@ Samples needed for the volume of the unit ball: formulas (lines) and simulated w
 
 ## When importance sampling fails {#sec-is-fails}
 
-Importance sampling can reduce the variance by an enormous factor. Unfortunately it can also *increase* it by an enormous factor, and this failure is hard to see from the samples. Look again at the variance in @exr-is-unbiased (b): the proposal $q$ sits in a denominator. Wherever $q$ is much smaller than $f \cdot p$, the integrand $f^2 p^2/q$ is huge. Let us work out a case where we can compute everything. We want
+Importance sampling can reduce the variance by an enormous factor. Unfortunately it can also *increase* it by an enormous factor, and this failure is hard to see from the samples. Look again at the variance in @exr-is-unbiased (b). The proposal $q$ is in the denominator, so the integrand $f^2 p^2/q$ is huge wherever $q$ is much smaller than $f^2 p^2$.
+
+Let us work out a case where we can compute everything. We want
 $$
 \ell = \mathbb{E}[X^2] = 1
 $$
-for a standard normal $X$, and as a proposal we take the normal density with mean 0 and standard deviation $s$. So $s = 1$ is crude Monte Carlo, $s > 1$ spreads the samples out, and $s < 1$ pulls them in towards the origin.
+for a standard normal $X$, and as a proposal we take the normal density with mean 0 and standard deviation $s$. So $s = 1$ is crude Monte Carlo, $s > 1$ spreads the samples out, and $s < 1$ pulls them in towards the origin. Which $s$ should we choose?
 
 ::: {#exr-is-scale}
-## A proposal that is too narrow
+## Wider or narrower?
 Let $p = \varphi$ be the standard normal density and $q$ the normal density with mean 0 and variance $s^2$, so that the weight is $w(y) = p(y)/q(y) = s\,e^{-y^2/2 + y^2/(2s^2)}$. One sample of the importance sampling estimator of $\ell = \mathbb{E}[X^2] = 1$ is $Y^2\,w(Y)$, with $Y$ drawn from $q$.
 
 a. Show that
-$$\mathbb{E}_q\big[(Y^2\,w(Y))^2\big] = \frac{s}{\sqrt{2\pi}}\int_{-\infty}^{\infty} y^4\,e^{-a y^2/2}\,dy, \qquad a = 2 - \frac1{s^2},$$
-and that this equals $\dfrac{3\,s^6}{(2s^2 - 1)^{5/2}}$ when $a > 0$. (You may use $\int y^4 e^{-a y^2/2}\,dy = 3\sqrt{2\pi}\,a^{-5/2}$.)
-b. Check that $s = 1$ gives the variance $\text{Var}(X^2) = 2$ of crude Monte Carlo. Which $s$ minimizes the variance, and what is the variance reduction factor there?
-c. What happens when $s^2 \le \tfrac12$? Is the estimator still unbiased? Does the law of large numbers still hold? Does the central limit theorem?
-d. For a small $s$, where is $x^2\,\varphi(x)$ large compared with $q(x)$?
+$$
+\mathbb{E}_q\big[(Y^2\,w(Y))^2\big] = \frac{s}{\sqrt{2\pi}}\int_{-\infty}^{\infty} y^4\,e^{-a y^2/2}\,dy, \qquad a = 2 - \frac1{s^2}.
+$$
+b. For $a > 0$ the integral in (a) equals $3\sqrt{2\pi}\,a^{-5/2}$. Deduce that
+$$
+\text{Var}_q\big(Y^2\,w(Y)\big) = \frac{3\,s^6}{(2s^2 - 1)^{5/2}} - 1 \qquad \text{when } s^2 > \tfrac12.
+$$
+c. Which $s$ minimizes this variance? Find the [variance reduction factor](../variance-reduction/#sec-vr-efficiency) there, which is the variance at $s = 1$ divided by the smallest variance.
 :::
 
-You should find that a *wider* proposal helps: at $s = \sqrt3 \approx 1.73$ the variance is about $0.45$, a factor of $4.5$ below crude Monte Carlo. But a narrower one is a disaster. For $s^2 \le \tfrac12$ the variance is infinite! The estimator is still unbiased, and its averages still converge to 1 by the law of large numbers. But the central limit theorem no longer applies, and so the standard error that we compute from the samples means nothing.
+The formula in (b) holds only for $s^2 > \tfrac12$. What happens when the proposal is narrower than that?
 
-What does this look like in a simulation? The contributions that matter come from points far from the origin, where the proposal almost never puts a sample. So for a long time the estimate sits below the truth, looking perfectly stable. Once in a while a sample does land far out, with a gigantic weight, and the estimate jumps. Is there a warning sign that does not require knowing the answer? One is the spread of the weights themselves.
+::: {#exr-is-narrow}
+## A narrow proposal
+Let $Y^2\,w(Y)$ be one sample of the estimator of $\ell = \mathbb{E}[X^2] = 1$ in @exr-is-scale, where $Y$ is normal with mean 0 and variance $s^2$, and suppose that $s^2 \le \tfrac12$.
+
+a. Use @exr-is-scale (a) to show that the variance of $Y^2\,w(Y)$ is infinite.
+b. Is the estimator still unbiased? Does the law of large numbers apply to it? Does the central limit theorem?
+c. For which $x$ is $x^2\,\varphi(x)$ much larger than the proposal density $q(x)$? How often does a sample from $q$ land there?
+:::
+
+So for $s^2 \le \tfrac12$ the averages still converge to 1, but the standard error that we compute from the samples no longer measures the error of the estimate.
+
+Is there a warning sign that does not require knowing the answer? One is the spread of the weights themselves.
 
 ::: {#def-is-ess}
 ## Effective sample size
@@ -546,14 +621,14 @@ $$N_{\text{eff}} = \frac{\big(\sum_{i} w_i\big)^2}{\sum_{i} w_i^2}.$$
 :::
 
 ::: {#exr-is-ess}
-## Effective sample size
+## The range of the effective sample size
 Let $w_1, \ldots, w_N$ be positive weights, with effective sample size $N_{\text{eff}}$ (@def-is-ess).
 
-a. Show that $1 \le N_{\text{eff}} \le N$. When is $N_{\text{eff}} = N$? What is $N_{\text{eff}}$ when one weight is far larger than all the others together?
-b. Set the slider of @fig-is-scale to $s = 0.5$. What fraction of the 10,000 samples is doing the work?
+a. Show that $N_{\text{eff}} \le N$. For which weights is $N_{\text{eff}} = N$?
+b. Show that $N_{\text{eff}} \ge 1$. What is $N_{\text{eff}}$, approximately, when one weight is far larger than all the others together?
 :::
 
-@fig-is-scale shows eight runs for a proposal of your choice, with readouts over 200 runs. Move the slider to change $s$.
+@fig-is-scale shows eight runs of the estimator of $\mathbb{E}[X^2] = 1$ with the proposal of @exr-is-scale. The readouts summarize 200 runs of 10,000 samples each. Move the slider to change $s$.
 
 <div class="ojs-panel ojs-grid">
 
@@ -635,24 +710,37 @@ Importance sampling for $\mathbb{E}[X^2] = 1$ with the proposal $N(0, s^2)$.
 
 ::::
 
-At $s = 0.5$ the typical run reports $0.81 \pm 0.11$, and only 114 of the 200 confidence intervals contain the true value, where we would expect about 190. The estimates are wrong, and their standard errors do not know it. The effective sample size does give the game away: fewer than a thousand of the ten thousand samples carry any weight. Compare with $s = 1.7$, where nearly all the intervals contain the true value.
+::: {#exr-is-scale-app}
+## Can we trust the standard error?
+In @fig-is-scale the proposal is normal with mean 0 and standard deviation $s$, and the true value is 1. Each of the 200 runs computes a 95% confidence interval from its own samples.
 
-::: {.callout-important title="The weights decide"}
-Importance sampling is only as good as its weights. If the proposal has lighter tails than $f \cdot p$, then a few samples get enormous weights, the variance can be infinite, and the standard error cannot be trusted. If the weights are bounded, then so is the relative variance.
+a. Set the slider to $s = 0.5$. Compare *Median estimate* with the true value. In how many of the 200 runs does the confidence interval contain 1, and how many would you expect if the central limit theorem applied?
+b. Set the slider to $s = 1.7$, which is close to the best choice, and answer the same questions.
+c. Compare *Median ESS*, the median effective sample size, with the number of samples $N = 10{,}000$ for $s = 0.5$ and for $s = 1.7$.
+:::
+
+At $s = 0.5$ the samples that matter most are far from the origin, where the proposal almost never puts one. So the estimate is typically too small, and it looks stable for a long time. Once in a while a sample does land far out, with a very large weight, and the estimate jumps. The standard error does not warn us about this, but a small effective sample size is a reason to distrust the estimate.
+
+::: {.callout-important title="Check the tails of the proposal"}
+If the proposal has much lighter tails than $f \cdot p$, then a few samples get enormous weights, the variance can be infinite, and the standard error cannot be trusted. If the weights are bounded and $\mathbb{E}_p[f(X)^2]$ is finite, then the variance is finite.
 :::
 
 ::: {#rem-is-self-normalized .remark}
 ## Unnormalized targets
-In [Rejection sampling](../rejection-sampling/#sec-rej-constant) we met target densities that are known only up to a constant, $p = \tilde p/c$ with $c$ unknown, and we will meet them again in [Metropolis--Hastings](../metropolis-hastings/). Then the weights $\tilde w = \tilde p/q$ are known only up to the same constant, and one uses the ratio $\sum_i f(Y_i)\,\tilde w(Y_i)\,\big/\sum_i \tilde w(Y_i)$, in which $c$ cancels. This is *self-normalized* importance sampling. It is a ratio of two averages, so it is biased, with a bias of order $1/N$, for the same reason as [Buffon's estimator](../estimating-pi/#sec-buffon-estimator).
+In [Rejection sampling](../rejection-sampling/#sec-rej-constant) we met target densities that are known only up to a constant, $p = \tilde p/c$ with $c$ unknown. Then the weights $\tilde w = \tilde p/q$ are known only up to the same constant, and we use the ratio
+$$
+\frac{\sum_i f(Y_i)\,\tilde w(Y_i)}{\sum_i \tilde w(Y_i)},
+$$
+in which $c$ cancels. This is *self-normalized* importance sampling. Like [Buffon's estimator](../estimating-pi/#sec-buffon-estimator) it divides by a random quantity, so it is biased in general, with a bias of order $1/N$.
 :::
 
 
 ## Summary
 
-- In [Rare events](#sec-is-rare) we saw that a crude estimate of a small probability $\ell$ needs about $100/\ell$ samples for a relative standard error of 10%, and that with far fewer it reports the answer $0$ with standard error $0$.
-- In [Sampling from the wrong distribution](#sec-is-proposal) we drew the samples from a proposal $q$ and weighted them by $p/q$. The ideal proposal is proportional to $f \cdot p$, and proposals shaped more and more like it turned 29 million samples into 510, and then into one.
-- In [The ball, again](#sec-is-ball) we measured the ball in twenty dimensions with about 300 samples. Bounded weights bound the relative variance, and the number of samples grows only like $\sqrt d$ with the dimension.
-- In [When importance sampling fails](#sec-is-fails) we saw that a proposal whose tails are too light has infinite variance and a standard error that cannot be trusted. The effective sample size of the weights gives a warning.
+- In [Rare events](#sec-is-rare) we saw that crude Monte Carlo needs an enormous number of samples to estimate a small probability, and that with too few it can report the answer $0$ with standard error $0$.
+- In [Sampling from the wrong distribution](#sec-is-proposal) we drew the samples from a proposal $q$ and weighted them by $p/q$. The ideal proposal is proportional to $f \cdot p$, and the closer we came to its shape, the fewer samples we needed: 29 million, then 510, and then one.
+- In [The ball, again](#sec-is-ball) we measured the ball in twenty dimensions with about 310 samples instead of four billion. The weights are bounded there, and this gave us a bound on the relative variance.
+- In [When importance sampling fails](#sec-is-fails) we saw that a proposal whose tails are too light can have infinite variance and a standard error that cannot be trusted. A small effective sample size is a warning sign.
 
 Every estimate up to now was built from averages, and the standard error of an average has a formula, from which we could work out the error of the estimate. The next chapter, [Bootstrap](../bootstrap-method/), finds standard errors for estimates that have no such formula.
 
