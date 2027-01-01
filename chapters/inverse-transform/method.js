@@ -267,18 +267,20 @@ export function poissonInversion(u, rate) {
   return k
 }
 
-// n Poisson(rate) counts by exponential gaps, for the app: every count, the
-// arrival times of the first `rows` of them, and the total number of uniforms.
-export function poissonCounts(rng, rate, n, rows) {
-  const counts = [], times = []
-  let uniforms = 0
-  for (let i = 0; i < n; i++) {
-    const draw = poissonByGaps(rng, rate)
-    counts.push(draw.count)
-    uniforms += draw.uniforms
-    if (i < rows) times.push(draw.times)
+// One long stream of arrivals with exponential gaps, for the app: the arrival
+// times up to time `end` (a whole number), and counts[m], the number of
+// arrivals in [m, m + 1). Gaps run across the whole numbers; since they are
+// memoryless, the counts are still independent Poisson(rate) samples.
+export function poissonStream(rng, rate, end) {
+  const times = [], counts = []
+  for (let m = 0; m < end; m++) counts.push(0)
+  let time = -Math.log(1 - rng()) / rate
+  while (time < end) {
+    times.push(time)
+    counts[Math.floor(time)]++
+    time += -Math.log(1 - rng()) / rate
   }
-  return {counts, times, uniforms}
+  return {times, counts}
 }
 
 // The mean, variance (dividing by n), fraction of zeros and largest of a
