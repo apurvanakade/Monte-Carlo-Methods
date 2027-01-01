@@ -303,6 +303,10 @@ itShow = new Set(itTraces)
     densityY.push(d.pdf(x))
   }
 
+  // A fixed height for the lower panel, twice the peak of the density, so that
+  // it stays still as N grows. With few samples a tall bar can be cut off.
+  const densityTop = 2 * Math.max(...densityY)
+
   // A sample outside the window (a large exponential, most of the Cauchy's
   // tails) keeps its uniform on the left but has no path or landing point.
   const uniformY = [], sampleX = [], pathX = [], pathY = []
@@ -354,7 +358,7 @@ itShow = new Set(itTraces)
   return itPlot(data, {
     xaxis: {range: [left - 0.02 * span, d.hi], anchor: "y2", zeroline: false, title: "x"},
     yaxis: {domain: [0.42, 1], range: [-0.04, 1.04], zeroline: false, title: "u"},
-    yaxis2: {domain: [0, 0.32], anchor: "x", rangemode: "tozero", zeroline: false, title: "density"},
+    yaxis2: {domain: [0, 0.32], anchor: "x", range: [0, densityTop], zeroline: false, title: "density"},
     hovermode: false,
     // A new distribution resets any zoom; a new sample keeps it.
     uirevision: itKey,
@@ -627,11 +631,18 @@ Let $X = 0$ with probability $0.3$, and otherwise let $X$ be uniform on $[1, 2]$
 
 a. Find $F^{-1}(u)$ for $u \le 0.3$ and for $u > 0.3$.
 b. Let $U$ be uniform on $(0, 1)$. Find $P(F^{-1}(U) = 0)$.
-c. Does $F^{-1}$ ever return a point of the flat stretch $(0, 1)$? Should it?
-d. Find a $u$ with $F(F^{-1}(u)) \ne u$, and an $x$ with $F^{-1}(F(x)) \ne x$. So $F^{-1}$ is not an inverse of $F$ in the usual sense. What remains true?
+c. The graph of $F$ is flat over $(0, 1)$. Is there a $u$ for which $F^{-1}(u)$ lies in $(0, 1)$? Why does this make sense for a sampler of $X$?
+d. Find a $u$ with $F(F^{-1}(u)) \ne u$, and an $x$ with $F^{-1}(F(x)) \ne x$. So $F^{-1}$ is not an inverse of $F$ in the usual sense.
+e. Two inequalities remain true. Use the definition of $F^{-1}$ as a minimum to prove that
+$$
+\begin{aligned}
+F(F^{-1}(u)) &\ge u && \text{for } 0 < u < 1, \\
+F^{-1}(F(x)) &\le x && \text{if } 0 < F(x) < 1.
+\end{aligned}
+$$
 :::
 
-What remains true is one equivalence, and it is all that the proof of @exr-it-proof ever used.
+Both inequalities are contained in a single equivalence, which is all that the proof of @exr-it-proof ever used.
 
 ::: {#exr-it-galois}
 ## The one equivalence
@@ -641,9 +652,8 @@ a. Show that, for every $x$ and every $0 < u < 1$,
 $$
 F^{-1}(u) \le x \quad\Longleftrightarrow\quad u \le F(x).
 $$
-For one direction you need that $F$ is nondecreasing, and for the other that $F^{-1}(u)$ is a minimum.
 b. Let $U$ be uniform on $(0, 1)$. Deduce that $F^{-1}(U)$ has CDF $F$.
-c. In @exr-it-proof (b) you showed that $F(X)$ is uniform when $F$ is continuous. Is this still true for the distribution of @fig-it-mixed? Which values does $F(X)$ take there?
+c. In @exr-it-proof (b) you showed that $F(X)$ is uniform when $F$ is continuous. Is this still true for the distribution of @fig-it-mixed? What is the range of $F(X)$ in this case?
 :::
 
 So inverse transform sampling works for *every* distribution on the real line, with no assumption on $F$ at all: if $U$ is uniform on $(0, 1)$, then $F^{-1}(U)$ has CDF $F$. In particular, it contains the method for discrete distributions as a special case.
@@ -675,9 +685,19 @@ e. Simulating the trials one by one also samples $G$. How many uniforms does tha
 
 ## Sampling from a slice {#sec-it-slice}
 
-Suppose that we want samples of $X$ *conditioned* to lie in an interval $(a, b]$: lifetimes of the bulbs that survive their first 5000 hours, or values of a standard normal $Z$ beyond 4. The obvious method is to sample $X$ over and over until it lands in $(a, b]$. This is a first example of [rejection sampling](../rejection-sampling/), and it can be very wasteful: only about one standard normal sample in thirty thousand exceeds 4.
+How do we sample $X$ *conditioned* on the event
+$$
+a < X \le b\,?
+$$
+For example, we may want the lifetimes of the bulbs that survive their first 5000 hours, or values of a standard normal beyond 4.
 
-The inverse transform does much better. Let us translate the event back to $U$ once more. By the equivalence of @exr-it-galois, the sample $X = F^{-1}(U)$ lies in $(a, b]$ exactly when $U$ lies in $(F(a), F(b)]$. So conditioning $X$ on an interval is the same as conditioning $U$ on an interval, and a uniform conditioned on an interval is still uniform, on the shorter interval. @fig-it-slice shows this for a standard normal conditioned on $(1, 2]$.
+We could sample $X$ over and over until it lands in $(a, b]$. This is a first example of [rejection sampling](../rejection-sampling/), and it is very wasteful when the interval is unlikely.
+
+The inverse transform does much better. For $X = F^{-1}(U)$, the equivalence of @exr-it-galois translates the event back to $U$:
+$$
+a < X \le b \quad\Longleftrightarrow\quad F(a) < U \le F(b).
+$$
+So we only need to draw $U$ from the slice $(F(a), F(b)]$. @fig-it-slice shows this for a standard normal $Z$ conditioned on $1 < Z \le 2$.
 
 
 ::::: {#fig-it-slice}
@@ -736,21 +756,38 @@ Uniforms from the slice between $\Phi(1)$ and $\Phi(2)$ land between $1$ and $2$
 
 ::: {#exr-it-slice}
 ## Sampling from a slice
-Let $X$ have CDF $F$ and quantile function $F^{-1}$, and let $a < b$ with $F(a) < F(b)$. Let $U$ and $V$ be independent uniforms on $(0, 1)$.
+Let $X$ have CDF $F$, and let $a < b$ with $F(a) < F(b)$. Let $V$ be uniform on $(0, 1)$, and let
+$$
+W = F(a) + V\,\big(F(b) - F(a)\big).
+$$
 
-a. Show that, given $F(a) < U \le F(b)$, the random variable $U$ is uniform on $(F(a), F(b)]$. Conclude that
+a. Show that $W$ is uniform between $F(a)$ and $F(b)$.
+b. Show that $F^{-1}(W)$ is a sample of $X$ conditioned on $a < X \le b$. That is, show that for $a < x \le b$,
 $$
-X' = F^{-1}\big(F(a) + V\,(F(b) - F(a))\big)
+P\big(F^{-1}(W) \le x\big) = P(X \le x \mid a < X \le b).
 $$
-has the distribution of $X = F^{-1}(U)$ conditioned on $a < X \le b$.
-b. Let $X$ be exponential with rate $\lambda$, and condition on $X > a$, so that $b = \infty$ and $F(b) = 1$. Simplify the formula for $X'$. What does the answer say about a bulb that has already burned for $a$ hours?
-c. Let $Z$ be standard normal with CDF $\Phi$, for which $1 - \Phi(4) \approx 3.17 \times 10^{-5}$. How many samples of $Z$ does it take, on average, to see one with $Z > 4$? How many uniforms does the formula in (a) use?
-d. In (c), which value of $V$ gives the median of $Z$ conditioned on $Z > 4$? Write the median in terms of $\Phi$ and $\Phi^{-1}$.
 :::
 
-Part (b) is the *memoryless property* of the exponential distribution: a bulb that has survived $a$ hours is as good as new.
+::: {#exr-it-memoryless}
+## A bulb that is still burning
+A bulb's lifetime $X$, in hours, is exponential with rate $\lambda$. The bulb has already burned for $a$ hours, so its lifetime is now $X$ conditioned on $X > a$.
 
-But we have been using $\Phi^{-1}$ as if we had it. Do we?
+a. Use @exr-it-slice (b), with $b = \infty$ and $F(b) = 1$, to write a formula that turns a single uniform $V$ on $(0, 1)$ into a sample of $X$ conditioned on $X > a$. Simplify it as far as you can.
+b. What is the distribution of the remaining lifetime, $X - a$? How does it depend on $a$?
+:::
+
+This is the *memoryless property* of the exponential distribution: a bulb that has survived $a$ hours is as good as new. This is clearly not true of real bulbs, which wear out with age, so the exponential distribution is only a crude model of their lifetimes. The Weibull distribution of @exr-it-weibull with shape $k > 1$ is a better one: its failure rate increases with age.
+
+::: {#exr-it-normal-tail}
+## The tail of the normal distribution
+Let $Z$ be standard normal with CDF $\Phi$, for which $1 - \Phi(4) \approx 3.17 \times 10^{-5}$. We want samples of $Z$ conditioned on $Z > 4$.
+
+a. Suppose we sample $Z$ over and over until we see one with $Z > 4$. How many samples does this take on average?
+b. Use @exr-it-slice (b) to write a formula that turns a single uniform $V$ on $(0, 1)$ into a sample of $Z$ conditioned on $Z > 4$.
+c. Which value of $V$ gives the median of $Z$ conditioned on $Z > 4$? Write the median in terms of $\Phi$ and $\Phi^{-1}$.
+:::
+
+To sample from a slice of the normal distribution we used its quantile function $\Phi^{-1}$, which has no formula. How do we compute it?
 
 
 ## The normal distribution {#sec-it-normal}
@@ -1174,7 +1211,7 @@ The Poisson distribution is also the limit of the binomial distribution with $n$
 - In [Functions of a uniform random variable](#sec-it-functions) we found the distribution of $g(U)$ by translating the event $\{g(U) \le x\}$ back to $U$, and saw that $-\ln U$ is exponential and that $\sqrt U$ has the distribution of the larger of two uniforms.
 - In [The inverse transform](#sec-it-inverse) we turned this around: a uniform is a random percentile, and $F^{-1}(U)$ has CDF $F$. We sampled the exponential, Weibull, triangular and Cauchy distributions this way, and saw that $-\ln U$ and $-\ln(1 - U)$ are negatively correlated.
 - In [Jumps and flat stretches](#sec-it-general) we defined the generalized inverse, and saw that the single equivalence $F^{-1}(u) \le x \Leftrightarrow u \le F(x)$ makes the method work for every distribution, discrete ones included. Rounding an exponential up gives a geometric.
-- In [Sampling from a slice](#sec-it-slice) we conditioned $X$ on an interval by restricting $U$ to an interval, at the cost of one uniform however unlikely the interval is, and read off the memoryless property of the exponential distribution.
+- In [Sampling from a slice](#sec-it-slice) we conditioned $X$ to lie in an interval by restricting $U$ to an interval, at the cost of one uniform however unlikely the interval is, and read off the memoryless property of the exponential distribution.
 - In [The normal distribution](#sec-it-normal) we saw that a missing formula does not stop the method: $\Phi^{-1}$ can be computed by Newton's method, and the Box–Muller transform inverts the CDF of the radius in two dimensions instead.
 - In [Poisson counts from exponential gaps](#sec-it-poisson) we counted exponential gaps to get a Poisson sample, replaced the logarithms by Knuth's product, and saw the product return a wrong answer without warning once $e^{-\lambda}$ underflows.
 
