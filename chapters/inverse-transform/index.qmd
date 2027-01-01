@@ -778,16 +778,7 @@ b. What is the distribution of the remaining lifetime, $X - a$? How does it depe
 
 This is the *memoryless property* of the exponential distribution: a bulb that has survived $a$ hours is as good as new. This is clearly not true of real bulbs, which wear out with age, so the exponential distribution is only a crude model of their lifetimes. The Weibull distribution of @exr-it-weibull with shape $k > 1$ is a better one: its failure rate increases with age.
 
-::: {#exr-it-normal-tail}
-## The tail of the normal distribution
-Let $Z$ be standard normal with CDF $\Phi$, for which $1 - \Phi(4) \approx 3.17 \times 10^{-5}$. We want samples of $Z$ conditioned on $Z > 4$.
-
-a. Suppose we sample $Z$ over and over until we see one with $Z > 4$. How many samples does this take on average?
-b. Use @exr-it-slice (b) to write a formula that turns a single uniform $V$ on $(0, 1)$ into a sample of $Z$ conditioned on $Z > 4$.
-c. Which value of $V$ gives the median of $Z$ conditioned on $Z > 4$? Write the median in terms of $\Phi$ and $\Phi^{-1}$.
-:::
-
-To sample from a slice of the normal distribution we used its quantile function $\Phi^{-1}$, which has no formula. How do we compute it?
+To draw @fig-it-slice we used the quantile function $\Phi^{-1}$ of the normal distribution, which has no formula. How do we compute it?
 
 
 ## The normal distribution {#sec-it-normal}
@@ -813,15 +804,18 @@ Let $\varphi$ and $\Phi$ be the density and the CDF of the standard normal distr
 a. Write down Newton's iteration for the equation $\Phi(x) - u = 0$.
 b. Take $u = 0.975$ and start at $x_0 = 0$, where $\Phi(0) = 0.5$ and $\varphi(0) = 1/\sqrt{2\pi} \approx 0.3989$. Compute $x_1$. The root is the $1.96$ of a 95% confidence interval. How far is $x_1$ from it?
 c. For $x > 0$ the function $\Phi$ is concave, so its graph lies below each of its tangent lines. Deduce that for $u > 1/2$ the iterates started at $x_0 = 0$ increase toward the root and never overshoot it.
-d. The table below counts the steps Newton's method takes from $x_0 = 0$ until a step is smaller than $10^{-12}$. Why does it take more steps as $u$ approaches 1? Look at the size of a step, $(u - \Phi(x_n))/\varphi(x_n)$, when the root is far out in the tail.
 :::
+
+The table below counts the steps Newton's method takes from $x_0 = 0$ until a step is smaller than $10^{-12}$. Values of $u$ close to 1 take more steps, but such values are rare.
 
 | $u$ | $0.6$ | $0.9$ | $0.975$ | $0.999$ | $1 - 10^{-6}$ |
 |---|---|---|---|---|---|
 | $\Phi^{-1}(u)$ | $0.253$ | $1.282$ | $1.960$ | $3.090$ | $4.753$ |
 | Newton steps | 4 | 6 | 8 | 11 | 18 |
 
-With Newton's method, a normal sample costs one uniform and a handful of evaluations of $\Phi$. Libraries do better still: they approximate $\Phi^{-1}$ directly by a ratio of two polynomials, fitted once and for all, at the cost of a few multiplications [@wichura1988], followed if necessary by one Newton-like step to reach full precision. The *Standard normal* option of [the app](#it-app) samples in this way.
+So Newton's method turns one uniform into one normal sample, by evaluating $\Phi$ and $\varphi$ a handful of times.
+
+In practice there is a faster way. Software libraries approximate $\Phi^{-1}$ by a ratio of two polynomials, whose coefficients were worked out once and for all [@wichura1988]. The *Standard normal* option of [the app](#it-app) uses such an approximation, and then improves it with a single step similar to Newton's.
 
 ### The Box–Muller transform {#sec-it-boxmuller}
 
@@ -835,11 +829,11 @@ depends only on the distance to the origin, which suggests polar coordinates. Le
 ## The Box–Muller transform
 Let $X$ and $Y$ be independent standard normal random variables, and let $R \ge 0$ and $\Theta \in [0, 2\pi)$ be the polar coordinates of the point $(X, Y)$.
 
-a. Integrate the joint density $\frac{1}{2\pi}e^{-(x^2 + y^2)/2}$ over the disk of radius $r$, in polar coordinates, to find the CDF $P(R \le r)$. Which factor makes the integral elementary? Where does it come from?
-b. Repeat (a) over a sector of the disk, with angles between $0$ and $\theta$, to show that $R$ and $\Theta$ are independent and that $\Theta$ is uniform on $[0, 2\pi)$.
+a. Integrate the joint density $\frac{1}{2\pi}e^{-(x^2 + y^2)/2}$ over the disk of radius $r$, in polar coordinates, to find the CDF $P(R \le r)$.
+b. The joint density depends only on the distance to the origin, and not on the direction. Use this to explain why $\Theta$ is uniform on $[0, 2\pi)$ and independent of $R$.
 c. Find the quantile function of $R$. Which distribution does $R^2$ have?
 d. Let $U_1$ and $U_2$ be independent uniforms on $(0, 1)$. Combine (b) and (c) into formulas for two independent standard normal samples $X$ and $Y$ in terms of $U_1$ and $U_2$.
-e. In @fig-it-boxmuller the points are colored by the quarter of $(0, 1)$ that $U_1$ falls in. Find the radii of the three circles that separate the colors in the right panel. Within which radius does half of the points of a two-dimensional standard normal lie?
+e. In @fig-it-boxmuller the points are colored by the quarter of $(0, 1)$ that $U_1$ falls in. Find the radii of the three circles that separate the colors in the right panel.
 :::
 
 Your answer to (d) is the *Box–Muller transform*:
@@ -899,6 +893,17 @@ Uniform points $(U_1, U_2)$ of the square, and their images $(X, Y)$ under the B
 :::::
 
 So which of the two should we use? The Box–Muller transform turns two uniforms into two normal samples at the cost of a logarithm, a square root, a sine and a cosine. Inversion turns one uniform into one normal sample, so neither wastes any uniforms. The difference is that $\Phi^{-1}$ is an increasing function of a single uniform: a larger $u$ always gives a larger sample. This is what made [slices](#sec-it-slice) possible, and it is what the paired samples of @exr-it-flip rely on. The Box–Muller transform has no such order, so it cannot be restricted to $Z > 4$. Either way, once we have a standard normal sample $Z$, the sample $\mu + \sigma Z$ is normal with mean $\mu$ and variance $\sigma^2$.
+
+The last exercise of this section is an example where inversion is the better choice.
+
+::: {#exr-it-normal-tail}
+## The tail of the normal distribution
+Let $Z$ be standard normal with CDF $\Phi$, for which $1 - \Phi(4) \approx 3.17 \times 10^{-5}$. We want samples of $Z$ conditioned on $Z > 4$.
+
+a. Suppose we sample $Z$ over and over until we see one with $Z > 4$. How many samples does this take on average?
+b. Use @exr-it-slice (b) to write a formula that turns a single uniform $V$ on $(0, 1)$ into a sample of $Z$ conditioned on $Z > 4$.
+c. Which value of $V$ gives the median of $Z$ conditioned on $Z > 4$? Write the median in terms of $\Phi$ and $\Phi^{-1}$.
+:::
 
 
 ## Poisson counts from exponential gaps {#sec-it-poisson}
