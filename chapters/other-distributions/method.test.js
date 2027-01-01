@@ -9,7 +9,7 @@ import assert from 'node:assert/strict'
 import { loadVM } from '../../scripts/load-vm.mjs'
 import {
   betaMoments, betaCdfBinomial, sortedUniforms, orderStatisticSamples, gammaRatioPair, gammaRatioSamples,
-  productUnderflowRate, underflowStudy, halfIntegerBetaSamples, mixtureDensity, mixtureMoments, weightedSumMoments,
+  halfIntegerBetaSamples, mixtureDensity, mixtureMoments, weightedSumMoments,
   pickLabel, twoNormalMixtureSample, twoNormalCurves, countModes, compositionWeights, compositionSample,
   stackedHistogram, sampleMoments
 } from './method.js'
@@ -118,25 +118,6 @@ test('the product formula returns 0 once the product underflows; the sum of logs
   const pair = gammaRatioPair(rng(9), 300, 800)
   assert.equal(pair.product, 0)
   assert.ok(pair.logSum > 0.2 && pair.logSum < 0.35)
-})
-
-test('products of n uniforms underflow near n = 1075 ln 2 = 745', () => {
-  // -ln(product) is Gamma(n), with mean n and standard deviation sqrt(n), and
-  // a double rounds to 0 below 2^-1075. So no product of 600 uniforms
-  // underflows (the threshold is 5.9 standard deviations away), every product
-  // of 900 does, and about half do at n = 745.
-  assert.equal(productUnderflowRate(rng(1), 600, 200), 0)
-  assert.equal(productUnderflowRate(rng(2), 900, 200), 1)
-  const mid = productUnderflowRate(rng(3), 745, 2000)
-  assert.ok(Math.abs(mid - 0.5) < 0.06, `rate at 745: ${mid}`)
-  // The study's prediction is the Gamma(n) tail beyond the threshold, and the
-  // simulated rates follow it: within 4 binomial standard errors (and 0.02
-  // for the rounding of the last few products near the threshold).
-  const points = underflowStudy(rng(6), [650, 700, 720, 745, 770, 800, 850], 1000)
-  for (const p of points) {
-    const se = Math.sqrt(p.predicted * (1 - p.predicted) / 1000)
-    assert.ok(Math.abs(p.rate - p.predicted) < 4 * se + 0.02, `n = ${p.n}: ${p.rate} vs ${p.predicted}`)
-  }
 })
 
 test('sums of Z^2 / 2 give Beta variables with half-integer parameters', () => {

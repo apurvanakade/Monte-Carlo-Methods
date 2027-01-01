@@ -42,7 +42,7 @@ chartColors = VM.plotting.colors(vmTheme)
 
 // The samplers themselves live in method.js, where method.test.js checks them
 // against theory.
-import {betaMoments, orderStatisticSamples, underflowStudy, halfIntegerBetaSamples, twoNormalMixtureSample, twoNormalCurves,
+import {betaMoments, orderStatisticSamples, halfIntegerBetaSamples, twoNormalMixtureSample, twoNormalCurves,
   compositionSample, stackedHistogram, sampleMoments} from "./method.js"
 ```
 
@@ -400,6 +400,14 @@ ordUrlSync = VM.ui.syncUrlParams({
 ```
 
 
+::: {#exr-od-mirror}
+## Counting from the other end
+Let $X$ be the $a$-th smallest of $a + b - 1$ independent uniforms on $[0, 1]$, so that $X$ has the $\text{Beta}(a, b)$ distribution (@prp-od-order).
+
+a. If $U$ is uniform on $[0, 1]$, then so is $1 - U$. Use this to show that $1 - X$ has the $\text{Beta}(b, a)$ distribution.
+b. Set [the app](?ord_a=3&ord_b=8&ord_n=5000#order-app) to $a = 3$, $b = 8$ and $N = 5000$, and write down *Sample mean* and *Sample variance*. Use (a) to predict roughly what they will be for $a = 8$ and $b = 3$. Then move the sliders to check your prediction.
+:::
+
 ### Moments without integrals {#sec-od-spacings}
 
 What is the mean of a Beta distribution? We could integrate $x$ against the density. But for positive integers $a$ and $b$ the experiment gives the answer with no integral at all, if we look at the *gaps* between the sorted numbers instead of the numbers themselves.
@@ -411,10 +419,69 @@ $$
 G_1 = U_{(1)}, \qquad G_j = U_{(j)} - U_{(j-1)} \;\; (2 \le j \le n), \qquad G_{n+1} = 1 - U_{(n)}.
 $$
 
-a. Place $n + 1$ independent uniform points on a circle of circumference 1, and cut the circle open at the first point. Explain why the other $n$ points become $n$ independent uniform numbers on $[0, 1]$, and why the $n + 1$ arcs between neighboring points all have the same distribution.
+a. Place $n + 1$ independent uniform points on a circle of circumference 1, and cut the circle open at the first point, as in @fig-od-circle. Explain why the other $n$ points become $n$ independent uniform numbers on $[0, 1]$, and why the $n + 1$ arcs between neighboring points all have the same distribution.
 b. Use (a) to find $\mathbb{E}[G_j]$ for every $j$, and then $\mathbb{E}[U_{(k)}]$.
 c. By @prp-od-order, $\text{Beta}(a, b)$ is the distribution of $U_{(a)}$ for $n = a + b - 1$. What is its mean?
 d. A coin came up heads 2 times in 9 flips, and its bias has the $\text{Beta}(3, 8)$ distribution. Is the mean of the bias equal to the observed fraction of heads? Set [the app](?ord_a=3&ord_b=8&ord_n=5000#order-app) to $a = 3$, $b = 8$ and $N = 5000$, and compare *Sample mean* with your answer.
+:::
+
+::: {#fig-od-circle}
+
+```{ojs}
+{
+  // Six points on a circle, and below it the circle cut open at the first
+  // point and laid out as [0, 1]. Coordinates are pixels, with y upward, and
+  // the interval is as long as the circle is around, so the arcs and the gaps
+  // have the same lengths. Positions run clockwise from the first point.
+  const positions = [0, 0.13, 0.31, 0.46, 0.72, 0.87, 1]
+  const subscripts = "₁₂₃₄₅₆"
+  const w = Math.min(width, 480)
+  const left = 20, length = w - 2 * left
+  const radius = length / (2 * Math.PI)
+  const lineY = 28
+  const centerX = w / 2, centerY = lineY + 46 + radius
+  const h = centerY + radius + 36
+
+  const onCircle = (t, r) => ({x: centerX + r * Math.sin(2 * Math.PI * t), y: centerY + r * Math.cos(2 * Math.PI * t)})
+  const circle = []
+  for (let i = 0; i <= 120; i++) circle.push(onCircle(i / 120, radius))
+
+  const points = []
+  const gapLabels = []
+  for (let k = 0; k < positions.length - 1; k++) {
+    if (k > 0) points.push(onCircle(positions[k], radius), {x: left + length * positions[k], y: lineY})
+    const middle = (positions[k] + positions[k + 1]) / 2
+    const inside = onCircle(middle, radius - 17)
+    const label = "G" + subscripts[k]
+    gapLabels.push({x: inside.x, y: inside.y, label}, {x: left + length * middle, y: lineY + 15, label})
+  }
+  // The first point, which becomes both ends of the interval.
+  const first = onCircle(0, radius)
+  const firstPoints = [first, {x: left, y: lineY}, {x: left + length, y: lineY}]
+  const ends = [{x: left, y: lineY, label: "0"}, {x: left + length, y: lineY, label: "1"}]
+
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width: w, height: h, marginTop: 0, marginBottom: 0, marginLeft: 0, marginRight: 0,
+    grid: false,
+    x: {domain: [0, w], axis: null},
+    y: {domain: [0, h], axis: null},
+    marks: [
+      Plot.line(circle, {x: "x", y: "y", stroke: chartColors.ink, strokeWidth: 1.5}),
+      Plot.link([first], {x1: "x", y1: first.y - 10, x2: "x", y2: first.y + 12, stroke: chartColors.warn, strokeWidth: 2}),
+      Plot.link([{x1: left, x2: left + length}], {x1: "x1", y1: lineY, x2: "x2", y2: lineY, stroke: chartColors.ink, strokeWidth: 1.5}),
+      Plot.dot(points, {x: "x", y: "y", r: 5, fill: chartColors.fn}),
+      Plot.dot(firstPoints, {x: "x", y: "y", r: 5, fill: chartColors.warn}),
+      Plot.text(gapLabels, {x: "x", y: "y", text: "label", fill: chartColors.ink, fontSize: 13}),
+      Plot.text(ends, {x: "x", y: "y", text: "label", dy: 18, fill: chartColors.ink, fontSize: 13}),
+      Plot.text([first], {x: "x", y: "y", text: () => "cut here", dy: -22, fill: chartColors.ink, fontSize: 13})
+    ]
+  }))
+  return VM.ui.staticFigure(chart, {})
+}
+```
+
+Six points on a circle, cut open at the first one.
+
 :::
 
 ### What does it cost? {#sec-od-cost}
@@ -503,6 +570,11 @@ $$
 X = \frac{\ln(U_1 \cdots U_a)}{\ln(U_1 \cdots U_a\, U_{a+1} \cdots U_{a+b})}.
 $$
 Let us count the uniforms again. This sampler uses $a + b$ of them, one more than order statistics, and two logarithms. But it makes no comparisons at all!
+
+::: {#rem-od-underflow .remark}
+## Add the logarithms when $a + b$ is large
+A product of $n$ uniforms is typically about $e^{-n}$. So for large $a + b$ this sampler fails in the same way as [Knuth's product](../inverse-transform/#exr-it-underflow): in double precision the product in the denominator is rounded to $0$, and the computer returns $X = 0$ without any warning. In practice we compute $-\ln(U_1 \cdots U_n)$ as the sum $-\ln U_1 - \cdots - \ln U_n$. This takes $a + b$ logarithms instead of two, but it works for all positive integers $a$ and $b$.
+:::
 
 ::: {#rem-od-poisson .remark}
 ## How the two samplers are related
@@ -612,59 +684,6 @@ Gamma-ratio samples of $\text{Beta}(a, b)$ for half-integer $a$ and $b$.
 ::::
 
 For other parameters, such as $\text{Beta}(0.3, 2.7)$, we would need to sample $\text{Gamma}(0.3)$, and none of our experiments ends there. Many more distributions come with an experiment of their own, and Devroye's book [@devroye1986] is an encyclopedia of them. In the end we will need a method that asks for nothing except the density, and this is the subject of the [next chapter](../rejection-sampling/).
-
-### When the product vanishes {#sec-od-underflow}
-
-The gamma-ratio sampler multiplies many uniforms, just like [Knuth's product](../inverse-transform/#sec-it-knuth) in the last chapter, and a product of many uniforms is a very small number. In the usual double precision arithmetic, a positive number below about $e^{-745}$ is rounded to $0$. Does this affect our sampler?
-
-::: {#exr-od-underflow}
-## Multiplying a thousand uniforms
-Let $U_1, U_2, \ldots$ be independent uniform random numbers on $(0, 1)$, and let $P_n = U_1 U_2 \cdots U_n$. A computer rounds $P_n$ to $0$ when $P_n < e^{-745}$, and it evaluates $\ln 0$ as $-\infty$.
-
-a. What is the distribution of $-\ln P_n$? Find its mean and its standard deviation.
-b. For which $n$ is $P_n$ rounded to $0$ about half of the time?
-c. To sample $\text{Beta}(300, 800)$, the gamma-ratio sampler computes $\ln(P_{300})/\ln(P_{1100})$. How many standard deviations is the mean of $-\ln P_n$ away from $745$ for $n = 300$, and for $n = 1100$? What does the computer return?
-d. Rewrite the sampler so that it never multiplies uniforms. How many logarithms does it take now?
-:::
-
-Adding the logarithms is slower than multiplying the uniforms, but it works for all positive integers $a$ and $b$. This matters because the computer gives no warning: the wrong answer in (c) is a number in $[0, 1]$, like any other sample.
-
-@fig-od-underflow multiplies $n$ uniforms 400 times for each $n$, and counts how often the product is exactly $0$. Compare it with your answer to (b).
-
-```{ojs}
-//| output: false
-ufSizes = {
-  const sizes = []
-  for (let n = 650; n <= 850; n += 10) sizes.push(n)
-  return sizes
-}
-ufCount = 400
-ufPoints = underflowStudy(VM.sampling.seededRandom(6), ufSizes, ufCount)
-```
-
-:::: {#fig-od-underflow}
-
-```{ojs}
-{
-  const chart = Plot.plot(VM.plotting.plotOptions({
-    width, height: 280, marginLeft: 46, marginBottom: 40,
-    x: {domain: [650, 850], label: "number of uniforms multiplied (n)", labelAnchor: "center"},
-    y: {domain: [0, 1], label: "fraction equal to 0"},
-    marks: [
-      Plot.line(ufPoints, {x: "n", y: "predicted", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4"}),
-      Plot.dot(ufPoints, {x: "n", y: "rate", fill: chartColors.fn, r: 3})
-    ]
-  }))
-  return VM.ui.staticFigure(chart, {key: [
-    {label: "Products that are 0", mark: "dot", fill: chartColors.fn, r: 3},
-    {label: "P(−ln Pₙ > 745)", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4"}
-  ]})
-}
-```
-
-How often a product of $n$ uniforms is rounded to $0$.
-
-::::
 
 
 ## Mixtures {#sec-od-mixture}
@@ -1009,7 +1028,7 @@ The label of a mixture does not have to be discrete. Take the coin of the introd
 
 - In [The Beta distribution](#sec-od-beta) we saw that inverse transform sampling works for $\text{Beta}(a, 1)$, where it gives $U^{1/a}$, but for other positive integers $a$ and $b$ it usually asks us to solve a polynomial equation for every sample.
 - In [Order statistics](#sec-od-order) we ran an experiment instead: the $a$-th smallest of $a + b - 1$ uniforms has the $\text{Beta}(a, b)$ distribution. The [gaps](#sec-od-spacings) between the sorted uniforms gave its mean with no integral. The sampler [costs](#sec-od-cost) $a + b - 1$ uniforms and a sort, and it only works for integer parameters.
-- In [Ratios of sums](#sec-od-gamma) we found a second experiment: a sum of exponentials is a Gamma random number, and the ratio $G_a/(G_a + G_b)$ has the $\text{Beta}(a, b)$ distribution. It needs no sorting, and with squared normals it also [works for half-integers](#sec-od-half). When $a + b$ is large we have to [add logarithms instead of multiplying uniforms](#sec-od-underflow), because the product is rounded to zero.
+- In [Ratios of sums](#sec-od-gamma) we found a second experiment: a sum of exponentials is a Gamma random number, and the ratio $G_a/(G_a + G_b)$ has the $\text{Beta}(a, b)$ distribution. It needs no sorting, and with squared normals it also [works for half-integers](#sec-od-half). When $a + b$ is large we have to [add logarithms instead of multiplying uniforms](#rem-od-underflow), because the product is rounded to zero.
 - In [Mixtures](#sec-od-mixture) we sampled in two steps, first a label and then its component. The variance of a mixture is the variance within the components plus the variance between them. A mixture of two components [can have a single bump](#sec-od-modes), and it is [not the distribution of a weighted sum](#sec-od-sum) of samples from the components.
 - In [Composition](#sec-od-composition) we chose the mixture ourselves, and sampled polynomial densities with nonnegative coefficients without solving any equation.
 

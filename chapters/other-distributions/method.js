@@ -109,31 +109,6 @@ export function gammaRatioSamples(rng, a, b, count) {
   return {product, logSum, broken, uniformsPerSample: a + b}
 }
 
-// The fraction of `count` products of n uniforms that underflow to exactly 0
-// in double precision.
-export function productUnderflowRate(rng, n, count) {
-  let zeros = 0
-  for (let i = 0; i < count; i++) {
-    let product = 1
-    for (let j = 0; j < n; j++) product *= positiveUniform(rng)
-    if (product === 0) zeros++
-  }
-  return zeros / count
-}
-
-// productUnderflowRate at each n in `sizes`, with the prediction
-// P(Gamma(n) > 1075 ln 2): -ln of the product is a sum of n Exp(1) variables,
-// and a double rounds to 0 below 2^-1075.
-export function underflowStudy(rng, sizes, count) {
-  const VM = globalThis.VM
-  const threshold = 1075 * Math.LN2
-  const points = []
-  for (const n of sizes) {
-    points.push({n, rate: productUnderflowRate(rng, n, count), predicted: VM.distributions.regularizedGamma(n, threshold).upper})
-  }
-  return points
-}
-
 // `count` Beta(a, b) samples for half-integer parameters a = twoA / 2 and
 // b = twoB / 2: G_a / (G_a + G_b), where G_a is a sum of twoA independent
 // Z^2 / 2, Z standard normal, each of which is Gamma(1/2).
