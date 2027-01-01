@@ -9,19 +9,25 @@ execute:
 This chapter is being rewritten in a question-first format and is currently being reviewed.
 :::
 
-How would you draw a random number from the density
-$$
-f(x) = 360\,x^2(1-x)^7, \qquad 0 \le x \le 1?
-$$
-[Inverse transform sampling](../inverse-transform/) tells us to draw a uniform number $u$ and solve $F(x) = u$ for $x$, where $F$ is the cumulative distribution function. But here $F$ is a polynomial of degree 10, and there is no formula for its roots. And yet there is a recipe of three lines that samples this density exactly: draw ten uniform random numbers, sort them, and return the third smallest! No equation is solved, and the CDF is never even written down.
+In the [last chapter](../inverse-transform/) we turned a uniform number $U$ into a sample from a distribution with CDF $F$, by computing $F^{-1}(U)$. When $F^{-1}$ has a formula this is all we need, and for the normal distribution we could still compute it numerically. What else can we do when the CDF is hard to invert?
 
-The recipe works because this density is more than a formula. It is the distribution of the outcome of an experiment, and an experiment is something we can run.
+For example, suppose that a coin has an unknown bias, the probability of heads, about which we know nothing in advance: every value in $[0, 1]$ is equally likely. We flip the coin 9 times and see 2 heads. What we now know about the bias is described by the density
+$$
+f(x) = 360\,x^2(1-x)^7, \qquad 0 \le x \le 1.
+$$
+Here $x^2(1-x)^7$ is proportional to the probability that a coin with bias $x$ shows 2 heads and 7 tails, and the constant $360$ makes the area under $f$ equal to 1. To simulate anything that depends on the bias of this coin, such as the number of heads in its next ten flips, we need samples from $f$. Inverse transform sampling asks us to solve
+$$
+360\int_0^x t^2(1-t)^7\,dt = U
+$$
+for $x$. The left side is a polynomial in $x$ of high degree, and there is no simple formula for the solution.
+
+There is another way. Some distributions describe the outcome of a random experiment, and an experiment is something we can run.
 
 ::: {.callout-important title="Simulate the experiment"}
-If a distribution is the outcome of a random experiment built from variables we can already sample, then running the experiment samples the distribution. Its CDF is never needed.
+If a distribution is the outcome of a random experiment built from variables we can already sample, then running the experiment samples the distribution. Its CDF is not needed.
 :::
 
-In this chapter we use this principle to sample Beta distributions in two different ways, and then mixtures, and we keep count of what each sampler costs.
+In this chapter we use this principle to sample the density above and others like it, and then mixtures of several distributions, and we keep count of what each sampler costs.
 
 
 ```{ojs}
@@ -36,7 +42,7 @@ chartColors = VM.plotting.colors(vmTheme)
 
 // The samplers themselves live in method.js, where method.test.js checks them
 // against theory.
-import {betaMoments, orderStatisticSamples, underflowStudy, halfIntegerBetaSamples, twoNormalMixtureSample, twoNormalCurves,
+import {betaMoments, orderStatisticSamples, halfIntegerBetaSamples, twoNormalMixtureSample, twoNormalCurves,
   compositionSample, stackedHistogram, sampleMoments} from "./method.js"
 ```
 
@@ -115,7 +121,7 @@ function odPaused(input) {
 
 ## The Beta distribution {#sec-od-beta}
 
-The density in our opening question belongs to a family of distributions on the interval $[0, 1]$.
+The density of the introduction belongs to a family of distributions on the interval $[0, 1]$.
 
 ::: {#def-od-beta}
 ## The Beta distribution
@@ -123,10 +129,14 @@ For $a > 0$ and $b > 0$, the $\text{Beta}(a, b)$ distribution has density
 $$
 f(x) = \frac{\Gamma(a+b)}{\Gamma(a)\,\Gamma(b)}\; x^{a-1}(1-x)^{b-1}, \qquad 0 \le x \le 1,
 $$
-where $\Gamma(a) = \int_0^\infty t^{a-1}e^{-t}\,dt$ is the gamma function. For a positive integer $n$ we have $\Gamma(n) = (n-1)!$, so for positive integers $a$ and $b$ the constant is $\dfrac{(a+b-1)!}{(a-1)!\,(b-1)!}$.
+where $\Gamma(a) = \int_0^\infty t^{a-1}e^{-t}\,dt$ is the gamma function.
 :::
 
-Since it lives on $[0, 1]$, the Beta distribution is the natural way to describe what we know about an unknown probability. Suppose that a coin has an unknown bias, about which we know nothing in advance, and that it comes up heads 2 times in 9 flips. Then what we know about the bias after the flips is described by $\text{Beta}(3, 8)$, and its constant is $10!/(2!\,7!) = 360$. This is the density we started with. To simulate anything that depends on the bias of this coin, we need samples from it.
+For a positive integer $n$ we have $\Gamma(n) = (n-1)!$, so for positive integers $a$ and $b$ the density is
+$$
+f(x) = \frac{(a+b-1)!}{(a-1)!\,(b-1)!}\; x^{a-1}(1-x)^{b-1}.
+$$
+The density of the introduction is $\text{Beta}(3, 8)$, with the constant $10!/(2!\,7!) = 360$. In general, if we know nothing about the bias of a coin in advance and then see $h$ heads and $t$ tails, what we know about its bias is described by $\text{Beta}(h + 1, t + 1)$.
 
 Let us first see how far inverse transform sampling gets us.
 
@@ -139,61 +149,75 @@ b. Take $a = b = 2$. Compute $F$. Which equation would you have to solve for eve
 c. For positive integers $a$ and $b$, the CDF $F$ is a polynomial. What is its degree? What is it for $\text{Beta}(3, 8)$?
 :::
 
-You should find that $\text{Beta}(a, 1)$ is easy: its CDF is $x^a$, and so $U^{1/a}$ is a sample. But this is a lucky case. Already for $\text{Beta}(2, 2)$ we would have to solve the cubic equation $3x^2 - 2x^3 = u$ for every sample, and in general $F$ is a polynomial of degree $a + b - 1$. We could solve $F(x) = u$ numerically, of course, but that means running a root-finder for every single sample. Can we avoid solving equations altogether?
+So $\text{Beta}(a, 1)$ is easy to sample, as $U^{1/a}$, but in general we have to solve a polynomial equation for every sample. We could do this numerically, as we did for the [normal distribution](../inverse-transform/#sec-it-newton), at the price of running a root-finder every time. Can we avoid solving equations altogether?
 
 
 ## Order statistics {#sec-od-order}
 
-Let us start with the simplest experiment we can think of: draw $n$ uniform random numbers, and keep the largest.
+Let us start with a simple experiment: draw $n$ uniform random numbers, and keep the largest. We have already run this experiment in the last chapter, where we saw that the largest of $n$ uniforms has the same distribution as [the $n$-th root of a single uniform](../inverse-transform/#prp-it-max).
 
 ::: {#exr-od-max}
-## The largest of $n$ uniforms
-Let $U_1, \ldots, U_n$ be independent uniform random numbers on $[0, 1]$, and let $M = \max(U_1, \ldots, U_n)$.
+## The largest and the smallest
+Let $U_1, \ldots, U_n$ be independent uniform random numbers on $[0, 1]$.
 
-a. Compute $P(M \le x)$ for $0 \le x \le 1$. Where do you use independence?
-b. Which Beta distribution does $M$ have? Which one does the *smallest* of the $U_i$ have?
-c. Let $U$ be a single uniform random number. Show that $U^{1/n}$ has the same distribution as $M$. If you had to produce a million samples, which of the two would you use?
+a. Find the CDF and the density of $\max(U_1, \ldots, U_n)$. Which Beta distribution (@def-od-beta) is this?
+b. Find the CDF and the density of $\min(U_1, \ldots, U_n)$. Which Beta distribution is this?
 :::
 
-You should find that $M$ has the $\text{Beta}(n, 1)$ distribution, and the smallest has $\text{Beta}(1, n)$. So we now have two samplers for $\text{Beta}(n, 1)$, and both are exact. One draws $n$ uniforms and makes $n - 1$ comparisons. The other draws a single uniform and takes one $n$-th root. This situation will come up again and again in this chapter, so let us record it.
+We now have two samplers for the distribution in (a), and both are exact. One draws $n$ uniforms and compares them, and the other draws a single uniform and takes one $n$-th root. We will see more such pairs in this chapter, so let us record how we choose between them.
 
 ::: {.callout-important title="Count the uniforms"}
-A distribution has many exact samplers. What separates them is their cost: how many uniform random numbers, and how much arithmetic, one sample takes.
+A distribution can have many exact samplers. We compare them by their cost: how many uniform random numbers, and how much arithmetic, one sample takes.
 :::
 
-The largest and the smallest are two ends of a list. What about the numbers in between?
+What about the numbers between the smallest and the largest?
 
 ::: {#def-od-order}
 ## Order statistics
-Let $U_1, \ldots, U_n$ be random numbers. Sorting them in increasing order gives $U_{(1)} \le U_{(2)} \le \cdots \le U_{(n)}$. The $k$-th smallest, $U_{(k)}$, is called the $k$-th *order statistic*.
+Let $U_1, \ldots, U_n$ be random numbers. Sorting them in increasing order gives
+$$
+U_{(1)} \le U_{(2)} \le \cdots \le U_{(n)}.
+$$
+The $k$-th smallest, $U_{(k)}$, is called the $k$-th *order statistic*.
 :::
 
-So $U_{(1)}$ is the smallest, $U_{(n)}$ is the largest, and for odd $n$ the one in the middle is the median. For the largest, we found the CDF by asking that *all* $n$ numbers be at most $x$. For the $k$-th smallest we only have to count a little more carefully.
+So $U_{(1)}$ is the smallest, $U_{(n)}$ is the largest, and for odd $n$ the one in the middle is the median. The largest is at most $x$ when *all* $n$ numbers are at most $x$. For the $k$-th smallest we have to count how many of them are.
 
 ::: {#exr-od-kth}
-## The $k$-th smallest of $n$ uniforms
+## The CDF of the $k$-th smallest
 Let $U_1, \ldots, U_n$ be independent uniform random numbers on $[0, 1]$, and let $U_{(k)}$ be the $k$-th smallest of them (@def-od-order). Fix $0 \le x \le 1$, and let $N_x$ be the number of the $U_i$ that are at most $x$.
 
-a. What is the distribution of $N_x$? Express the event $\{U_{(k)} \le x\}$ in terms of $N_x$, and conclude that
+a. What is the distribution of $N_x$?
+b. Express the event $\{U_{(k)} \le x\}$ in terms of $N_x$, and conclude that
 $$
-F(x) = P(U_{(k)} \le x) = \sum_{i=k}^{n} \binom{n}{i}\, x^i (1-x)^{n-i}.
+P(U_{(k)} \le x) = \sum_{i=k}^{n} \binom{n}{i}\, x^i (1-x)^{n-i}.
 $$
-b. Differentiate the sum term by term. Use the identities $i\binom{n}{i} = n\binom{n-1}{i-1}$ and $(n-i)\binom{n}{i} = n\binom{n-1}{i}$ to write the derivative of the $i$-th term as $t_{i-1} - t_i$, where
-$$
-t_i = n\binom{n-1}{i}\, x^{i}(1-x)^{n-1-i}.
-$$
-c. The sum in (b) telescopes. What is left? Which Beta distribution does $U_{(k)}$ have?
-d. Explain your density in (c) directly: for $U_{(k)}$ to land in a short interval of length $dx$ around $x$, what must each of the $n$ numbers do, and in how many ways can they do it?
-e. Which $n$ and $k$ give $\text{Beta}(a, b)$, for positive integers $a$ and $b$? Which do you get for $\text{Beta}(3, 8)$?
 :::
 
-You should find that only the first term of the telescoping sum survives, and that
-$$
-U_{(k)} \sim \text{Beta}(k,\; n - k + 1).
-$$
-In other words, for positive integers $a$ and $b$, a $\text{Beta}(a, b)$ random number is the $a$-th smallest of $a + b - 1$ uniforms. It has $a - 1$ of the uniforms below it and $b - 1$ above it, which is exactly what the two exponents in the density count. For $\text{Beta}(3, 8)$ this is the third smallest of ten, as promised. Part (a) is also worth remembering on its own: the CDF of a Beta distribution with integer parameters is a binomial tail probability.
+To recognize this distribution we need its density, which is the derivative of the sum. Each term of the sum gives two terms by the product rule, and most of them cancel.
 
-The app below runs this experiment $N$ times. The strip along the bottom shows the $a + b - 1$ uniforms of one experiment, with the $a$-th smallest highlighted. The histogram collects the $a$-th smallest from all $N$ experiments, and the curve is the $\text{Beta}(a, b)$ density.
+::: {#exr-od-kth-density}
+## The density of the $k$-th smallest
+Let $F(x) = \sum_{i=k}^{n} \binom{n}{i}\, x^i (1-x)^{n-i}$ be the CDF of the $k$-th smallest of $n$ independent uniforms (@exr-od-kth), and let
+$$
+t_i = n\binom{n-1}{i}\, x^{i}(1-x)^{n-1-i} \quad (0 \le i \le n-1), \qquad t_n = 0.
+$$
+
+a. Use the identities $i\binom{n}{i} = n\binom{n-1}{i-1}$ and $(n-i)\binom{n}{i} = n\binom{n-1}{i}$ to show that the derivative of the $i$-th term of $F$ is $t_{i-1} - t_i$.
+b. Add up the derivatives to find the density of $U_{(k)}$. Which Beta distribution is this?
+c. Which $n$ and $k$ give $\text{Beta}(3, 8)$, the distribution of the coin's bias in the introduction?
+:::
+
+The exercise above proves the following proposition.
+
+::: {#prp-od-order}
+## Order statistics are Beta distributed
+The $k$-th smallest of $n$ independent uniforms on $[0, 1]$ has the $\text{Beta}(k,\, n - k + 1)$ distribution. So for positive integers $a$ and $b$, the $a$-th smallest of $a + b - 1$ independent uniforms is a sample from $\text{Beta}(a, b)$.
+:::
+
+Notice how this matches the density $x^{a-1}(1-x)^{b-1}$: if the $a$-th smallest uniform is at $x$, then $a - 1$ of the uniforms are below $x$ and $b - 1$ are above it. So we can sample the bias of our coin by drawing ten uniforms, sorting them and returning the third smallest, without solving any equation!
+
+The app below runs this experiment $N$ times. The strip along the bottom shows the $a + b - 1$ uniforms of the first experiment, with the $a$-th smallest highlighted. The histogram collects the $a$-th smallest from all $N$ experiments.
 
 
 ```{ojs}
@@ -376,9 +400,17 @@ ordUrlSync = VM.ui.syncUrlParams({
 ```
 
 
+::: {#exr-od-mirror}
+## Counting from the other end
+Let $X$ be the $a$-th smallest of $a + b - 1$ independent uniforms on $[0, 1]$, so that $X$ has the $\text{Beta}(a, b)$ distribution (@prp-od-order).
+
+a. If $U$ is uniform on $[0, 1]$, then so is $1 - U$. Use this to show that $1 - X$ has the $\text{Beta}(b, a)$ distribution.
+b. Set [the app](?ord_a=3&ord_b=8&ord_n=5000#order-app) to $a = 3$, $b = 8$ and $N = 5000$, and write down *Sample mean* and *Sample variance*. Use (a) to predict roughly what they will be for $a = 8$ and $b = 3$. Then move the sliders to check your prediction.
+:::
+
 ### Moments without integrals {#sec-od-spacings}
 
-What is the mean of a Beta distribution? We could integrate $x$ against the density. But the experiment gives the answer with no integral at all, if we look at the *gaps* between the sorted numbers instead of the numbers themselves.
+What is the mean of a Beta distribution? We could integrate $x$ against the density. But for positive integers $a$ and $b$ the experiment gives the answer with no integral at all, if we look at the *gaps* between the sorted numbers instead of the numbers themselves.
 
 ::: {#exr-od-spacings}
 ## The gaps between the uniforms
@@ -387,39 +419,90 @@ $$
 G_1 = U_{(1)}, \qquad G_j = U_{(j)} - U_{(j-1)} \;\; (2 \le j \le n), \qquad G_{n+1} = 1 - U_{(n)}.
 $$
 
-a. Place $n + 1$ independent uniform points on a circle of circumference 1, and cut the circle open at the first point. Explain why the other $n$ points become $n$ independent uniform numbers on $[0, 1]$, and why the $n + 1$ arcs between neighboring points all have the same distribution.
-b. Conclude that $\mathbb{E}[G_j] = \frac{1}{n+1}$ for every $j$, and find $\mathbb{E}[U_{(k)}]$. What is the mean of $\text{Beta}(a, b)$, for positive integers $a$ and $b$?
-c. Set [the app](#order-app) to $a = 3$, $b = 8$ and $N = 5000$. Does *Sample mean* agree with (b)?
-d. The variance of $\text{Beta}(a, b)$ is $\dfrac{ab}{(a+b)^2(a+b+1)}$. For odd $n = 2m - 1$, the median of $n$ uniforms is $U_{(m)}$. Find its distribution, its mean and its standard deviation.
-e. The average of $n$ uniforms also estimates the center $\frac12$ of the interval, with standard deviation $1/\sqrt{12n}$. For large $n$, which is the better estimator of the center, the average or the median? How many times more numbers does the other one need to match it?
+a. Place $n + 1$ independent uniform points on a circle of circumference 1, and cut the circle open at the first point, as in @fig-od-circle. Explain why the other $n$ points become $n$ independent uniform numbers on $[0, 1]$, and why the $n + 1$ arcs between neighboring points all have the same distribution.
+b. Use (a) to find $\mathbb{E}[G_j]$ for every $j$, and then $\mathbb{E}[U_{(k)}]$.
+c. By @prp-od-order, $\text{Beta}(a, b)$ is the distribution of $U_{(a)}$ for $n = a + b - 1$. What is its mean?
+d. A coin came up heads 2 times in 9 flips, and its bias has the $\text{Beta}(3, 8)$ distribution. Is the mean of the bias equal to the observed fraction of heads? Set [the app](?ord_a=3&ord_b=8&ord_n=5000#order-app) to $a = 3$, $b = 8$ and $N = 5000$, and compare *Sample mean* with your answer.
 :::
 
-You should find that the $n$ numbers split the interval into $n + 1$ gaps of the same average length, so that
-$$
-\mathbb{E}[U_{(k)}] = \frac{k}{n+1}, \qquad\text{and the mean of } \text{Beta}(a, b) \text{ is } \frac{a}{a+b}.
-$$
-For the coin of our opening question, this is $3/11 \approx 0.273$. Notice that it is not the observed fraction of heads, $2/9$. The median of $n$ uniforms has standard deviation $1/(2\sqrt{n+2})$. This is the $N^{-1/2}$ rate that we know from the [circle estimator](../estimating-pi/#sec-pi-uncertainty), but with a larger constant than the average has: the median needs three times as many numbers for the same accuracy!
+::: {#fig-od-circle}
+
+```{ojs}
+{
+  // Six points on a circle, and below it the circle cut open at the first
+  // point and laid out as [0, 1]. Coordinates are pixels, with y upward, and
+  // the interval is as long as the circle is around, so the arcs and the gaps
+  // have the same lengths. Positions run clockwise from the first point.
+  const positions = [0, 0.13, 0.31, 0.46, 0.72, 0.87, 1]
+  const subscripts = "₁₂₃₄₅₆"
+  const w = Math.min(width, 480)
+  const left = 20, length = w - 2 * left
+  const radius = length / (2 * Math.PI)
+  const lineY = 28
+  const centerX = w / 2, centerY = lineY + 46 + radius
+  const h = centerY + radius + 36
+
+  const onCircle = (t, r) => ({x: centerX + r * Math.sin(2 * Math.PI * t), y: centerY + r * Math.cos(2 * Math.PI * t)})
+  const circle = []
+  for (let i = 0; i <= 120; i++) circle.push(onCircle(i / 120, radius))
+
+  const points = []
+  const gapLabels = []
+  for (let k = 0; k < positions.length - 1; k++) {
+    if (k > 0) points.push(onCircle(positions[k], radius), {x: left + length * positions[k], y: lineY})
+    const middle = (positions[k] + positions[k + 1]) / 2
+    const inside = onCircle(middle, radius - 17)
+    const label = "G" + subscripts[k]
+    gapLabels.push({x: inside.x, y: inside.y, label}, {x: left + length * middle, y: lineY + 15, label})
+  }
+  // The first point, which becomes both ends of the interval.
+  const first = onCircle(0, radius)
+  const firstPoints = [first, {x: left, y: lineY}, {x: left + length, y: lineY}]
+  const ends = [{x: left, y: lineY, label: "0"}, {x: left + length, y: lineY, label: "1"}]
+
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width: w, height: h, marginTop: 0, marginBottom: 0, marginLeft: 0, marginRight: 0,
+    grid: false,
+    x: {domain: [0, w], axis: null},
+    y: {domain: [0, h], axis: null},
+    marks: [
+      Plot.line(circle, {x: "x", y: "y", stroke: chartColors.ink, strokeWidth: 1.5}),
+      Plot.link([first], {x1: "x", y1: first.y - 10, x2: "x", y2: first.y + 12, stroke: chartColors.warn, strokeWidth: 2}),
+      Plot.link([{x1: left, x2: left + length}], {x1: "x1", y1: lineY, x2: "x2", y2: lineY, stroke: chartColors.ink, strokeWidth: 1.5}),
+      Plot.dot(points, {x: "x", y: "y", r: 5, fill: chartColors.fn}),
+      Plot.dot(firstPoints, {x: "x", y: "y", r: 5, fill: chartColors.warn}),
+      Plot.text(gapLabels, {x: "x", y: "y", text: "label", fill: chartColors.ink, fontSize: 13}),
+      Plot.text(ends, {x: "x", y: "y", text: "label", dy: 18, fill: chartColors.ink, fontSize: 13}),
+      Plot.text([first], {x: "x", y: "y", text: () => "cut here", dy: -22, fill: chartColors.ink, fontSize: 13})
+    ]
+  }))
+  return VM.ui.staticFigure(chart, {})
+}
+```
+
+Six points on a circle, cut open at the first one.
+
+:::
 
 ### What does it cost? {#sec-od-cost}
 
-We have an exact sampler for $\text{Beta}(a, b)$. Let us count its uniforms.
+We have an exact sampler for $\text{Beta}(a, b)$ when $a$ and $b$ are positive integers. What does it cost when $a$ and $b$ are large?
 
 ::: {#exr-od-cost}
 ## The cost of sorting
 Suppose we sample $\text{Beta}(a, b)$, for positive integers $a$ and $b$, as the $a$-th smallest of $a + b - 1$ uniform random numbers.
 
-a. A coin comes up heads 299 times in 1098 flips. If we knew nothing about its bias beforehand, then what we know about it afterwards is described by $\text{Beta}(300, 800)$. How many uniforms does one sample of the bias cost?
-b. Sorting $n$ numbers takes about $n\log_2 n$ comparisons. About how many is that in (a)? Do we really need to sort all the numbers to find the $a$-th smallest?
-c. In [the app](#order-app), set $a = b = 10$ and then $a = b = 1$. How do the two histograms differ? Explain what you see using the variance of $\text{Beta}(a, b)$, which is $\dfrac{ab}{(a+b)^2(a+b+1)}$.
-d. Can this method sample $\text{Beta}(2.5, 1)$? Can inverse transform sampling?
+a. A coin comes up heads 299 times in 1098 flips, so what we know about its bias is described by $\text{Beta}(300, 800)$. How many uniforms does one sample of the bias cost?
+b. Sorting $n$ numbers takes about $n\log_2 n$ comparisons. About how many is that in (a)?
+c. We want to sample $\text{Beta}(2.5, 1)$. Can we use order statistics? Can we use inverse transform sampling?
 :::
 
-You should find that one sample costs $a + b - 1$ uniforms. The better we know the coin, the more expensive it is to sample its bias: after 1098 flips, a single random number costs us 1099 uniforms and about eleven thousand comparisons. And the method only reaches integer parameters, because there is no such thing as the 2.5-th smallest number, even though $U^{1/2.5}$ samples $\text{Beta}(2.5, 1)$ without any trouble. There is some irony in this. Order statistics work exactly when $a$ and $b$ are integers, which is the case in which the CDF is an explicit polynomial. When the parameters are not integers, sorting has nothing to offer.
+So the more often we flip the coin, the more it costs to sample its bias. There are faster ways to find the $a$-th smallest number than sorting the whole list, but we still have to draw and compare all $a + b - 1$ uniforms. And the method only works when $a$ and $b$ are integers.
 
 
 ## Ratios of sums {#sec-od-gamma}
 
-Sorting is the expensive step. Is there another experiment that ends in a Beta distribution, without any sorting? There is, and it starts from the exponential distribution. Recall from [inverse transform sampling](../inverse-transform/) that if $U$ is uniform on $(0, 1]$ then $E = -\ln U$ has the exponential distribution with rate 1, whose density is $e^{-x}$ for $x > 0$. The exponential distribution is the first member of another family.
+Is there another experiment that ends in a Beta distribution, one that needs no sorting and also works for other values of $a$ and $b$? There is, and it starts from the exponential distribution. Recall from the [last chapter](../inverse-transform/#sec-it-functions) that if $U$ is uniform on $(0, 1)$ then $E = -\ln U$ has the exponential distribution with rate 1, whose density is $e^{-x}$ for $x > 0$. This is the first member of another family.
 
 ::: {#def-od-gamma}
 ## The Gamma distribution
@@ -429,22 +512,21 @@ g_a(x) = \frac{x^{a-1}e^{-x}}{\Gamma(a)}, \qquad x > 0.
 $$
 :::
 
-So $\text{Gamma}(1)$ is the exponential distribution with rate 1. Our new experiment is to add up independent exponential random numbers.
+So $\text{Gamma}(1)$ is the exponential distribution with rate 1. We get the next members of the family by adding up independent exponential random numbers, as we did with the gaps between arrivals in the last chapter.
 
 ::: {#exr-od-erlang}
 ## Sums of exponentials
-Let $E_1, E_2, \ldots$ be independent exponential random numbers with rate 1, each with density $e^{-x}$ for $x > 0$, and let $S_k = E_1 + \cdots + E_k$.
+Let $E_1, E_2, \ldots$ be independent exponential random numbers with rate 1, and let $S_k = E_1 + \cdots + E_k$. In [Counting arrivals](../inverse-transform/#exr-it-arrivals) you showed that the sum of $k$ independent exponentials with rate $\lambda$ has density $\dfrac{\lambda^k x^{k-1}e^{-\lambda x}}{(k-1)!}$ for $x > 0$.
 
-a. The density of a sum of two independent random numbers with densities $p$ and $q$ is the convolution $\int p(y)\,q(x - y)\,dy$. Use it to show that $S_2$ has density $x e^{-x}$ for $x > 0$.
-b. Show by induction on $k$ that $S_k$ has density $\dfrac{x^{k-1}e^{-x}}{(k-1)!}$, the density of $\text{Gamma}(k)$ (@def-od-gamma).
-c. Write $S_k$ in terms of uniform random numbers $U_1, \ldots, U_k$ on $(0, 1]$, using a single logarithm.
+a. Show that $S_k$ has the $\text{Gamma}(k)$ distribution (@def-od-gamma).
+b. Write each $E_i$ as $-\ln U_i$, where $U_1, U_2, \ldots$ are independent uniforms on $(0, 1)$. Write $S_k$ in terms of $U_1, \ldots, U_k$ using a single logarithm.
 :::
 
-You should find that $S_k$ has the $\text{Gamma}(k)$ distribution, and that
+So for a positive integer $k$ we can sample $\text{Gamma}(k)$ with $k$ uniforms and one logarithm, as
 $$
 S_k = -\ln(U_1 U_2 \cdots U_k).
 $$
-So a Gamma random number with an integer parameter costs $k$ uniforms and one logarithm. Now for the experiment itself: take two independent Gamma random numbers, and ask what fraction of their sum the first one makes up.
+Now for the experiment itself: we take two independent Gamma random numbers, and ask what fraction of their sum the first one makes up.
 
 ::: {#exr-od-ratio}
 ## The gamma ratio
@@ -459,46 +541,76 @@ c. Use the change of variables formula to show that the joint density of $(X, S)
 $$
 \frac{1}{\Gamma(a)\,\Gamma(b)}\; x^{a-1}(1-x)^{b-1} \cdot s^{a+b-1}e^{-s}, \qquad 0 < x < 1, \; s > 0.
 $$
-d. The joint density is a function of $x$ times a function of $s$. What does this tell you about $X$ and $S$? Identify the distribution of each.
-e. Each of the two distributions in (d) has a density that integrates to 1. Deduce that
-$$
-\int_0^1 x^{a-1}(1-x)^{b-1}\,dx = \frac{\Gamma(a)\,\Gamma(b)}{\Gamma(a+b)},
-$$
-without computing the integral.
+d. The joint density is a function of $x$ times a function of $s$. Conclude that $X$ and $S$ are independent, and identify the distribution of each.
 :::
 
-You should find that
+This proves the following proposition.
+
+::: {#prp-od-ratio}
+## The gamma ratio
+Let $G_a$ and $G_b$ be independent with the $\text{Gamma}(a)$ and $\text{Gamma}(b)$ distributions, where $a, b > 0$. Then
 $$
-\frac{G_a}{G_a + G_b} \sim \text{Beta}(a, b),
+\frac{G_a}{G_a + G_b} \sim \text{Beta}(a, b) \qquad\text{and}\qquad G_a + G_b \sim \text{Gamma}(a + b),
 $$
-and that this ratio is independent of the sum $G_a + G_b$, which has the $\text{Gamma}(a + b)$ distribution. Part (e) is a small miracle: the constant in @def-od-beta, which we took on faith, falls out of the computation with no integration at all! For positive integers $a$ and $b$, combining the ratio with @exr-od-erlang gives a second sampler for the Beta distribution,
+and the two are independent.
+:::
+
+The same computation explains the constant in the density of the Beta distribution, which we stated in @def-od-beta without a proof.
+
+::: {#exr-od-constant}
+## The constant of the Beta distribution
+For $a, b > 0$, the joint density of $X$ and $S$ in @exr-od-ratio (c) integrates to 1 over $0 < x < 1$ and $s > 0$. Use this, and the definition $\Gamma(a + b) = \int_0^\infty s^{a+b-1}e^{-s}\,ds$, to show that
+$$
+\int_0^1 x^{a-1}(1-x)^{b-1}\,dx = \frac{\Gamma(a)\,\Gamma(b)}{\Gamma(a+b)}.
+$$
+:::
+
+For positive integers $a$ and $b$ we can sample both Gamma distributions by @exr-od-erlang, and this gives a second sampler for the Beta distribution,
 $$
 X = \frac{\ln(U_1 \cdots U_a)}{\ln(U_1 \cdots U_a\, U_{a+1} \cdots U_{a+b})}.
 $$
-Let us count the uniforms again. This sampler uses $a + b$ of them, one more than sorting, and two logarithms. But it makes no comparisons at all, and the work grows in proportion to $a + b$ rather than like $(a+b)\log_2(a+b)$.
+Let us count the uniforms again. This sampler uses $a + b$ of them, one more than order statistics, and two logarithms. But it makes no comparisons at all!
+
+::: {#rem-od-underflow .remark}
+## Add the logarithms when $a + b$ is large
+A product of $n$ uniforms is typically about $e^{-n}$. So for large $a + b$ this sampler fails in the same way as [Knuth's product](../inverse-transform/#exr-it-underflow): in double precision the product in the denominator is rounded to $0$, and the computer returns $X = 0$ without any warning. In practice we compute $-\ln(U_1 \cdots U_n)$ as the sum $-\ln U_1 - \cdots - \ln U_n$. This takes $a + b$ logarithms instead of two, but it works for all positive integers $a$ and $b$.
+:::
 
 ::: {#rem-od-poisson .remark}
-## One experiment, seen twice
-The two samplers are closer than they look. If $S_1 < S_2 < \cdots < S_{n+1}$ are the partial sums of $n + 1$ independent exponential random numbers, then the $n$ ratios $S_1/S_{n+1}, \ldots, S_n/S_{n+1}$ have the same joint distribution as $n$ sorted uniforms. So the gamma ratio $S_k/S_{n+1}$ *is* the $k$-th smallest of $n$ uniforms, produced already in order. This also explains the gaps of @exr-od-spacings: they are the $n + 1$ exponentials, each divided by their sum, and so they certainly all have the same distribution. The partial sums $S_k$ are the arrival times of the Poisson process that samples the Poisson distribution in [inverse transform sampling](../inverse-transform/).
+## How the two samplers are related
+Let $S_1 < S_2 < \cdots < S_{n+1}$ be the partial sums of $n + 1$ independent exponential random numbers with rate 1. Then the ratios $S_1/S_{n+1}, \ldots, S_n/S_{n+1}$ have the same joint distribution as $n$ independent uniforms, sorted [@devroye1986]. So the gamma ratio $S_k/S_{n+1}$ has the distribution of the $k$-th smallest of $n$ uniforms, and the gaps of @exr-od-spacings are distributed like $n + 1$ exponentials, each divided by their sum.
 :::
 
 ### Beyond integers {#sec-od-half}
 
-There is a second advantage. In @exr-od-ratio we never assumed that $a$ and $b$ are integers. So the gamma ratio samples $\text{Beta}(a, b)$ for *every* pair of parameters for which we can sample the two Gamma distributions. Which ones can we sample, besides the integers? The normal distribution gives us one more experiment.
+In @prp-od-ratio the numbers $a$ and $b$ do not have to be integers. So we can sample $\text{Beta}(a, b)$ for every $a$ and $b$ for which we can sample the two Gamma distributions. Which Gamma distributions can we sample, besides those of the integers? The normal distribution gives us some more.
 
 ::: {#exr-od-half}
-## Half-integers
-Let $Z$, $Z_1$ and $Z_2$ be independent standard normal random numbers, each with density $\frac{1}{\sqrt{2\pi}}e^{-z^2/2}$.
+## The square of a normal
+Let $Z$ be a standard normal random number, with density $\frac{1}{\sqrt{2\pi}}e^{-z^2/2}$.
 
-a. Show that $Z^2/2$ has density $\dfrac{x^{-1/2}e^{-x}}{\sqrt{\pi}}$ for $x > 0$. Which Gamma distribution (@def-od-gamma) is this? What is $\Gamma(\tfrac12)$?
-b. A sum of independent $\text{Gamma}(a)$ and $\text{Gamma}(b)$ random numbers has the $\text{Gamma}(a + b)$ distribution. How would you sample $\text{Gamma}(k/2)$, for a positive integer $k$, from normal random numbers?
-c. By (a), the ratio $\dfrac{Z_1^2}{Z_1^2 + Z_2^2}$ is a ratio $\dfrac{G}{G + G'}$ of independent $\text{Gamma}(\tfrac12)$ random numbers. Write $(Z_1, Z_2) = (R\cos\Theta, R\sin\Theta)$ in polar coordinates, where the angle $\Theta$ is uniform on $[0, 2\pi)$, and find a sampler for the distribution of this ratio that uses one uniform random number and no normal ones.
-d. The ratio in (c) has CDF $F(x) = \frac{2}{\pi}\arcsin\sqrt{x}$ on $[0, 1]$. Find a second sampler by inverse transform sampling.
+a. Show that $Z^2/2$ has density $\dfrac{x^{-1/2}e^{-x}}{\sqrt{\pi}}$ for $x > 0$.
+b. Compare with @def-od-gamma. Which Gamma distribution is this? What is $\Gamma(\tfrac12)$?
+c. Use @prp-od-ratio to sample $\text{Gamma}(k/2)$, for a positive integer $k$, from independent standard normal random numbers.
 :::
 
-You should find that $Z^2/2$ has the $\text{Gamma}(\tfrac12)$ distribution, so that $\Gamma(\tfrac12) = \sqrt\pi$, and that a sum of $k$ independent copies of it has the $\text{Gamma}(k/2)$ distribution. The ratio in (c) therefore has the $\text{Beta}(\tfrac12, \tfrac12)$ distribution, which is known as the *arcsine distribution*, and it is simply $\cos^2(2\pi U)$. Inverse transform gives $\sin^2(\pi U/2)$ instead, so once again we have two samplers for one distribution.
+So with sums of squared normals we can sample $\text{Beta}(a, b)$ whenever $2a$ and $2b$ are integers. In the simplest case, $a = b = \frac12$, we do not even need the normals.
 
-With sums of squared normals we can sample $\text{Beta}(a, b)$ whenever $2a$ and $2b$ are integers. @fig-od-ratio does this. Move the sliders to change $a$ and $b$ in steps of $\frac12$, and compare the histogram with the density. At $a = b = \frac12$ you see the arcsine distribution, which piles up at the two ends of the interval.
+::: {#exr-od-arcsine}
+## One angle is enough
+Let $Z_1$ and $Z_2$ be independent standard normal random numbers, and let
+$$
+X = \frac{Z_1^2}{Z_1^2 + Z_2^2}.
+$$
+
+a. Use @exr-od-half and @prp-od-ratio to show that $X$ has the $\text{Beta}(\tfrac12, \tfrac12)$ distribution.
+b. Write $(Z_1, Z_2) = (R\cos\Theta, R\sin\Theta)$ in polar coordinates. As in the [Box–Muller transform](../inverse-transform/#exr-it-boxmuller), the angle $\Theta$ is uniform on $[0, 2\pi)$. Use this to write a sampler for $\text{Beta}(\tfrac12, \tfrac12)$ that uses one uniform random number and no normal ones.
+c. The CDF of $X$ is $F(x) = \frac{2}{\pi}\arcsin\sqrt{x}$ on $[0, 1]$. Find a second sampler by inverse transform sampling.
+:::
+
+Because of this CDF, $\text{Beta}(\tfrac12, \tfrac12)$ is known as the *arcsine distribution*.
+
+@fig-od-ratio samples $\text{Beta}(a, b)$ with sums of squared normals. Move the sliders to change $a$ and $b$ in steps of $\frac12$, and compare the histogram with the density.
 
 <div class="ojs-panel ojs-grid">
 
@@ -571,60 +683,7 @@ Gamma-ratio samples of $\text{Beta}(a, b)$ for half-integer $a$ and $b$.
 
 ::::
 
-For other parameters, such as $\text{Beta}(0.3, 2.7)$, we would need to sample $\text{Gamma}(0.3)$, and none of our experiments ends there. Many more distributions do come with an experiment of their own, and [@devroye1986] is an encyclopedia of them. But in the end we will need a method that asks for nothing except the density, and that is the subject of the next chapter.
-
-### When the product vanishes {#sec-od-underflow}
-
-The gamma-ratio sampler has a trap in it, and it is worth falling into once. A computer does not store arbitrarily small positive numbers. In the usual double precision arithmetic, a positive number below $2^{-1075} \approx e^{-745}$ is rounded to $0$. And a product of many uniforms is a very small number.
-
-::: {#exr-od-underflow}
-## A confident wrong answer
-Let $U_1, U_2, \ldots$ be independent uniform random numbers on $(0, 1]$, and let $P_n = U_1 U_2 \cdots U_n$. A computer rounds $P_n$ to $0$ when $P_n < e^{-745}$, and it evaluates $\ln 0$ as $-\infty$.
-
-a. What is the distribution of $-\ln P_n$? Find its mean and its standard deviation.
-b. Use a normal approximation to (a) to find the $n$ at which $P_n$ is rounded to $0$ about half of the time. For which $n$ does this happen less than 1% of the time? More than 99% of the time?
-c. To sample $\text{Beta}(300, 800)$ the gamma-ratio sampler computes $\ln(P_{300})/\ln(P_{1100})$. What does the computer return? What are the sample mean and the sample variance of a million such samples?
-d. How would you repair the sampler? What does your repair cost?
-:::
-
-You should find that $-\ln P_n$ has the $\text{Gamma}(n)$ distribution, with mean $n$ and standard deviation $\sqrt n$. So the product survives while $n$ is below about 680, and it is almost surely rounded to $0$ once $n$ is above about 810. For $\text{Beta}(300, 800)$ the denominator is then $-\infty$, and the computer returns a finite number divided by $-\infty$, which is $0$. It does not raise an error. Every sample is exactly $0$, a perfectly legal value for a number in $[0, 1]$, and the sample variance is $0$ too. So the sampler reports that the bias of the coin is certainly zero, although the coin came up heads 299 times! We have met this failure before, in the [hit-or-miss estimator of the volume of a ball](../estimating-integrals/#sec-int-ball), which returned zero with an estimated standard error of zero. The repair is to add the logarithms instead of multiplying the uniforms, $-\ln P_n = \sum_i (-\ln U_i)$, at the price of $a + b$ logarithms instead of two.
-
-@fig-od-underflow multiplies $n$ uniforms 400 times for each $n$, and counts how often the product is exactly $0$.
-
-```{ojs}
-//| output: false
-ufSizes = {
-  const sizes = []
-  for (let n = 650; n <= 850; n += 10) sizes.push(n)
-  return sizes
-}
-ufCount = 400
-ufPoints = underflowStudy(VM.sampling.seededRandom(6), ufSizes, ufCount)
-```
-
-:::: {#fig-od-underflow}
-
-```{ojs}
-{
-  const chart = Plot.plot(VM.plotting.plotOptions({
-    width, height: 280, marginLeft: 46, marginBottom: 40,
-    x: {domain: [650, 850], label: "number of uniforms multiplied (n)", labelAnchor: "center"},
-    y: {domain: [0, 1], label: "fraction equal to 0"},
-    marks: [
-      Plot.line(ufPoints, {x: "n", y: "predicted", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4"}),
-      Plot.dot(ufPoints, {x: "n", y: "rate", fill: chartColors.fn, r: 3})
-    ]
-  }))
-  return VM.ui.staticFigure(chart, {key: [
-    {label: "Products that are 0", mark: "dot", fill: chartColors.fn, r: 3},
-    {label: "P(Gamma(n) > 745)", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4"}
-  ]})
-}
-```
-
-How often a product of $n$ uniforms is rounded to $0$.
-
-::::
+For other parameters, such as $\text{Beta}(0.3, 2.7)$, we would need to sample $\text{Gamma}(0.3)$, and none of our experiments ends there. Many more distributions come with an experiment of their own, and Devroye's book [@devroye1986] is an encyclopedia of them. In the end we will need a method that asks for nothing except the density, and this is the subject of the [next chapter](../rejection-sampling/).
 
 
 ## Mixtures {#sec-od-mixture}
@@ -636,26 +695,23 @@ Our last experiment has two steps. First we choose one of several distributions 
 Let $f_1, \ldots, f_m$ be densities, and let $w_1, \ldots, w_m \ge 0$ be weights with $w_1 + \cdots + w_m = 1$. Draw a label $I$ with $P(I = i) = w_i$, and then draw $X$ from the density $f_I$. The distribution of $X$ is called the *mixture* of the *components* $f_1, \ldots, f_m$ with weights $w_1, \ldots, w_m$.
 :::
 
-Here the experiment *is* the definition, so there is nothing to discover about how to sample: we draw the label as in [Discrete distributions](../discrete-distributions/), and then sample its component by whatever method suits it. What we do have to work out is which distribution comes out.
+The definition already tells us how to sample a mixture: we draw the label as in [Discrete distributions](../discrete-distributions/), and then sample its component by any method that works for it. What we have to work out is which distribution comes out.
 
 ::: {#exr-od-mixture}
 ## Density, mean and variance of a mixture
 Let $X$ be drawn from the mixture of the densities $f_1, \ldots, f_m$ with weights $w_1, \ldots, w_m$, and let $I$ be its label (@def-od-mixture). Suppose that the component $f_i$ has mean $\mu_i$ and variance $\sigma_i^2$.
 
 a. Use the law of total probability to show that $X$ has density $f(x) = \sum_i w_i f_i(x)$.
-b. What is $\mathbb{E}[X \mid I]$? Find $\mu = \mathbb{E}[X]$.
-c. Use the [law of total variance](../probability-review/), conditioning on $I$, to show that
+b. What is $\mathbb{E}[X \mid I]$? Use it to find $\mu = \mathbb{E}[X]$.
+c. Use the [law of total variance](../probability-review/#exr-pr-total-variance), conditioning on $I$, to show that
 $$
 \text{Var}(X) = \sum_{i} w_i\,\sigma_i^2 + \sum_{i} w_i\,(\mu_i - \mu)^2.
 $$
-What does each of the two sums measure?
-d. Take two normal components, $N(-\tfrac d2, 1)$ with weight $w$ and $N(\tfrac d2, 1)$ with weight $1 - w$. Show that the mixture has mean $(1 - 2w)\,\tfrac d2$ and variance $1 + w(1-w)\,d^2$. Evaluate both for $w = 0.7$ and $d = 4$.
-e. The app below samples the mixture in (d). Set $w = 0.7$, $d = 4$ and $N = 5000$, and compare *Sample mean* and *Sample variance* with (d). How many of the $N$ samples do you expect from the first component, and by about how much should the count vary from one draw to the next?
 :::
 
-You should find that the density of a mixture is the weighted sum of the densities of its components, and that its variance has two parts: the average variance *within* a component, and the variance of the component means, which is the variance *between* components. For $w = 0.7$ and $d = 4$ the mean is $-0.8$ and the variance is $4.36$. Notice that this is more than four times the variance of either component. Most of the spread of the mixture comes from not knowing which component a sample belongs to.
+So the variance of a mixture has two parts. The first sum is the average variance *within* a component. The second is the variance of the component means, that is, the variance *between* the components.
 
-The app draws $N$ samples from the mixture of (d) and colors each one by its label.
+Let us try this on a mixture of two normal distributions, $N(-\tfrac d2, 1)$ with weight $w$ and $N(\tfrac d2, 1)$ with weight $1 - w$, so that $d$ is the distance between the two means. The app below draws $N$ samples from this mixture and colors each one by its label.
 
 
 ```{ojs}
@@ -824,10 +880,18 @@ mixUrlSync = VM.ui.syncUrlParams({
 })
 ```
 
+::: {#exr-od-two-normals}
+## Two normal components
+Let $X$ be drawn from the mixture of $N(-\tfrac d2, 1)$ and $N(\tfrac d2, 1)$ with weights $w$ and $1 - w$ (@def-od-mixture).
+
+a. Use @exr-od-mixture to show that $X$ has mean $(1 - 2w)\,\tfrac d2$ and variance $1 + w(1-w)\,d^2$.
+b. Evaluate both for $w = 0.7$ and $d = 4$. Set [the app](?mix_w=0.7&mix_d=4&mix_n=5000#mixture-app) to these values and $N = 5000$, and compare *Sample mean* and *Sample variance* with your answers.
+c. How many of the $5000$ samples do you expect from the first component? What is the standard deviation of this number? Compare with *From component 1* in the app, and click *Draw new samples* a few times.
+:::
 
 ::: {#rem-od-stratified .remark}
 ## Do we have to draw the label?
-If all we want is an average over the mixture, the random label is wasted randomness. Instead of drawing the labels, we can give component $i$ exactly $w_i N$ of the $N$ samples. The sample mean then keeps only the variance within the components, $\sum_i w_i\sigma_i^2/N$. For the mixture above this is $1/N$ in place of $4.36/N$. This is called *stratified sampling*, and it is one more instance of the principle we met in [Estimating integrals](../estimating-integrals/#sec-int-compare): whatever randomness we can remove exactly, we should.
+If all we want is an average over the mixture, we do not need random labels. We can instead give component $i$ exactly $w_i N$ of the $N$ samples, when these are integers. The variance of the sample mean then has only the part within the components, $\sum_i w_i\sigma_i^2/N$. This is called *stratified sampling*. As in [Estimating integrals](../estimating-integrals/#sec-int-compare), we reduce the variance by removing randomness that we do not need.
 :::
 
 ### One bump or two? {#sec-od-modes}
@@ -844,27 +908,24 @@ be the density of the mixture of $N(-\tfrac d2, 1)$ and $N(\tfrac d2, 1)$ with e
 
 a. Show that $f'(0) = 0$ for every $d$.
 b. Show that $\varphi''(x) = (x^2 - 1)\,\varphi(x)$, and use it to compute $f''(0)$. For which $d$ does $f$ have a local *minimum* at $0$, and so two bumps?
-c. In [the app](#mixture-app), set $w = 0.5$ and move $d$ slowly from $1$ to $3$. Where does the density go flat on top, and where does the dip appear?
-d. Now set $w = 0.9$ and $d = 3$. How many bumps do you see? What happened to the second one?
+c. In [the app](?mix_w=0.5&mix_d=1&mix_n=5000#mixture-app), set $w = 0.5$ and move $d$ slowly from $1$ to $3$. At which $d$ do you first see a dip in the density? Compare with (b).
+d. Now set $w = 0.9$ and $d = 3$. How many bumps does the density have?
 :::
 
-You should find that $f''(0) = \big(\tfrac{d^2}{4} - 1\big)\,\varphi\big(\tfrac d2\big)$, so the mixture has two bumps only when $d > 2$: the means have to be more than two standard deviations apart. Below that, the two components merge into a single bump, and with unequal weights the smaller component can hide in the shoulder of the larger one even when $d = 3$. So we cannot count the components of a mixture by counting the bumps of its density.
+### Mixture or weighted sum? {#sec-od-sum}
 
-### A mixture is not a weighted sum {#sec-od-sum}
-
-The formula $f = \sum_i w_i f_i$ invites a mistake. It is tempting to sample the mixture by drawing $X_1$ from $f_1$ and $X_2$ from $f_2$, and returning the weighted sum $w X_1 + (1 - w) X_2$. But adding densities is not the same as adding random numbers!
+The density of a mixture is the weighted sum $f = \sum_i w_i f_i$ of the densities of its components. So it is tempting to sample a mixture of two components by drawing $X_1$ from $f_1$ and $X_2$ from $f_2$, and returning the weighted sum $w X_1 + (1 - w) X_2$. Does this work?
 
 ::: {#exr-od-sum}
-## The wrong sampler
+## Averaging the samples
 Let $X_1 \sim N(-\tfrac d2, 1)$ and $X_2 \sim N(\tfrac d2, 1)$ be independent, let $0 < w < 1$, and let $Y = w X_1 + (1 - w) X_2$. Recall that a sum of independent normal random numbers is normal.
 
 a. Find the distribution of $Y$.
-b. Let $X$ be drawn from the mixture of $N(-\tfrac d2, 1)$ and $N(\tfrac d2, 1)$ with weights $w$ and $1 - w$ (@def-od-mixture). Its mean is $(1-2w)\,\tfrac d2$ and its variance is $1 + w(1-w)\,d^2$. Compare the mean and the variance of $Y$ with those of $X$, and evaluate all four for $w = 0.7$ and $d = 4$.
-c. Suppose that you test a sampler for the mixture by comparing its sample mean with the exact mean. Does the test catch the wrong sampler? Which statistic would?
-d. What happens to $\text{Var}(X)$ and to $\text{Var}(Y)$ as $d$ grows? How many bumps can the density of $Y$ have?
+b. Let $X$ be drawn from the mixture of $N(-\tfrac d2, 1)$ and $N(\tfrac d2, 1)$ with weights $w$ and $1 - w$ (@def-od-mixture). Its mean is $(1-2w)\,\tfrac d2$ and its variance is $1 + w(1-w)\,d^2$. Compare them with the mean and the variance of $Y$, and evaluate all four for $w = 0.7$ and $d = 4$.
+c. Suppose that we use $Y$ as a sampler for the mixture, and test it by comparing its sample mean with the exact mean of the mixture. Does the test show that something is wrong? What if we compare the variances instead?
 :::
 
-You should find that $Y$ is normal with the *same mean* as the mixture, but with variance $w^2 + (1-w)^2$, which does not depend on $d$ at all. For $w = 0.7$ and $d = 4$ the two variances are $0.58$ and $4.36$. So a test of the sample mean passes the wrong sampler, and it takes the sample variance to catch it. @fig-od-sum shows how different the two distributions are: the weighted sum averages the two components into a single narrow bump, right in the valley where the mixture puts the least of its mass.
+So adding densities is not the same as adding random numbers! @fig-od-sum shows how different the two distributions are.
 
 ```{ojs}
 //| output: false
@@ -908,25 +969,21 @@ A mixture and a weighted sum of $X_1 \sim N(-2, 1)$ and $X_2 \sim N(2, 1)$, with
 
 ## Composition {#sec-od-composition}
 
-So far a mixture was a model that somebody handed to us. But we can also turn the idea around. Given a density $f$ that we want to sample, we are free to *choose* a way of writing it as a mixture, with components that are easy to sample. This is called the *composition method*. Take for example
+So far we were given the components and the weights of a mixture. We can also start from a density $f$ that we want to sample, and look for a way of writing it as a mixture of components that are easy to sample. This is called the *composition method*. Take for example
 $$
 f(x) = \tfrac13\big(1 + 2x + 3x^2\big), \qquad 0 \le x \le 1.
 $$
 
 ::: {#exr-od-composition}
-## Composition
+## A polynomial density
 Let $f(x) = \tfrac13(1 + 2x + 3x^2)$ on $[0, 1]$.
 
 a. Which equation would inverse transform sampling have to solve for every sample?
 b. For a positive integer $i$, the density of $\text{Beta}(i, 1)$ is $i\,x^{i-1}$ on $[0, 1]$. Write $f$ as a mixture of $\text{Beta}(1, 1)$, $\text{Beta}(2, 1)$ and $\text{Beta}(3, 1)$. What are the weights?
-c. $\text{Beta}(i, 1)$ is the distribution of the largest of $i$ uniform random numbers, and also of $U^{1/i}$ for a single uniform $U$. Write a sampler for $f$. How many uniforms does it use on average with the first description of the components? With the second?
-d. More generally, let $f(x) = \sum_{i=1}^m c_i\,x^{i-1}$ be a density on $[0, 1]$ with every $c_i \ge 0$. What are the weights now, and why do they add up to 1?
-e. The density of $\text{Beta}(2, 2)$ is $6x - 6x^2$. Why does the recipe in (d) fail? How would you sample it instead?
+c. $\text{Beta}(i, 1)$ is the distribution of the largest of $i$ uniform random numbers, and also of $U^{1/i}$ for a single uniform $U$. Use each of these to write a sampler for $f$. How many uniforms does each sampler use on average, counting the one for the label?
 :::
 
-You should find that inverse transform needs the root of the cubic $x + x^2 + x^3 = 3u$, whereas composition needs no equation at all: we draw $i$ from $\{1, 2, 3\}$ with probability $\frac13$ each, and return the largest of $i$ uniforms. This costs three uniforms on average, one for the label and two for the component, or exactly two if we take a root instead. In general the weights are $c_i/i$, and they add up to 1 because $f$ integrates to 1. @fig-od-composition shows the sampler at work, with each sample colored by its label.
-
-But composition has a limit. A weight is a probability, and so it cannot be negative. The density $6x - 6x^2$ is not a mixture of $2x$ and $3x^2$, and the recipe has nothing to say about it. Luckily we do not need it there: $\text{Beta}(2, 2)$ is the median of three uniforms.
+@fig-od-composition shows samples of $f$, each colored by the component it was drawn from. Can we sample every polynomial density on $[0, 1]$ in this way?
 
 ```{ojs}
 //| output: false
@@ -951,21 +1008,31 @@ odHistogramFigure({
 
 ::::
 
+::: {#exr-od-composition-general}
+## Other polynomial densities
+Let $f(x) = \sum_{i=1}^m c_i\,x^{i-1}$ be a density on $[0, 1]$. Recall that $\text{Beta}(i, 1)$ has density $i\,x^{i-1}$.
+
+a. Suppose that every $c_i \ge 0$. Write $f$ as a mixture of $\text{Beta}(1, 1), \ldots, \text{Beta}(m, 1)$. What are the weights, and why do they add up to 1?
+b. The density of $\text{Beta}(2, 2)$ is $6x - 6x^2$. What goes wrong if we use your formula from (a)?
+:::
+
+For $\text{Beta}(2, 2)$ we already have another sampler: by @prp-od-order, it is the distribution of the median of three uniforms.
+
 ::: {#rem-od-continuous .remark}
 ## Continuous labels
-The label of a mixture does not have to be discrete. Take the coin of our opening question: first draw its bias $P$ from $\text{Beta}(3, 8)$, and then flip a coin with bias $P$ ten times and count the heads. The count is drawn from a mixture of binomial distributions, one for every value of the bias, and the two-step experiment samples it without our ever writing down its distribution. Sampling one variable given the others in this way is the idea behind [Gibbs sampling](../gibbs-sampling/).
+The label of a mixture does not have to be discrete. Take the coin of the introduction: first draw its bias $P$ from $\text{Beta}(3, 8)$, then flip a coin with bias $P$ ten times and count the heads. The count is drawn from a mixture of binomial distributions, one for every value of the bias. Drawing one variable given the value of another is also the idea behind [Gibbs sampling](../gibbs-sampling/).
 :::
 
 
 ## Summary
 
-- In [The Beta distribution](#sec-od-beta) we saw that inverse transform sampling works for $\text{Beta}(a, 1)$, where it gives $U^{1/a}$, but in general asks us to solve a polynomial equation of degree $a + b - 1$ for every sample.
-- In [Order statistics](#sec-od-order) we ran an experiment instead: the $a$-th smallest of $a + b - 1$ uniforms has the $\text{Beta}(a, b)$ distribution, because its CDF is a binomial tail whose derivative telescopes. The [gaps](#sec-od-spacings) between the sorted uniforms gave the mean $a/(a+b)$ with no integral. The sampler [costs](#sec-od-cost) $a + b - 1$ uniforms and a sort, and it only reaches integer parameters.
-- In [Ratios of sums](#sec-od-gamma) we found a second experiment: a sum of exponentials is a Gamma random number, and the ratio $G_a/(G_a + G_b)$ is $\text{Beta}(a, b)$, with the normalizing constant thrown in for free. It needs no sorting, it [reaches half-integer parameters](#sec-od-half) through squared normals, and it [returns zero with complete confidence](#sec-od-underflow) when a product of about 745 uniforms underflows.
-- In [Mixtures](#sec-od-mixture) we sampled in two steps, a label and then its component. The density is the weighted sum of the component densities, and the variance is the variance within components plus the variance between them. Two components [need not show two bumps](#sec-od-modes), and a mixture is [not a weighted sum](#sec-od-sum) of random numbers: the two have the same mean and very different variances.
-- In [Composition](#sec-od-composition) we chose the mixture ourselves, and sampled a polynomial density with nonnegative coefficients without solving any equation.
+- In [The Beta distribution](#sec-od-beta) we saw that inverse transform sampling works for $\text{Beta}(a, 1)$, where it gives $U^{1/a}$, but for other positive integers $a$ and $b$ it usually asks us to solve a polynomial equation for every sample.
+- In [Order statistics](#sec-od-order) we ran an experiment instead: the $a$-th smallest of $a + b - 1$ uniforms has the $\text{Beta}(a, b)$ distribution. The [gaps](#sec-od-spacings) between the sorted uniforms gave its mean with no integral. The sampler [costs](#sec-od-cost) $a + b - 1$ uniforms and a sort, and it only works for integer parameters.
+- In [Ratios of sums](#sec-od-gamma) we found a second experiment: a sum of exponentials is a Gamma random number, and the ratio $G_a/(G_a + G_b)$ has the $\text{Beta}(a, b)$ distribution. It needs no sorting, and with squared normals it also [works for half-integers](#sec-od-half). When $a + b$ is large we have to [add logarithms instead of multiplying uniforms](#rem-od-underflow), because the product is rounded to zero.
+- In [Mixtures](#sec-od-mixture) we sampled in two steps, first a label and then its component. The variance of a mixture is the variance within the components plus the variance between them. A mixture of two components [can have a single bump](#sec-od-modes), and it is [not the distribution of a weighted sum](#sec-od-sum) of samples from the components.
+- In [Composition](#sec-od-composition) we chose the mixture ourselves, and sampled polynomial densities with nonnegative coefficients without solving any equation.
 
-Every sampler in this chapter relied on an experiment that happened to end in the distribution we wanted. The next chapter, [Rejection sampling](../rejection-sampling/), is a method that needs nothing but the density.
+Every sampler in this chapter relied on an experiment that ends in the distribution we want. The next chapter, [Rejection sampling](../rejection-sampling/), is about a method that needs only the density.
 
 
 ## References

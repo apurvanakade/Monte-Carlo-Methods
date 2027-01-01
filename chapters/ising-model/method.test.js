@@ -132,7 +132,7 @@ test('exact levels: every configuration counted, and the sums match a direct enu
   assert.ok(Math.abs(quoted.distribution[0].p + quoted.distribution[16].p - 0.913) < 1e-3)
 })
 
-test('the ring of n spins: the transfer-matrix formulas the chapter derives', () => {
+test('the ring of n spins: the transfer-matrix formulas quoted in the remark', () => {
   // Brute force over the 2^n configurations of a ring, H = -sum s_i s_{i+1}.
   const n = 12, beta = 0.5
   let Z = 0, m2 = 0

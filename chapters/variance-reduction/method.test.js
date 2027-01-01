@@ -11,7 +11,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { loadVM } from '../../scripts/load-vm.mjs'
 import {
-  integrands, integrandMoments, antitheticSample, antitheticEstimate, controlSample, controlEstimate, estimatedBetaBias,
+  integrands, integrandMoments, antitheticSample, antitheticEstimate, controls, controlSample, controlEstimate, estimatedBetaBias,
   checkpoints, estimatorErrors, queueWaitingTimes, drawMany, queueStudy, expMean, derivativeTheory, derivativeErrors
 } from './method.js'
 
@@ -108,6 +108,28 @@ test('controlEstimate: unbiased for every beta, variance quadratic in beta with 
   assert.ok(atHat <= r.stdError + 1e-15)
   assert.ok(atHat < controlEstimate(sample, 1000, r.betaHat + 0.3).stdError)
   close(controlEstimate(sample, 1000, 2 * r.betaHat).stdError, controlEstimate(sample, 1000, 0).stdError, 1e-12, 'beta = 2 betaHat')
+})
+
+test('controls: each known mean is the integral of h over [0, 1]', () => {
+  for (const key of Object.keys(controls)) {
+    close(VM.numerical.simpsonEstimate(controls[key].h, 0, 1, 2000), controls[key].mean, 1e-10, key)
+  }
+})
+
+test('controlEstimate: U(1 - U) is nearly perfectly correlated with sin(pi U)', () => {
+  const sample = controlSample(VM.sampling.seededRandom(1), integrands.sin.f, 2000, controls.parabola)
+  // E[U(1 - U) sin(pi U)] = 4/pi^3, E[C] = 1/6, Var(C) = 1/180.
+  const cov = 4 / Math.PI ** 3 - 1 / (3 * Math.PI)
+  const variance = 1 / 2 - 4 / Math.PI ** 2
+  const betaStar = 180 * cov
+  close(betaStar, 4.1225, 5e-5, 'beta*')
+  const factor = 1 / (1 - 180 * cov ** 2 / variance)
+  close(factor, 317.8, 0.05, 'variance reduction factor')
+  const r = controlEstimate(sample, 1000, betaStar)
+  close(r.estimate, integrands.sin.exact, 4 * r.stdError, 'estimate')
+  close(r.betaHat, betaStar, 0.05, 'betaHat')
+  // The ratio of standard errors is the square root of the factor.
+  close(controlEstimate(sample, 1000, 0).stdError / r.stdError / Math.sqrt(factor), 1, 0.1, 'SE ratio')
 })
 
 test('estimatedBetaBias: estimating beta from the same sample biases the estimator, by O(1/N)', () => {

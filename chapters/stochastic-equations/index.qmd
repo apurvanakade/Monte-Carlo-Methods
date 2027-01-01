@@ -8,13 +8,19 @@ execute:
 This chapter is being rewritten in a question-first format and is currently being reviewed.
 :::
 
-Suppose a quantity $X(t)$, say the value of an investment, grows at an average rate of $\mu = 1$ per year, while the market shakes it with a volatility of $\sigma = 2$. We will write this as
-$$
-dX = \mu X\,dt + \sigma X\,dW,
-$$
-an ordinary differential equation $dX = \mu X\,dt$ with a noise term added to it. After $T = 5$ years, the average of $X(5)$ over all the ways the noise can go is $e^5 \approx 148$ times the starting value. Yet with probability 87% the investment ends up *below* where it started, and half of the time it ends up below 1% of it! How can both be true? And how would we find such numbers for an equation that has no formula for its solution?
+In the [last chapter](../ising-model/) we ran random processes as a tool: we wanted samples from the distribution that a Markov chain settles into, and the path it took to get there did not matter. Often the path itself is what we want to study. A stock price, a particle hit by the molecules around it, or a population living through good and bad years changes at random all the time, and not in separate steps. How do we simulate a quantity that changes randomly in continuous time?
 
-Equations like this one are called *stochastic differential equations*. They are how we model anything that evolves under a steady push and a random one at once: a stock price, a particle hit by the molecules around it, a population living through good and bad years. In this chapter we will see what the noise term means, how to simulate such an equation by adding noise to Euler's method, and how accurate the simulation is. The answers to the last question will turn out to be quite different from what Euler's method for ordinary differential equations would lead us to expect.
+For example, let $X(t)$ be the value of an investment after $t$ years. If it grows at a constant rate $\mu$ per year, then it solves the differential equation
+$$
+\frac{dX}{dt} = \mu X,
+$$
+and so $X(t) = X(0)\,e^{\mu t}$. In a real market the value also moves up and down at random. We add this to the equation as a second term, whose size is set by the *volatility* $\sigma$:
+$$
+dX = \mu X\,dt + \sigma X\,dW.
+$$
+This is a *stochastic differential equation*. What exactly does the noise $dW$ mean? If $\mu = 1$ and $\sigma = 2$, which are much larger than in a real market, how much will the investment typically be worth after 5 years? And how would we find out for an equation that we cannot solve?
+
+In this chapter we give a meaning to equations like this one, simulate them by adding noise to Euler's method, and ask how accurate the simulation is.
 
 
 ```{ojs}
@@ -113,28 +119,37 @@ whose solution is $y(t) = y_0\,e^{\lambda t}$. If we did not know the solution, 
 $$
 y_{n+1} = y_n + \lambda\,y_n\,\Delta t.
 $$
-How close is $y_N$ to $y(T)$?
+How close is $y_N$ to $y(T)$? We answer this carefully now, so that we can see later what the noise changes.
 
 ::: {#exr-sde-euler}
 ## Euler's method
 Let $y_0, y_1, \ldots, y_N$ be the Euler approximations of $dy/dt = \lambda y$ on $[0, T]$ with step $\Delta t = T/N$, so that $y_{n+1} = y_n + \lambda\,y_n\,\Delta t$. The exact solution is $y(t) = y_0\,e^{\lambda t}$.
 
 a. Show that $y_N = y_0\,(1 + \lambda\,\Delta t)^N$.
-b. Expand $\log(1 + \lambda\,\Delta t)$ to second order to show
+b. Expand $\ln(1 + \lambda\,\Delta t)$ to second order to show
 $$
 y_N = y(T)\left(1 - \tfrac12\lambda^2\,T\,\Delta t + O(\Delta t^2)\right).
 $$
 c. By what factor does the error $|y_N - y(T)|$ shrink when $\Delta t$ is halved? How many times more steps does one more correct decimal place cost?
-d. Over one step the exact solution is multiplied by $e^{\lambda \Delta t}$ and Euler's approximation by $1 + \lambda\,\Delta t$. How large is the difference? The error at time $T$ is made of $N$ of these one-step errors. Explain why $N$ errors of size $\Delta t^2$ add up to an error of size $\Delta t$.
 :::
 
-You should find that the error of Euler's method is proportional to $\Delta t$, so that one more correct decimal place costs ten times as many steps. We say that Euler's method has *order 1*. Keep part (d) in mind: each step makes an error of size $\Delta t^2$, all the errors have the same sign, and there are $T/\Delta t$ of them.
+So the error of Euler's method is proportional to $\Delta t$. We say that Euler's method has *order 1*. We can also see this without solving the recursion, by looking at a single step and then adding up the errors of all the steps.
 
-Now suppose that the quantity we are following is also pushed around by noise. The natural thing to do is to add a random kick to each step of Euler's method,
+::: {#exr-sde-euler-local}
+## One step of Euler's method
+Over one step of length $\Delta t$ the exact solution of $dy/dt = \lambda y$ is multiplied by $e^{\lambda \Delta t}$, and Euler's approximation by $1 + \lambda\,\Delta t$.
+
+a. Show that the difference of the two factors is $\tfrac12\lambda^2\,\Delta t^2 + O(\Delta t^3)$. What is its sign?
+b. There are $N = T/\Delta t$ steps. How large is a sum of $N$ errors of size $\Delta t^2$ which all have the same sign? Compare with @exr-sde-euler (b).
+:::
+
+We will repeat this argument for the noisy method in [a later section](#sec-sde-local).
+
+Now suppose that the quantity we are following is also moved around by noise. The natural thing to do is to add a random kick to each step of Euler's method,
 $$
 Y_{n+1} = Y_n + \lambda\,Y_n\,\Delta t + (\text{kick})_n,
 $$
-with independent kicks of mean zero. But how large should a kick be? Every other term of a differential equation is multiplied by $\Delta t$, so it is tempting to make the kick a random number times $\Delta t$ as well. Let us test this idea in the simplest case $\lambda = 0$, where the kicks are all there is.
+with independent kicks of mean zero. But how large should a kick be? The other term that we add in each step is multiplied by $\Delta t$, so it is tempting to make the kick a random number times $\Delta t$ as well. Let us test this idea in the simplest case $\lambda = 0$, where there is nothing but the kicks.
 
 ::: {#exr-sde-scaling}
 ## How large is a kick?
@@ -146,22 +161,21 @@ $$
 a. Find the distribution of $Y_N$, the value at time $T$.
 b. What happens to $Y_N$ as $\Delta t \to 0$ if $\alpha = 1$? What happens if $\alpha < \tfrac12$?
 c. For which $\alpha$ does the distribution of $Y_N$ neither collapse to a point nor blow up as $\Delta t \to 0$? Show that for this $\alpha$ it does not depend on $N$ at all.
-d. In (c), what would change if the $Z_n$ were fair coin flips $\pm 1$ instead of normals?
 :::
 
-You should find that $\text{Var}(Y_N) = c^2\,T\,\Delta t^{2\alpha - 1}$. With $\alpha = 1$ the noise disappears in the limit: kicks of size $\Delta t$ with random signs cancel each other almost perfectly, and $N$ of them add up to only about $\sqrt{N}\,\Delta t = \sqrt{T\,\Delta t}$. With $\alpha < \tfrac12$ the noise blows up. The only choice that survives the limit is $\alpha = \tfrac12$.
+So $\alpha = \tfrac12$ is the only choice for which the noise neither disappears nor blows up in the limit.
 
 ::: {.callout-important title="The square-root rule"}
 Over a short time $\Delta t$, noise moves a path by an amount of order $\sqrt{\Delta t}$, not $\Delta t$.
 :::
 
-This rule is behind everything that is unusual in this chapter. Notice two things about it. Since $\sqrt{\Delta t}$ is much larger than $\Delta t$ when $\Delta t$ is small, over short times the noise overwhelms the steady push $\lambda\,Y\,\Delta t$. And the *square* of a kick is of order $\Delta t$, the same order as the steady push, so we will not be able to throw away second-order terms the way ordinary calculus does.
+Most of what is unusual in this chapter comes from this rule. It has two consequences. Since $\sqrt{\Delta t}$ is much larger than $\Delta t$ when $\Delta t$ is small, over a short time the noise moves the path much more than the term $\lambda\,Y\,\Delta t$ does. And the *square* of a kick is of order $\Delta t$, the same order as $\lambda\,Y\,\Delta t$, so we will have to be careful with the second-order terms that ordinary calculus throws away.
 
 So the noisy version of Euler's method should be
 $$
 Y_{n+1} = Y_n + \lambda\,Y_n\,\Delta t + \sigma\,\sqrt{\Delta t}\,Z_n,
 $$
-with a constant $\sigma$ that sets the strength of the noise. This is where we are headed. But before we can ask how accurate such a method is, we need to know what it is approximating. What do the sums of the kicks $\sqrt{\Delta t}\,Z_n$ become as $\Delta t \to 0$?
+with a constant $\sigma$ that sets the strength of the noise. Before we can ask how accurate such a method is, we need to know what it is approximating. What do the sums of the kicks $\sqrt{\Delta t}\,Z_n$ become as $\Delta t \to 0$?
 
 
 ## Brownian motion {#sec-sde-brownian}
@@ -170,16 +184,16 @@ In @exr-sde-scaling (c) the value $Y_N$ at time $T$ had the distribution $\mathc
 
 ::: {#def-sde-brownian}
 ## Brownian motion
-A *Brownian motion*, or *Wiener process*, is a family of random variables $W(t)$, one for each time $t \ge 0$, such that $W(0) = 0$; for all $0 \le s < t$ the increment $W(t) - W(s)$ is normally distributed with mean $0$ and variance $t - s$; increments over intervals that do not overlap are independent; and the path $t \mapsto W(t)$ is continuous.
+A *Brownian motion* is a family of random variables $W(t)$, one for each time $t \ge 0$, such that $W(0) = 0$; for all $0 \le s < t$ the increment $W(t) - W(s)$ is normally distributed with mean $0$ and variance $t - s$; increments over intervals that do not overlap are independent; and the path $t \mapsto W(t)$ is continuous.
 :::
 
-That such a process exists is a theorem of Wiener, which we take for granted. It is named after the botanist Robert Brown, who watched pollen grains in water jitter under his microscope: each grain is kicked by the water molecules around it many times a second.
+Brownian motion is also called the *Wiener process*, after Norbert Wiener, who proved that such a process exists. We take this theorem for granted. The name Brownian motion comes from the botanist Robert Brown, who saw tiny particles in water jitter under his microscope: each particle is hit by the water molecules around it many times a second.
 
 For a fixed outcome of the randomness, $t \mapsto W(t)$ is an ordinary function of time, called a *sample path*. We cannot compute a whole path, but the definition tells us exactly how to sample one at the times of a grid. The increments over the $N$ steps are independent $\mathcal{N}(0, \Delta t)$ random variables, so we set $W_0 = 0$ and
 $$
 W_{n+1} = W_n + \sqrt{\Delta t}\,Z_n, \qquad Z_n \sim \mathcal{N}(0, 1) \text{ independent}.
 $$
-Notice that this is not an approximation. The values $W_0, W_1, \ldots, W_N$ have exactly the joint distribution of $W(t_0), W(t_1), \ldots, W(t_N)$, whatever the step. All that a coarse grid loses is what the path does between its times.
+Notice that this is not an approximation. The values $W_0, W_1, \ldots, W_N$ have exactly the joint distribution of $W(t_0), W(t_1), \ldots, W(t_N)$, whatever the step. A coarse grid only leaves out what the path does between the grid times.
 
 The app below draws $M$ sample paths on $[0, 1]$. The slider *Steps* changes the grid on which the same paths are shown.
 
@@ -361,7 +375,7 @@ bmUrlSync = VM.ui.syncUrlParams({bm_seed: [bmSeed, bmDefaultSeed], bm_m: [bmM, b
 ```
 
 
-Everything we will need about Brownian motion follows from @def-sde-brownian by short computations.
+Let us compute the basic statistics of a Brownian motion from @def-sde-brownian, and check them in the app.
 
 ::: {#exr-sde-moments}
 ## Mean, variance, covariance
@@ -369,18 +383,27 @@ Let $W$ be a Brownian motion (@def-sde-brownian), and let $0 < s < t$.
 
 a. Find $\mathbb{E}[W(t)]$ and $\text{Var}(W(t))$. How does the standard deviation of $W(t)$ grow with $t$?
 b. Write $W(t) = W(s) + \big(W(t) - W(s)\big)$ and compute $\text{Cov}(W(s), W(t))$. Where do you use independence?
-c. Find the correlation between $W(s)$ and $W(t)$. How correlated are $W(1)$ and $W(4)$?
-d. Fix $c > 0$ and let $V(t) = W(ct)/\sqrt{c}$. Show that $V$ is again a Brownian motion. What does this say about what a path looks like under a microscope?
 :::
 
 ::: {#exr-sde-bm-app}
 ## Checking the endpoints
+
 a. In [the app](#bm-app), set *Paths* to $M = 200$. Use @exr-sde-moments (a) to predict *Mean of W(1)* and *Variance of W(1)*. What is the standard error of the first?
 b. How many of the 200 paths do you expect to end outside $\pm 2$? Compare with *Outside ±2 at t = 1*, and click *Draw new paths* a few times.
 c. Move *Steps* from $k = 10$ down to $k = 1$. Which of the four readouts change, and why?
 :::
 
-You should find that $W(t)$ has mean $0$ and variance $t$, so that a typical path wanders a distance $\sqrt t$ from the origin in time $t$, and that $\text{Cov}(W(s), W(t)) = \min(s, t)$. Part (d) of @exr-sde-moments is worth a second look. If we zoom in on a smooth curve it straightens out, and this is what makes calculus work. But a Brownian path zoomed in by a factor $c$ in time and $\sqrt c$ in space is a Brownian path again, just as jagged as before! However small the scale, it never straightens out.
+When we zoom in on a smooth curve, it looks more and more like a straight line, and this is what makes calculus work. What happens when we zoom in on a Brownian path?
+
+::: {#exr-sde-bm-zoom}
+## Zooming in
+Let $W$ be a Brownian motion, fix $c > 0$, and let $V(t) = W(ct)/\sqrt{c}$.
+
+a. Find the distribution of the increment $V(t) - V(s)$ for $0 \le s < t$. Conclude that $V$ is again a Brownian motion.
+b. Take $c = 1/100$. Then the graph of $V$ on $[0, 1]$ is the graph of $W$ on $[0, 1/100]$, stretched by a factor of $100$ in time. By what factor is it stretched vertically? Could you tell a plot of $V$ from a plot of $W$?
+:::
+
+So, unlike a smooth curve, a Brownian path does not straighten out, however far we zoom in.
 
 
 ## Rough paths {#sec-sde-rough}
@@ -392,17 +415,16 @@ $$
 and the sums of kicks have led us to Brownian motion. So the noise should be the derivative $dW/dt$ of a Brownian path. Does a Brownian path have a derivative?
 
 ::: {#exr-sde-rough}
-## No derivative
+## The difference quotient
 Let $W$ be a Brownian motion (@def-sde-brownian). Fix a time $t$ and let $h > 0$.
 
-a. Find the distribution of the difference quotient $\dfrac{W(t + h) - W(t)}{h}$.
+a. Find the distribution of the difference quotient $\dfrac{W(t + h) - W(t)}{h}$. What happens to its standard deviation as $h \to 0$?
 b. For a fixed number $K$, find the limit as $h \to 0$ of the probability that the difference quotient is larger than $K$ in absolute value.
-c. Which rule from the first section is this?
 :::
 
-You should find that the difference quotient has variance $1/h$, so it does not settle down as $h \to 0$: it blows up like $h^{-1/2}$, which is the square-root rule again. In fact, with probability one a Brownian path is not differentiable at *any* time. There is no function $dW/dt$, and the equation above cannot be read literally.
+So the difference quotients do not converge as $h \to 0$. In fact, with probability one a Brownian path is not differentiable at *any* time. There is no function $dW/dt$, and the equation above cannot be read literally.
 
-There is a more useful way to measure how rough a path is. Instead of dividing the increments by $\Delta t$, let us square them and add them up.
+We will have to work with the increments of $W$ themselves. In ordinary calculus we drop the squares of small increments, because they add up to nothing in the limit. Are we allowed to do this for a Brownian path? To find out, let us add up the squares.
 
 ::: {#exr-sde-qv}
 ## Squared increments
@@ -414,16 +436,35 @@ $$
 a. Compute $\mathbb{E}[Q_N]$.
 b. Compute $\text{Var}(Q_N)$, using $\mathbb{E}[Z^4] = 3$ for a standard normal $Z$. What happens to $Q_N$ as $N \to \infty$?
 c. Let $f$ be a function on $[0, T]$ with a continuous derivative, $|f'| \le L$. Show that $\sum_i \big(f(t_{i+1}) - f(t_i)\big)^2 \le L^2\,T\,\Delta t$. What is its limit?
-d. Now add the absolute values instead: compute $\mathbb{E}\big[\sum_i |\Delta W_i|\big]$, using $\mathbb{E}|Z| = \sqrt{2/\pi}$. What happens as $N \to \infty$? How far does a Brownian particle travel between time $0$ and time $T$?
 :::
 
-You should find $\mathbb{E}[Q_N] = T$ and $\text{Var}(Q_N) = 2T^2/N$. So the sum of the squared increments converges to $T$, and the limit is not random at all! The sum of squares over any stretch of time is just the length of that stretch. For a smooth function the same sum tends to zero, which is why second-order terms can be dropped in ordinary calculus. For a Brownian path they cannot.
+Parts (a) and (b) prove the following proposition.
+
+::: {#prp-sde-qv}
+## The sum of the squared increments
+Let $\Delta W_0, \ldots, \Delta W_{N-1}$ be the increments of a Brownian motion over $N$ equal steps of $[0, T]$. Then $\sum_i (\Delta W_i)^2$ converges to $T$ as $N \to \infty$, in the sense that
+$$
+\mathbb{E}\Big[\Big(\sum_{i=0}^{N-1} (\Delta W_i)^2 - T\Big)^2\Big] \to 0.
+$$
+:::
+
+Notice that the limit is not random at all! It is just the length of the time interval. For a smooth function the same sum tends to zero, as (c) shows, and this is why ordinary calculus can drop second-order terms. For a Brownian path we have to keep them, and the proposition tells us what to replace them by.
 
 ::: {.callout-important title="$(dW)^2 = dt$"}
 In a sum over the steps of a fine grid, the square $(\Delta W_i)^2$ of a Brownian increment can be replaced by $\Delta t$. The error this makes vanishes as $\Delta t \to 0$.
 :::
 
-@fig-sde-qv follows the running sum $\sum_{t_i < t} (\Delta W_i)^2$ along one Brownian path, sampled on finer and finer grids. Move the slider to refine the grid.
+What if we add up the absolute values of the increments instead of their squares? This sum is the total distance, up and down, that the path covers when we look at it only at the grid times.
+
+::: {#exr-sde-length}
+## How far does a Brownian particle travel?
+Let $\Delta W_0, \ldots, \Delta W_{N-1}$ be the increments of a Brownian motion over $N$ steps of length $\Delta t = T/N$.
+
+a. Compute $\mathbb{E}\big[\sum_i |\Delta W_i|\big]$, using $\mathbb{E}|Z| = \sqrt{2/\pi}$ for a standard normal $Z$.
+b. What happens to this expectation as $N \to \infty$? Compare with the sum of $|f(t_{i+1}) - f(t_i)|$ for a function $f$ with $|f'| \le L$.
+:::
+
+@fig-sde-qv follows the running sum $\sum_{t_i < t} (\Delta W_i)^2$ along one Brownian path. Move the slider to sample the same path on a finer grid.
 
 <div class="ojs-panel ojs-grid">
 
@@ -497,13 +538,13 @@ The running sum of squared increments of one Brownian path on $[0, 1]$.
 In @fig-sde-qv, $T = 1$. Set the slider to $k = 10$, that is, $N = 1024$.
 
 a. Use @exr-sde-qv (b) to find the standard deviation of $\sum (\Delta W)^2$. Is the readout within two standard deviations of its limit?
-b. Use @exr-sde-qv (d) to predict the readout $\sum |\Delta W|$. By what factor should it grow each time $k$ goes up by 2?
+b. Use @exr-sde-length (a) to predict the readout $\sum |\Delta W|$. By what factor should it grow each time $k$ goes up by 2?
 :::
 
 
 ## Stochastic integrals {#sec-sde-integral}
 
-Since $dW/dt$ does not exist, we give up on derivatives and integrate instead. The equation
+Since $dW/dt$ does not exist, we integrate instead of differentiating. The equation
 $$
 dX = a(X, t)\,dt + b(X, t)\,dW
 $$
@@ -528,14 +569,9 @@ which evaluate the integrand at the left and at the right end of each step.
 a. Show that $R_N - L_N = \sum_i (\Delta W_i)^2$ and that $R_N + L_N = W(T)^2$.
 b. Solve for $L_N$ and $R_N$, and use $(dW)^2 = dt$ to find their limits as $N \to \infty$.
 c. Ordinary calculus would say $\int_0^T w\,dw = \tfrac12 w(T)^2$. Does either sum agree with this in the limit? What about their average $\tfrac12(L_N + R_N)$, the trapezoid rule?
-d. Compute $\mathbb{E}[L_N]$ directly from its definition. Where do you use independence? Check that your limit in (b) has the same expectation. Why does the argument fail for $R_N$?
 :::
 
-You should find
-$$
-L_N \to \tfrac12\,W(T)^2 - \tfrac12\,T \qquad\text{and}\qquad R_N \to \tfrac12\,W(T)^2 + \tfrac12\,T.
-$$
-The two sums differ by $T$ in the limit, however fine the grid! The gap between them is exactly the sum of squared increments, which for a smooth path would vanish. So "the integral of $W\,dW$" has no meaning until we say where the integrand is evaluated. @fig-sde-ito shows the two sums along the path of @fig-sde-qv, which ends at $W(1) \approx -0.242$.
+So the two sums differ by $T$ in the limit, however fine the grid! This means that "the integral of $W\,dW$" has no meaning until we say where the integrand is evaluated. @fig-sde-ito shows the two sums along the path of @fig-sde-qv, which ends at $W(1) \approx -0.242$.
 
 :::: {#fig-sde-ito}
 
@@ -560,7 +596,17 @@ Left- and right-endpoint sums for $\int_0^1 W\,dW$ along one Brownian path.
 The path of @fig-sde-ito has $T = 1$ and $W(1) \approx -0.242$. Use @exr-sde-ito-sum (b) to compute the limits of the two columns. How close are the last rows?
 :::
 
-We have to make a choice, and we choose the left end.
+We have to choose where to evaluate the integrand. Before we do, let us compare the expectations of the two sums.
+
+::: {#exr-sde-ito-mean}
+## The mean of the two sums
+Let $L_N = \sum_i W_i\,\Delta W_i$ and $R_N = \sum_i W_{i+1}\,\Delta W_i$ be the left and the right sum of @exr-sde-ito-sum, where $\Delta W_i = W_{i+1} - W_i$.
+
+a. Show that $\mathbb{E}[W_i\,\Delta W_i] = 0$, and conclude that $\mathbb{E}[L_N] = 0$. Where do you use independence?
+b. Compute $\mathbb{E}[W_{i+1}\,\Delta W_i]$ and $\mathbb{E}[R_N]$.
+:::
+
+We choose the left end.
 
 ::: {#def-sde-ito}
 ## The Itô integral
@@ -571,15 +617,15 @@ $$
 where $b(t_i)$ may depend on the path of $W$ up to time $t_i$, but not on what it does later.
 :::
 
-There are two reasons for choosing the left end. The value $b(t_i)$ is known at the start of the step and the increment $\Delta W_i$ is independent of everything that came before it, so the noise does not know what is coming: this is what we want of a model in which the kicks arrive from outside. And, as @exr-sde-ito-sum (d) shows, it makes every term of the sum have mean zero, so that
+There are two reasons for choosing the left end. The first is about modeling. The value $b(t_i)$ is known at the start of the step, and the increment $\Delta W_i$ is independent of everything that happened before it. This is what we want when the noise comes from outside: the strength of a kick is set before the kick arrives. The second is that every term of the sum then has mean zero, by the argument of @exr-sde-ito-mean (a). So
 $$
-\mathbb{E}\left[\int_0^T b(t)\,dW(t)\right] = 0.
+\mathbb{E}\left[\int_0^T b(t)\,dW(t)\right] = 0,
 $$
-We will use this fact several times.
+as long as $\int_0^T \mathbb{E}[b(t)^2]\,dt$ is finite, which is the case in all our examples.
 
 ::: {#rem-sde-stratonovich .remark}
 ## The other choice
-The average of the left and right sums defines the *Stratonovich integral*. By @exr-sde-ito-sum (c) it obeys the rules of ordinary calculus, which makes it popular in physics. But its increments are not independent of its integrand, and it does not have mean zero. The two integrals can be converted into one another, and an equation written with one of them means something different when read with the other. We use the Itô integral throughout.
+The average of the left and right sums defines the *Stratonovich integral*. By @exr-sde-ito-sum (c) it obeys the rules of ordinary calculus, which makes it popular in physics, but in general it does not have mean zero. An equation written with one of the two integrals means something different when it is read with the other. We use the Itô integral throughout.
 :::
 
 ::: {#def-sde}
@@ -592,10 +638,10 @@ if for every $t \ge 0$
 $$
 X(t) = x_0 + \int_0^t a(X(s), s)\,ds + \int_0^t b(X(s), s)\,dW(s),
 $$
-where the second integral is an Itô integral. The function $a$ is called the *drift* and $b$ the *diffusion coefficient*.
+where the second integral is an Itô integral (@def-sde-ito).
 :::
 
-As for ordinary differential equations, mild conditions on $a$ and $b$ (they should not grow or change too quickly in $x$) guarantee that a solution exists and is unique [@oksendal2003]. Unlike for ordinary differential equations, the solution is a random process: each Brownian path gives its own solution path.
+The function $a$ is called the *drift* and $b$ the *diffusion coefficient*. As for ordinary differential equations, mild conditions on $a$ and $b$ (they should not grow or change too quickly in $x$) guarantee that a solution exists and is unique [@oksendal2003]. Unlike for ordinary differential equations, the solution is a random process: each Brownian path gives its own solution path.
 
 
 ## Geometric Brownian motion {#sec-sde-gbm}
@@ -606,7 +652,7 @@ dX = \mu X\,dt + \sigma X\,dW, \qquad X(0) = x_0 > 0,
 $$
 with constants $\mu$ and $\sigma \ge 0$. It is the equation $dy/dt = \lambda y$ of [the first section](#sec-sde-noise) with a noise term whose size is proportional to $X$, as it should be for a price or a population: a share worth \$200 moves twice as many dollars a day as one worth \$100. It is the standard first model of a stock price, and it is one of the few stochastic differential equations that can be solved by a formula.
 
-What should the solution be? Without noise it is $x_0\,e^{\mu t}$, so a natural guess is $x_0\,e^{\mu t + \sigma W(t)}$. Let us check the guess by solving the equation in small steps. Over one step of a fine grid, the integral equation of @def-sde with its integrands frozen at the left end reads
+What should the solution be? Without noise it is $x_0\,e^{\mu t}$, so a natural guess is $x_0\,e^{\mu t + \sigma W(t)}$. Let us check the guess by solving the equation in small steps. Over one step of a fine grid, the integral equation of @def-sde with its integrands evaluated at the left end, reads approximately
 $$
 X_{i+1} = X_i + \mu X_i\,\Delta t + \sigma X_i\,\Delta W_i = X_i\,\big(1 + \mu\,\Delta t + \sigma\,\Delta W_i\big).
 $$
@@ -618,16 +664,22 @@ $$
 X_N = x_0 \prod_{i=0}^{N-1} \big(1 + \mu\,\Delta t + \sigma\,\Delta W_i\big).
 $$
 
-a. Take logarithms and expand $\log(1 + u) = u - \tfrac12 u^2 + O(u^3)$ with $u = \mu\,\Delta t + \sigma\,\Delta W_i$. By the square-root rule $\Delta W_i$ is of order $\sqrt{\Delta t}$. Which terms of $u^2$ are of order $\Delta t$, and which are smaller?
-b. Sum over the steps, keeping the terms of order $\Delta t$ and larger. Use $(dW)^2 = dt$ to find the limit of $\log X_N$ as $N \to \infty$.
-c. Compare with the guess $x_0\,e^{\mu t + \sigma W(t)}$. Where did the difference come from? What would you have found if $W$ were a smooth function?
+a. Take logarithms and expand $\ln(1 + u) = u - \tfrac12 u^2 + O(u^3)$ with $u = \mu\,\Delta t + \sigma\,\Delta W_i$. By the square-root rule $\Delta W_i$ is of order $\sqrt{\Delta t}$. Which terms of $u^2$ are of order $\Delta t$, and which are smaller?
+b. Sum over the steps, keeping the terms of order $\Delta t$ and larger. Use $(dW)^2 = dt$ to find the limit of $\ln X_N$ as $N \to \infty$.
+c. Compare with the guess $x_0\,e^{\mu t + \sigma W(t)}$ at $t = T$. Which term of the expansion makes the difference?
 :::
 
-You should find that the guess is wrong:
+So the guess is wrong. The limit in (b) gives the solution at any time $t$.
+
+::: {#prp-sde-gbm}
+## The solution of geometric Brownian motion
+The solution of $dX = \mu X\,dt + \sigma X\,dW$ with $X(0) = x_0 > 0$ is
 $$
 X(t) = x_0 \exp\!\Big(\big(\mu - \tfrac12\sigma^2\big)\,t + \sigma\,W(t)\Big).
 $$
-The extra term $-\tfrac12\sigma^2 t$ is called the *Itô correction*. It is the second-order term of the logarithm, which ordinary calculus would drop, and which survives here because $(dW)^2 = dt$. The same computation works for any smooth function in place of the logarithm, and the result is the chain rule of stochastic calculus.
+:::
+
+The extra term $-\tfrac12\sigma^2 t$ is called the *Itô correction*. It comes from the second-order term of the logarithm, which ordinary calculus would drop, and which we have to keep because $(dW)^2 = dt$. The same computation works for other smooth functions in place of the logarithm, and the result is the chain rule of stochastic calculus.
 
 ::: {#thm-sde-ito}
 ## Itô's formula
@@ -641,13 +693,14 @@ A proof is in [@oksendal2003]. One way to remember the formula is to expand $df 
 
 ::: {#exr-sde-ito-formula}
 ## Using Itô's formula
-a. Let $X$ solve $dX = \mu X\,dt + \sigma X\,dW$ with $X(0) = x_0 > 0$. Apply @thm-sde-ito with $f(x) = \log x$ and integrate the result to recover the formula for $X(t)$.
+
+a. Let $X$ solve $dX = \mu X\,dt + \sigma X\,dW$ with $X(0) = x_0 > 0$. Apply @thm-sde-ito with $f(x) = \ln x$ and integrate the result to recover the formula of @prp-sde-gbm.
 b. Apply @thm-sde-ito to $X = W$ (so $a = 0$ and $b = 1$) with $f(x) = x^2$. Integrate from $0$ to $T$ and compare with the limit of the left sum in @exr-sde-ito-sum.
 :::
 
 ### The mean and the typical path {#sec-sde-typical}
 
-With a formula in hand we can answer the opening question. For each $t$ the exponent $\big(\mu - \tfrac12\sigma^2\big)t + \sigma W(t)$ is normally distributed, so $X(t)$ is *log-normal*, and its statistics follow from the fact that
+With @prp-sde-gbm we can answer the question of the introduction: how much will the investment typically be worth? For each $t$ the exponent $\big(\mu - \tfrac12\sigma^2\big)t + \sigma W(t)$ is normally distributed. A random variable whose logarithm is normal is called *log-normal*, and its statistics follow from the fact that
 $$
 \mathbb{E}\big[e^{sZ}\big] = e^{s^2/2}
 $$
@@ -655,19 +708,25 @@ for a standard normal $Z$ and any number $s$.
 
 ::: {#exr-sde-gbm-moments}
 ## Mean and median
-Let $X(t) = x_0 \exp\!\big((\mu - \tfrac12\sigma^2)\,t + \sigma\,W(t)\big)$ with $x_0 > 0$ and $\sigma > 0$, where $W$ is a Brownian motion. Write $\Phi$ for the distribution function of a standard normal.
+Let $X(t) = x_0 \exp\!\big((\mu - \tfrac12\sigma^2)\,t + \sigma\,W(t)\big)$ with $x_0 > 0$ and $\sigma > 0$, where $W$ is a Brownian motion.
 
-a. Show that $\mathbb{E}[X(t)] = x_0\,e^{\mu t}$. What has the noise done to the mean?
-b. Derive (a) a second way: take expectations in the integral equation $X(t) = x_0 + \int_0^t \mu X(s)\,ds + \int_0^t \sigma X(s)\,dW(s)$, and solve the differential equation you get for $m(t) = \mathbb{E}[X(t)]$.
-c. Find the median of $X(t)$. Why is the median of $e^Y$ the exponential of the median of $Y$, while the mean of $e^Y$ is not the exponential of the mean of $Y$? Which of the two is larger?
-d. Find $P\big(X(t) < x_0\big)$ and $P\big(X(t) > \mathbb{E}[X(t)]\big)$ in terms of $\Phi$.
-e. Evaluate (a), (c) and (d) for the opening question: $\mu = 1$, $\sigma = 2$, $t = 5$, $x_0 = 1$.
-f. Suppose $\mu < \tfrac12\sigma^2$. Show that $P\big(X(t) < \varepsilon\big) \to 1$ as $t \to \infty$ for every $\varepsilon > 0$. What does $\mathbb{E}[X(t)]$ do in the meantime if $\mu > 0$?
+a. Find $\mathbb{E}[X(t)]$. How does it depend on $\sigma$?
+b. Find the median of $X(t)$. Is it larger or smaller than the mean?
+c. Evaluate the mean and the median for the investment of the introduction, with $\mu = 1$, $\sigma = 2$, $t = 5$ and $x_0 = 1$.
 :::
 
-You should find that the noise does not change the mean at all: $\mathbb{E}[X(t)] = x_0\,e^{\mu t}$, the solution of the equation without noise. But the median is $x_0\,e^{(\mu - \sigma^2/2)t}$, which is smaller, and when $\mu < \tfrac12\sigma^2$ it decays to zero. In the opening question the mean is $e^5 \approx 148$ and the median is $e^{-5} \approx 0.0067$. Both statements of the opening paragraph are true because the mean and the typical value are very different things here: only 1.3% of the paths end above the mean! We have met this before. The exponential is convex, so the mean of $e^Y$ is larger than $e^{\mathbb{E}[Y]}$, just as the mean of $1/\hat p$ was larger than $1/\mathbb{E}[\hat p]$ for [Buffon's needle](../estimating-pi/#sec-buffon-estimator). There the effect was a small bias. Here it grows exponentially in time.
+We have seen such a gap before. The exponential function is convex, so the mean of $e^Y$ is larger than $e^{\mathbb{E}[Y]}$, just as the mean of $1/\hat p$ was larger than $1/\mathbb{E}[\hat p]$ for [Buffon's needle](../estimating-pi/#sec-buffon-estimator). There the effect was a small bias. Here the ratio of the mean to the median grows exponentially in time. What does this say about the chances of our investment?
 
-The app below draws paths of geometric Brownian motion on $[0, 5]$ from the formula, with $x_0 = 1$. The vertical axis is logarithmic, so the noiseless solution $e^{\mu t}$ is a straight line. The readouts are computed from the values $X(5)$ of $M$ paths, of which the chart shows the first 30.
+::: {#exr-sde-gbm-chances}
+## Gains and losses
+Let $X(t) = x_0 \exp\!\big((\mu - \tfrac12\sigma^2)\,t + \sigma\,W(t)\big)$ with $x_0 > 0$ and $\sigma > 0$. Write $\Phi$ for the distribution function of a standard normal.
+
+a. Find the probability $P\big(X(t) < x_0\big)$ of a loss and the probability $P\big(X(t) > \mathbb{E}[X(t)]\big)$ of doing better than the mean, in terms of $\Phi$.
+b. Evaluate both for $\mu = 1$, $\sigma = 2$ and $t = 5$.
+c. Suppose $0 < \mu < \tfrac12\sigma^2$. Show that $P\big(X(t) < \varepsilon\big) \to 1$ as $t \to \infty$ for every $\varepsilon > 0$. What does $\mathbb{E}[X(t)]$ do at the same time?
+:::
+
+The app below draws paths of geometric Brownian motion on $[0, 5]$, with $x_0 = 1$, on a logarithmic vertical axis. The readouts are computed from the values $X(5)$ of $M$ paths, of which the chart shows the first 30.
 
 
 ```{ojs}
@@ -863,25 +922,42 @@ gbmUrlSync = VM.ui.syncUrlParams({
 ```
 
 
-The app estimates the mean of $X(5)$ in the usual Monte Carlo way, by the average of $M$ independent samples, and reports the usual standard error. In the opening question this goes badly wrong.
+The app estimates the mean of $X(5)$ in the usual Monte Carlo way, by the average of $M$ independent samples, and reports the usual standard error. How well does this work for our investment?
 
 ::: {#exr-sde-gbm-mc}
-## A confident wrong answer
+## Estimating the mean
 Let $X(T) = \exp\!\big((\mu - \tfrac12\sigma^2)\,T + \sigma\,W(T)\big)$ be geometric Brownian motion started at $x_0 = 1$. We estimate $\mathbb{E}[X(T)]$ by the average $\bar X_M$ of $M$ independent samples of $X(T)$.
 
 a. Show that $\text{Var}(X(T)) = e^{2\mu T}\big(e^{\sigma^2 T} - 1\big)$, and find the relative standard error $\text{SE}(\bar X_M)/\mathbb{E}[X(T)]$.
 b. Evaluate the relative standard error for $\mu = 1$, $\sigma = 2$, $T = 5$ and $M = 1000$. How many samples would bring it down to 10%?
-c. Set [the app](#gbm-app) to $\mu = 1$, $\sigma = 2$ and $M = 1000$. Compare *Mean of X(5)* with the true mean from @exr-sde-gbm-moments (e). How many of the reported standard errors apart are they? Click *Draw new paths* several times, and then try $M = 10{,}000$.
-d. Which samples make up the mean? Complete the square to show that $e^{sz}\,\varphi(z) = e^{s^2/2}\,\varphi(z - s)$, where $\varphi$ is the standard normal density. Conclude that $\mathbb{E}[e^{sZ}]$ is made up of the values of $Z$ within a few units of $s$. Here $s = \sigma\sqrt T \approx 4.47$. How many of 1000 samples do you expect to have $Z > s - 1$?
-e. In the app, which two readouts can be trusted at $M = 1000$? Why are they easy?
+c. Set [the app](?gbm_mu=1&gbm_sigma=2&gbm_m=1000#gbm-app) to $\mu = 1$, $\sigma = 2$ and $M = 1000$. How many of the reported standard errors lie between *Mean of X(5)* and the true mean from @exr-sde-gbm-moments (c)? Click *Draw new paths* several times, and then try $M = 10{,}000$.
 :::
 
-You should find that the relative standard error is about 700 at $M = 1000$, and that it takes about $5 \times 10^{10}$ samples to bring it down to 10%. On the app's first sample the mean comes out near 13 with a reported standard error near 5, so the true value $148.4$ is 27 standard errors away! The reason is in part (d): the mean is carried by paths whose Brownian motion ends about $4.5$ standard deviations above zero, and a sample of 1000 paths contains none of them. The sample therefore knows nothing about the part of the distribution that matters, and its standard deviation, which is estimated from the same sample, is far too small as well. We saw the same failure with [the ball in the cube](../estimating-integrals/#sec-int-ball), where a sample with no hits reported an error of zero. The remedy is also the same: sample the rare paths on purpose and correct for it, which is the idea of [importance sampling](../importance-sampling/).
+The reported standard error is usually far smaller than the true one from (b), so nothing in the app's output warns us that the estimate is poor. What goes wrong? Let us find out which samples make up the mean. Since $W(T)$ has the same distribution as $\sqrt T\,Z$ for a standard normal $Z$, we can write
+$$
+X(T) = e^{(\mu - \sigma^2/2)T}\,e^{sZ}, \qquad s = \sigma\sqrt T,
+$$
+so the question is which values of $Z$ make up the mean of $e^{sZ}$.
+
+::: {#exr-sde-gbm-tail}
+## Which samples make up the mean?
+Let $Z$ be standard normal with density $\varphi$, and let $s > 0$.
+
+a. Complete the square to show that $e^{sz}\,\varphi(z) = e^{s^2/2}\,\varphi(z - s)$.
+b. Use (a) to show that the values of $Z$ above $s - 1$ contribute the fraction
+$$
+\frac{1}{\mathbb{E}[e^{sZ}]}\int_{s-1}^{\infty} e^{sz}\,\varphi(z)\,dz = P(Z > -1) \approx 84\%
+$$
+of the mean of $e^{sZ}$.
+c. For $\sigma = 2$ and $T = 5$ we have $s = \sigma\sqrt T \approx 4.47$. How many of 1000 samples of $Z$ do you expect to lie above $s - 1$?
+:::
+
+So most of the mean comes from very rare paths, and a sample of 1000 paths usually contains none of them. The standard deviation is estimated from the same sample, so it is too small as well. We saw the same failure with [the ball in the cube](../estimating-integrals/#sec-int-ball), where a sample with no hits reported an error of zero. The remedy is also the same: sample the rare paths on purpose and correct for it, which is the idea of [importance sampling](../importance-sampling/).
 
 
 ## The Euler–Maruyama method {#sec-sde-em}
 
-Geometric Brownian motion is an exception. Most stochastic differential equations have no formula for their solution, and we have to approximate them. We already know how: in @exr-sde-gbm-steps we froze the integrands of the integral equation at the left end of each step. Doing this for a general equation gives the noisy Euler method that we guessed in [the first section](#sec-sde-noise).
+Geometric Brownian motion is an exception. Most stochastic differential equations have no formula for their solution, and we have to approximate it. We already know how: in @exr-sde-gbm-steps we kept the integrands of the integral equation fixed at their values at the left end of each step. Doing this for a general equation gives the noisy Euler method that we guessed in [the first section](#sec-sde-noise).
 
 ::: {#def-sde-em}
 ## The Euler–Maruyama method
@@ -892,9 +968,9 @@ $$
 where $t_n = n\,\Delta t$ and $Z_0, Z_1, \ldots$ are independent standard normal random variables.
 :::
 
-The method goes back to [@maruyama1955]. Each step costs one normal random number, and nothing in it needs a formula for the solution. Notice that it evaluates $b$ at the left end of the step, so it approximates the Itô integral and not some other one.
+The method goes back to [@maruyama1955]. Each step costs one normal random number, and we never need a formula for the solution. Notice that the method evaluates $b$ at the left end of the step, as the Itô integral does.
 
-For geometric Brownian motion we can watch the method at work, because we can compute the exact solution *for the same Brownian path*: the exact solution uses the values $W(t_n)$, and the Euler–Maruyama method uses their increments. The app below does this for $dX = X\,dt + \sigma X\,dW$ on $[0, 1]$ with $X(0) = 1$. The Brownian path is drawn on a fine grid of $1024$ steps, and the method sees it only at the $N$ times of its own grid.
+For geometric Brownian motion we can compare the method with the exact solution *for the same Brownian path*: the exact solution uses the values $W(t_n)$, and the Euler–Maruyama method uses their increments. The app below does this for $dX = X\,dt + \sigma X\,dW$ on $[0, 1]$ with $X(0) = 1$. The Brownian path is drawn on a fine grid of $1024$ steps, and the method uses only its values at the $N$ steps of its own grid.
 
 
 ```{ojs}
@@ -1055,17 +1131,17 @@ emUrlSync = VM.ui.syncUrlParams({em_seed: [emSeed, emDefaultSeed], em_k: [emK, e
 
 ::: {#exr-sde-em-app}
 ## One path at a time
-a. In [the app](#em-app), set *Noise* to $\sigma = 0$. Which method is this now? Note *|error|* at $k = 4, 5, 6, 7$. By what factor does it shrink at each step, and does this agree with @exr-sde-euler (c)?
-b. Set *Noise* to $\sigma = 1$ and note *|error|* at $k = 4, 6, 8, 10$. Does the error still shrink steadily? Click *Draw a new path* and repeat.
-c. Why is the error on a single path not a good measure of the accuracy of the method?
+
+a. In [the app](#em-app), set *Noise* to $\sigma = 0$. Which method is this now? Note *|error|* at $k = 4, 5, 6, 7$. By what factor does it shrink each time, and does this agree with @exr-sde-euler (c)?
+b. Set *Noise* to $\sigma = 1$ and note *|error|* at $k = 4, 6, 8, 10$. Does the error shrink every time? Click *Draw a new path* and repeat.
 :::
 
-You should find that without noise the error halves each time the number of steps doubles, as it must for Euler's method. With noise the picture is much less clear. The error on one path jumps around as the grid is refined, and can even grow, because the error is now a random variable. To say how accurate the method is, we have to say something about its distribution.
+With noise, the error on a path is a random variable. It can even grow when we refine the grid. So a single path does not tell us how accurate the method is, and we have to say something about the distribution of the error.
 
 
 ## Strong and weak errors {#sec-sde-errors}
 
-There are two quite different things we might want from a simulation. We might want the simulated path to stay close to the true path driven by the same noise, as in the app above. Or we might only care about statistics of the solution, such as the mean of $X(T)$ or the probability that it exceeds some level, in which case the simulated values only need to have nearly the right *distribution*. Each of these gives its own notion of error.
+There are two different things we might want from a simulation. We might want the simulated path to stay close to the true path driven by the same noise, as in the app above. Or we might only care about statistics of the solution, such as the mean of $X(T)$ or the probability that it exceeds some level. Then the simulated values only need to have nearly the right *distribution*. Each of these gives its own notion of error.
 
 ::: {#def-sde-strong}
 ## Strong error
@@ -1085,7 +1161,9 @@ $$
 and the method has *weak order* $q$ if for every smooth $g$ that grows at most polynomially $e_{\text{weak}}(\Delta t) \le C_g\,\Delta t^{\,q}$, for a constant $C_g$ that does not depend on $\Delta t$.
 :::
 
-The strong error is the root mean square distance between the two random variables, and it needs them to live on the same Brownian path. The weak error compares two numbers, and it sees $X_N$ and $X(T)$ only through their distributions. Many books define the strong error as $\mathbb{E}|X_N - X(T)|$ instead, which is no larger than ours and has the same order for the methods of this chapter.
+The strong error is the root mean square distance between the two random variables, so they have to be computed from the same Brownian path. The weak error compares two numbers, and it depends on $X_N$ and $X(T)$ only through their distributions. Many books define the strong error as $\mathbb{E}|X_N - X(T)|$ instead, which is no larger than ours and has the same order for the methods of this chapter.
+
+How are the two errors related?
 
 ::: {#exr-sde-strong-weak}
 ## Strong and weak
@@ -1093,11 +1171,10 @@ Let $X(T)$ and $X_N$ be as in @def-sde-strong and @def-sde-weak.
 
 a. Show that $\big|\mathbb{E}[X_N] - \mathbb{E}[X(T)]\big| \le \mathbb{E}\big|X_N - X(T)\big| \le e_{\text{strong}}(\Delta t)$. So for $g(x) = x$ the weak error is at most the strong error.
 b. Extend (a) to any $g$ with $|g(x) - g(y)| \le L\,|x - y|$.
-c. Use Chebyshev's inequality to bound $P\big(|X_N - X(T)| > \delta\big)$ in terms of the strong error.
-d. Let $\widetilde W$ be a Brownian motion independent of $W$. As an approximation of $W(T)$, the value $\widetilde W(T)$ is useless path by path. Find its weak error and its strong error.
+c. Let $\widetilde W$ be a Brownian motion independent of $W$, and suppose we use $\widetilde W(T)$ as an approximation of $W(T)$. Find its weak error for a function $g$, and its strong error.
 :::
 
-You should find that a small strong error forces a small weak error for every such $g$, but not the other way around: in (d) the weak error is zero for every $g$, while the strong error is $\sqrt{2T}$. So a method cannot be much worse in the weak sense than in the strong sense, and it may well be better.
+So for the functions $g$ in (b) a small strong error forces a small weak error, but not the other way around. A method may well have a higher order in the weak sense than in the strong sense.
 
 ### The weak error of the mean {#sec-sde-weak-mean}
 
@@ -1108,20 +1185,29 @@ $$
 and expectations of products of independent factors are easy to compute. So here we can find weak errors exactly, with no simulation at all.
 
 ::: {#exr-sde-em-mean}
-## The mean follows Euler's method
+## The mean of the approximation
 Let $X_0, X_1, \ldots, X_N$ be the Euler–Maruyama approximations (@def-sde-em) of $dX = \mu X\,dt + \sigma X\,dW$, $X(0) = 1$, on $[0, T]$ with step $\Delta t = T/N$.
 
 a. Show that $\mathbb{E}[X_{n+1}] = (1 + \mu\,\Delta t)\,\mathbb{E}[X_n]$. Where do you use that $\Delta W_n$ is independent of $X_n$?
 b. Conclude that $\mathbb{E}[X_N] = (1 + \mu\,\Delta t)^N$. Which method, applied to which equation, produces these numbers?
 c. Use @exr-sde-euler (b) to find the leading term of the weak error $\big|\mathbb{E}[X_N] - e^{\mu T}\big|$. Evaluate it for $\mu = 1$, $T = 1$ and $N = 100$.
-d. Show that $\mathbb{E}[X_{n+1}^2] = \big((1 + \mu\,\Delta t)^2 + \sigma^2\,\Delta t\big)\,\mathbb{E}[X_n^2]$. The exact solution has $\mathbb{E}[X(T)^2] = e^{(2\mu + \sigma^2)T}$. Expand the logarithm of the factor to show that the weak error for $g(x) = x^2$ is also of order $\Delta t$.
 :::
 
-You should find that the mean of the Euler–Maruyama approximation is exactly Euler's method for the noiseless equation $dm/dt = \mu m$, so that the weak error of the mean is $\tfrac12\mu^2\,T\,e^{\mu T}\,\Delta t$ to leading order, about $0.0136$ in part (c). The weak order is 1, the same as for Euler's method without noise.
+Is the order the same for other functions $g$? Let us try $g(x) = x^2$.
+
+::: {#exr-sde-em-second}
+## The second moment
+Let $X_0, X_1, \ldots, X_N$ be as in @exr-sde-em-mean. The exact solution has $\mathbb{E}[X(T)^2] = e^{(2\mu + \sigma^2)T}$.
+
+a. Show that $\mathbb{E}[X_{n+1}^2] = \big((1 + \mu\,\Delta t)^2 + \sigma^2\,\Delta t\big)\,\mathbb{E}[X_n^2]$, and find $\mathbb{E}[X_N^2]$.
+b. Expand the logarithm of the factor in (a) to second order in $\Delta t$. Conclude that the weak error for $g(x) = x^2$ is of order $\Delta t$.
+:::
+
+So for both functions the weak error is of order $\Delta t$, just like the error of Euler's method without noise.
 
 ### One step of the method {#sec-sde-local}
 
-What about the strong error? In @exr-sde-euler (d) we understood the error of Euler's method by looking at a single step. Let us do the same here. Over one step the exact solution of geometric Brownian motion is multiplied by
+What about the strong error? In @exr-sde-euler-local we understood the error of Euler's method by looking at a single step. Let us do the same here. Over one step the exact solution of geometric Brownian motion is multiplied by
 $$
 G = \exp\!\Big(\big(\mu - \tfrac12\sigma^2\big)\,\Delta t + \sigma\,\Delta W\Big),
 $$
@@ -1135,33 +1221,47 @@ a. Expand the exponential to second order in its exponent. Keeping every term of
 $$
 G = F + \tfrac12\sigma^2\big((\Delta W)^2 - \Delta t\big) + O(\Delta t^{3/2}).
 $$
-b. Let $D = \tfrac12\sigma^2\big((\Delta W)^2 - \Delta t\big)$ be the leading term of the one-step error. Find its mean and its standard deviation. Compare its size with the one-step error $\Delta t^2$ of Euler's method without noise.
-c. The one-step errors of the $N$ steps are independent and have mean zero. How large is a sum of $N = T/\Delta t$ independent mean-zero terms, each of size $\Delta t$? Compare with @exr-sde-euler (d). What strong order does this suggest?
-d. Why does the same reasoning not apply to the weak error? What does the mean of $D$ tell you?
+b. Let $D = \tfrac12\sigma^2\big((\Delta W)^2 - \Delta t\big)$ be the leading term of the one-step error. Find its mean and its standard deviation.
 :::
 
-You should find that the one-step error is $D = \tfrac12\sigma^2\big((\Delta W)^2 - \Delta t\big)$, with mean $0$ and standard deviation $\sigma^2\,\Delta t/\sqrt2$. This is much larger than the $\Delta t^2$ of Euler's method: it is exactly the error we make by replacing $(\Delta W)^2$ with $\Delta t$ within a single step, which is only justified in a sum over many steps. On the other hand these errors have random signs. So $N$ of them add up like the kicks of @exr-sde-scaling, to about $\sqrt N\,\Delta t = \sqrt{T\,\Delta t}$, and not like the errors of Euler's method, which all push the same way. This suggests strong order $\tfrac12$. And because the errors have mean zero, they cancel in expectation, which is why the weak order stays at 1. Both statements are true in general.
+So a typical one-step error is of size $\Delta t$. This is much larger than the $\Delta t^2$ of Euler's method without noise, but its sign is random. What do $N$ such errors add up to?
+
+::: {#exr-sde-accumulate}
+## Adding up the one-step errors
+Let $F$, $G$ and $D$ be as in @exr-sde-local, and let $N = T/\Delta t$. To keep things simple, we ignore that the error of each step is multiplied by the factors of the later steps.
+
+a. Find the standard deviation of a sum of $N$ independent copies of $D$. What strong order does this suggest?
+b. Show that $\mathbb{E}[G] - \mathbb{E}[F] = \tfrac12\mu^2\,\Delta t^2 + O(\Delta t^3)$. How large is a sum of $N$ such differences? What weak order does this suggest?
+:::
+
+Both suggestions turn out to be right, and not only for geometric Brownian motion.
 
 ::: {#thm-sde-em-order}
 ## Order of the Euler–Maruyama method
 Suppose the coefficients $a$ and $b$ of $dX = a(X)\,dt + b(X)\,dW$ are sufficiently smooth and their derivatives are bounded. Then on a fixed interval $[0, T]$ the Euler–Maruyama method has strong order $\tfrac12$ and weak order $1$.
 :::
 
-Precise conditions and proofs are in [@kloeden1992]; [@higham2001] is a short introduction with code. Notice how different this is from the noiseless case. To gain one decimal place *on each path* we need not ten but a hundred times as many steps.
+Precise conditions and proofs are in [@kloeden1992]; [@higham2001] is a short introduction with code. Notice how different this is from the noiseless case. To make the strong error ten times smaller we need not ten but a hundred times as many steps.
 
-For geometric Brownian motion we do not have to take the theorem on trust, since the product structure gives the strong error in closed form as well.
+For geometric Brownian motion the strong error can also be computed exactly. With $X(0) = 1$, both $X_N$ and $X(T)$ are products of $N$ independent factors, one for each step, with the distributions of $F$ and $G$ above. Expanding the square of their difference and taking expectations gives the following formula.
 
-::: {#exr-sde-strong-exact}
+::: {#prp-sde-strong-exact}
 ## The strong error in closed form
-Let $F$ and $G$ be the one-step factors of @exr-sde-local, so that with $X(0) = 1$ and independent copies $(F_i, G_i)$ of $(F, G)$, one for each step, $X_N = \prod_i F_i$ and $X(T) = \prod_i G_i$.
-
-a. Show that $\mathbb{E}\big[(X_N - X(T))^2\big] = A^N - 2B^N + C^N$, where $A = \mathbb{E}[F^2]$, $B = \mathbb{E}[FG]$ and $C = \mathbb{E}[G^2]$.
-b. Compute $A$ and $C$.
-c. Compute $B = e^{\mu \Delta t}\big(1 + (\mu + \sigma^2)\,\Delta t\big)$, using $\mathbb{E}\big[e^{\sigma \Delta W}\big] = e^{\sigma^2 \Delta t/2}$ and $\mathbb{E}\big[\Delta W\,e^{\sigma \Delta W}\big] = \sigma\,\Delta t\,e^{\sigma^2 \Delta t/2}$.
-d. Take $\mu = \sigma = T = 1$. Evaluate the strong error at $N = 100$ and at $N = 400$ with a calculator or a few lines of code. By what factor does it shrink?
+For $dX = \mu X\,dt + \sigma X\,dW$ with $X(0) = 1$, the strong error of the Euler–Maruyama method with $N$ steps of length $\Delta t = T/N$ is
+$$
+e_{\text{strong}}(\Delta t) = \sqrt{A^N - 2B^N + C^N},
+$$
+where
+$$
+\begin{aligned}
+A &= \mathbb{E}[F^2] = (1 + \mu\,\Delta t)^2 + \sigma^2\,\Delta t, \\
+B &= \mathbb{E}[FG] = e^{\mu \Delta t}\,\big(1 + (\mu + \sigma^2)\,\Delta t\big), \\
+C &= \mathbb{E}[G^2] = e^{(2\mu + \sigma^2)\,\Delta t}.
+\end{aligned}
+$$
 :::
 
-You should find a strong error of about $0.325$ at $N = 100$ and $0.160$ at $N = 400$: four times the work for half the error. @fig-sde-orders shows both errors for $dX = X\,dt + \sigma X\,dW$ on $[0, 1]$. The strong error is measured twice, by simulating 1000 paths and from the formula of @exr-sde-strong-exact, and the weak error of the mean comes from @exr-sde-em-mean. Move the slider to change the strength of the noise.
+@fig-sde-orders shows both errors for $dX = X\,dt + \sigma X\,dW$ on $[0, 1]$. The strong error is drawn twice, from a simulation of 1000 paths and from the formula of @prp-sde-strong-exact, and the weak error of the mean comes from @exr-sde-em-mean. Move the slider to change the strength of the noise.
 
 <div class="ojs-panel ojs-grid">
 
@@ -1183,8 +1283,7 @@ sdeOrderSigmaPaused = sdePaused(viewof sdeOrderSigma)
 ```{ojs}
 //| output: false
 // 1000 Brownian paths on [0, 1] on the finest grid, drawn once with a fixed
-// seed and shared by the two error figures: every N and every sigma is run on
-// the same paths.
+// seed: every N and every sigma is run on the same paths.
 sdeWalks = brownianPaths(sdeGaussian(5), 1, 1024, 1000).paths
 ```
 
@@ -1194,8 +1293,8 @@ sdeOrderErrors = gbmStrongErrors(sdeWalks, 1, 1, sdeOrderSigmaPaused, sdeCounts)
 sdeOrderSeries = {
   const weak = emWeakErrors(1, 1, sdeCounts)
   return [
-    {label: "Strong error, 1000 paths", color: chartColors.fn, kind: "band", points: sdeOrderErrors.em},
-    {label: "Strong error, formula", color: chartColors.ink, kind: "dashed", points: strongRmsPoints("em", 1, sdeOrderSigmaPaused, 1, sdeCounts)},
+    {label: "Strong error, 1000 paths", color: chartColors.fn, kind: "band", points: sdeOrderErrors},
+    {label: "Strong error, formula", color: chartColors.ink, kind: "dashed", points: strongRmsPoints(1, sdeOrderSigmaPaused, 1, sdeCounts)},
     {label: "Weak error of the mean", color: chartColors.warn, kind: "scatter", points: weak, fit: sdeOrderFit(weak).fit}
   ]
 }
@@ -1228,75 +1327,21 @@ Strong and weak errors of the Euler–Maruyama method for $dX = X\,dt + \sigma X
 
 ::: {#exr-sde-orders-figure}
 ## Reading the orders
+
 a. In @fig-sde-orders, compare the three fitted orders at $\sigma = 1$ with @thm-sde-em-order.
-b. Set the slider to $\sigma = 0$. What happens to the strong order, and why? Why does the band disappear?
-c. Set the slider to $\sigma = 0.5$. The fitted strong order is now between $\tfrac12$ and $1$. Explain this with the two kinds of one-step error: the $\Delta t^2$ of @exr-sde-euler (d) and the $D$ of @exr-sde-local (b). Which one wins as $N \to \infty$?
-d. The weak error does not move with the slider. Why not?
+b. Set the slider to $\sigma = 0$. What is the strong order now, and why?
+c. Set the slider to $\sigma = 0.5$. The fitted strong order is now between $\tfrac12$ and $1$. Explain this with the two kinds of one-step error: the $\Delta t^2$ of @exr-sde-euler-local (a) and the $D$ of @exr-sde-local (b). Which of the two dominates the total error as $N \to \infty$?
+d. Use @exr-sde-em-mean (b) to explain why the weak error does not move with the slider.
 :::
 
-### The Milstein method {#sec-sde-milstein}
-
-Can we do better than strong order $\tfrac12$? @exr-sde-local tells us exactly what the Euler–Maruyama method gets wrong in each step: it leaves out $\tfrac12\sigma^2 X\big((\Delta W)^2 - \Delta t\big)$. Since we know $\Delta W$, nothing stops us from putting this term back. For a general equation the missing term is found in the same way, and the result is the following method.
-
-::: {#def-sde-milstein}
+::: {#rem-sde-milstein .remark}
 ## The Milstein method
-With the notation of @def-sde-em, and $b'$ the derivative of $b$ with respect to $x$, set $X_0 = x_0$ and
+Can we do better than strong order $\tfrac12$? For geometric Brownian motion, @exr-sde-local tells us what the Euler–Maruyama method leaves out in each step, to leading order, and we can simply put this term back. For a general equation the corresponding step is
 $$
-X_{n+1} = X_n + a(X_n, t_n)\,\Delta t + b(X_n, t_n)\,\Delta W_n + \tfrac12\,b(X_n, t_n)\,b'(X_n, t_n)\,\big((\Delta W_n)^2 - \Delta t\big).
+X_{n+1} = X_n + a\,\Delta t + b\,\Delta W_n + \tfrac12\,b\,b'\,\big((\Delta W_n)^2 - \Delta t\big),
 $$
+where $a$, $b$ and the derivative $b'$ of $b$ with respect to $x$ are evaluated at $(X_n, t_n)$. This is the *Milstein method*. For smooth enough $a$ and $b$ it has strong order $1$, like Euler's method without noise [@kloeden1992]. The new term has mean zero, and the weak order is still $1$.
 :::
-
-::: {#exr-sde-milstein}
-## The missing term
-a. Write out the Milstein step for $dX = \mu X\,dt + \sigma X\,dW$, and check that the term it adds to the Euler–Maruyama step is the one-step error $X_n D$ of @exr-sde-local (b).
-b. Where does the new term come from in general? Over one step the solution moves by about $X(s) - X_n \approx b(X_n)\,\big(W(s) - W(t_n)\big)$, so $b(X(s)) \approx b(X_n) + b'(X_n)\,b(X_n)\,\big(W(s) - W(t_n)\big)$. Substitute this into $\int_{t_n}^{t_{n+1}} b(X(s))\,dW(s)$ and use @exr-sde-ito-sum (b), applied to the step $[t_n, t_{n+1}]$, to recover the Milstein step.
-c. For which equations do the Milstein and Euler–Maruyama methods coincide? What does this say about the strong order of the Euler–Maruyama method for them?
-d. What is the mean of the term that Milstein adds? What do you expect of its weak order?
-:::
-
-::: {#thm-sde-milstein-order}
-## Order of the Milstein method
-Under smoothness conditions on $a$ and $b$ like those of @thm-sde-em-order, the Milstein method has strong order $1$ and weak order $1$.
-:::
-
-Again the conditions and the proof are in [@kloeden1992]. So the Milstein method restores the strong order of Euler's method, at the price of one derivative of $b$. Notice what it does not do: the term it adds has mean zero, so the weak order is no better than before. When $b$ does not depend on $x$ at all, as in the noisy Euler method of [the first section](#sec-sde-noise), the new term vanishes and the Euler–Maruyama method already has strong order 1. @fig-sde-milstein compares the two methods on the same 1000 Brownian paths.
-
-```{ojs}
-//| output: false
-sdeMilsteinErrors = gbmStrongErrors(sdeWalks, 1, 1, 1, sdeCounts)
-sdeMilsteinSeries = [
-  {label: "Euler–Maruyama", color: chartColors.fn, kind: "band", points: sdeMilsteinErrors.em},
-  {label: "Milstein", color: chartColors.ok, kind: "band", points: sdeMilsteinErrors.milstein}
-]
-```
-
-:::: {#fig-sde-milstein}
-
-<div class="ojs-chart-block ojs-svg-block">
-
-```{ojs}
-VM.plotting.convergencePlot(Plot, {series: sdeMilsteinSeries,
-  references: [{label: "N⁻¹ᐟ²", order: 0.5, at: 5}, {label: "N⁻¹", order: 1, at: 5}], width,
-  x: {domain: [4, 1024], label: "Steps (N)"}, y: {domain: [1e-4, 10], label: "strong error at T = 1"}})
-```
-
-```{ojs}
-{
-  const last = sdeCounts.length - 1
-  return VM.ui.statRow([
-    sdeOrderStat("Euler–Maruyama", sdeMilsteinSeries[0].points),
-    sdeOrderStat("Milstein", sdeMilsteinSeries[1].points),
-    {label: "Error ratio", value: (sdeMilsteinErrors.em[last].error / sdeMilsteinErrors.milstein[last].error).toFixed(1),
-      title: "strong error of Euler–Maruyama divided by strong error of Milstein, at N = 1024"}
-  ])
-}
-```
-
-</div>
-
-Strong errors of the two methods for $dX = X\,dt + X\,dW$ at $T = 1$, over 1000 paths.
-
-::::
 
 
 ## The cost of an expectation {#sec-sde-cost}
@@ -1305,31 +1350,39 @@ Most of the time we simulate a stochastic differential equation in order to esti
 $$
 \hat\theta = \frac1M \sum_{m=1}^{M} g\big(X_N^{(m)}\big),
 $$
-the average over $M$ independent simulated paths of $N$ steps each. This estimator has *two* sources of error. The paths are random, which gives it a variance of the form $v/M$, as for every Monte Carlo estimator. And the paths are not paths of the true solution, which gives it a bias: $\mathbb{E}[\hat\theta] = \mathbb{E}[g(X_N)]$ differs from $\theta$ by the weak error, which is about $c/N$ for a method of weak order 1. No number of paths will remove the bias, and no number of steps will remove the variance. As for [Buffon's needle](../estimating-pi/#sec-buffon-estimator), the right measure of the total error is the mean squared error,
+the average over $M$ independent simulated paths of $N$ steps each. This estimator has *two* sources of error. The paths are random, which gives it a variance of the form $v/M$, as for every average of independent samples. And the paths are not paths of the true solution, which gives it a bias: $\mathbb{E}[\hat\theta] = \mathbb{E}[g(X_N)]$ differs from $\theta$ by the weak error, which is about $c/N$ for a method of weak order 1. More paths do not reduce the bias, and more steps do not reduce the variance. As for [Buffon's needle](../estimating-pi/#sec-buffon-estimator), the right measure of the total error is the mean squared error,
 $$
 \text{MSE}(\hat\theta) = \text{Bias}(\hat\theta)^2 + \text{Var}(\hat\theta).
 $$
-The work is the number of normal random numbers we draw, $K = MN$. How should we divide it between paths and steps?
+The work is the number of normal random numbers we draw, $K = MN$. How much work does a given accuracy cost?
 
 ::: {#exr-sde-cost}
 ## The price of a digit
 Suppose the estimator $\hat\theta$ built from $M$ paths of $N$ steps has bias $c/N$ and variance $v/M$, for constants $c, v > 0$, and costs $K = MN$.
 
 a. Write $\text{MSE}(\hat\theta)$ in terms of $c$, $v$, $N$ and $M$.
-b. To reach a root mean squared error of $\varepsilon$, both terms must be at most $\varepsilon^2$. How do $N$, $M$ and the cost $K$ have to grow as $\varepsilon \to 0$? How many times more work does one more correct decimal place cost? Compare with Euler's method for an ordinary differential equation, and with Monte Carlo when the samples are exact.
-c. Find the cheapest way to reach $\text{MSE} = \varepsilon^2$: minimize $MN$ subject to $c^2/N^2 + v/M = \varepsilon^2$. Show that at the optimum the variance is *twice* the squared bias.
-d. For $dX = X\,dt + X\,dW$, $X(0) = 1$, $T = 1$ and $g(x) = x$, @exr-sde-em-mean (c) gives $c = e/2$, and $v = \text{Var}(X(1)) = e^2(e - 1)$ to leading order. Find the optimal $N$ and $M$, and the cost, for $\varepsilon = 0.01$.
-e. Now fix the budget $K$ instead. Show that the mean squared error is smallest at $N = (2c^2K/v)^{1/3}$, and evaluate this for the equation in (d) with $K = 10^6$.
-f. Would the Milstein method lower the cost? What would a method of weak order 2 do to the exponent in (b)?
+b. To reach a root mean squared error of $\varepsilon$, both terms must be at most $\varepsilon^2$. How do $N$, $M$ and the cost $K$ have to grow as $\varepsilon \to 0$? How many times more work does one more correct decimal place cost?
+c. The [Milstein method](#rem-sde-milstein) also has weak order 1. Would it change your answer to (b)? How would $K$ grow for a method of weak order 2, whose bias is $c/N^2$?
 :::
 
-You should find that the cost grows like $\varepsilon^{-3}$: we need $N \propto 1/\varepsilon$ steps to control the bias and $M \propto 1/\varepsilon^2$ paths to control the variance. So one more correct decimal place costs a thousand times the work, compared with a hundred for ordinary Monte Carlo and ten for Euler's method. In part (d) the optimum is about $235$ steps and $190{,}000$ paths, or $4.5 \times 10^7$ normal random numbers, for two decimal places of the mean.
+So one more correct decimal place costs a thousand times the work, compared with a hundred for Monte Carlo with exact samples and ten for Euler's method.
 
 ::: {.callout-important title="Two errors, one budget"}
-An expectation computed by simulating a stochastic differential equation has a bias from the time step and a variance from the sampling. The work has to be divided between them, and the cost of a root mean squared error $\varepsilon$ is of order $\varepsilon^{-3}$.
+An expectation computed by simulating a stochastic differential equation has a bias from the time step and a variance from the sampling. With a method of weak order 1, a root mean squared error of $\varepsilon$ costs work of order $\varepsilon^{-3}$.
 :::
 
-For the equation of part (d) both the bias and the variance of $\hat\theta$ are known exactly, from @exr-sde-em-mean. @fig-sde-budget uses them to plot the root mean squared error against the number of steps, when the budget $K = MN$ is fixed. Move the slider to change the budget.
+In practice we often have a fixed budget $K$ of random numbers. How should we divide it between paths and steps?
+
+::: {#exr-sde-divide}
+## Dividing the budget
+Suppose $\hat\theta$ has bias $c/N$ and variance $v/M$, as in @exr-sde-cost, and that the budget $K = MN$ is fixed.
+
+a. Write $\text{MSE}(\hat\theta)$ as a function of $N$ alone, and show that it is smallest at $N = (2c^2K/v)^{1/3}$.
+b. Show that at this $N$ the variance is *twice* the squared bias.
+c. For $dX = X\,dt + X\,dW$, $X(0) = 1$, $T = 1$ and $g(x) = x$, @exr-sde-em-mean (c) gives $c = e/2$, and $v = \text{Var}(X(1)) = e^2(e - 1)$ to leading order. Find the best $N$ and $M$ for $K = 10^6$.
+:::
+
+For the equation in (c) both the bias and the variance of $\hat\theta$ are known exactly, from @exr-sde-em-mean and @exr-sde-em-second. @fig-sde-budget uses them to plot the root mean squared error against the number of steps for a fixed budget $K = MN$. Move the slider to change the budget.
 
 <div class="ojs-panel ojs-grid">
 
@@ -1402,14 +1455,10 @@ The error of the Euler–Maruyama estimate of $\mathbb{E}[X(1)]$ for $dX = X\,dt
 
 ::: {#exr-sde-budget-figure}
 ## Reading the budget
-a. In @fig-sde-budget with $K = 10^6$, read off the number of steps at which the RMS error is smallest, and compare with @exr-sde-cost (e).
-b. Where do the *Bias* and *Standard deviation* curves cross? Is the best $N$ to the left or to the right of the crossing, and why?
-c. By what factor does *Smallest RMS error* fall each time the budget grows by a factor of 100? What does @exr-sde-cost (b) predict?
-:::
 
-::: {#rem-sde-mlmc .remark}
-## Strong errors matter after all
-Since only the weak order enters the cost, it may seem that strong errors are of no practical interest. But the cost can be brought down from $\varepsilon^{-3}$ to nearly $\varepsilon^{-2}$, the cost of Monte Carlo with exact samples, by *multilevel Monte Carlo* [@giles2008]. Its idea is to simulate most paths on a coarse grid, and to correct the bias with a few pairs of paths on a coarse and a fine grid, driven by the same Brownian motion. The variance of the difference within a pair is small exactly when the two paths are close, that is, when the strong error is small. This is a control variate, one of the methods of [Variance reduction](../variance-reduction/), and how well it works is decided by the strong order.
+a. In @fig-sde-budget with $K = 10^6$, read off the number of steps at which the RMS error is smallest, and compare with @exr-sde-divide (c).
+b. At which $N$ do the *Bias* and *Standard deviation* curves cross? Is the best $N$ to the left or to the right of the crossing? Explain this with @exr-sde-divide (b).
+c. By what factor does *Smallest RMS error* fall each time the budget grows by a factor of 100? What does @exr-sde-cost (b) predict?
 :::
 
 
@@ -1417,12 +1466,12 @@ Since only the weak order enters the cost, it may seem that strong errors are of
 
 - In [Euler's method with noise](#sec-sde-noise) we asked how large a random kick should be for the noise to survive as the step shrinks, and found the square-root rule: over a time $\Delta t$, noise moves a path by about $\sqrt{\Delta t}$.
 - In [Brownian motion](#sec-sde-brownian) we described the limit of the sums of kicks by the properties of its increments, which also tell us how to sample it exactly on a grid.
-- In [Rough paths](#sec-sde-rough) we saw that a Brownian path has no derivative and infinite length, and that the sum of its squared increments over $[0, T]$ converges to $T$: $(dW)^2 = dt$.
-- In [Stochastic integrals](#sec-sde-integral) we saw that Riemann sums against a Brownian path depend on where the integrand is evaluated, chose the left end, and so gave a meaning to $dX = a\,dt + b\,dW$.
-- In [Geometric Brownian motion](#sec-sde-gbm) we solved an equation exactly and found the Itô correction $-\tfrac12\sigma^2 t$. It makes the [typical path](#sec-sde-typical) very different from the mean, and can make the sample mean a confident wrong answer.
-- In [The Euler–Maruyama method](#sec-sde-em) we simulated an equation by freezing its coefficients over each step, and saw that the error on a single path is itself random.
-- In [Strong and weak errors](#sec-sde-errors) we measured the error along paths and in distribution. One step of the method leaves out $\tfrac12 b\,b'\big((\Delta W)^2 - \Delta t\big)$, which has mean zero, so the Euler–Maruyama method has strong order $\tfrac12$ and weak order $1$. [The Milstein method](#sec-sde-milstein) puts the term back and has strong order $1$.
-- In [The cost of an expectation](#sec-sde-cost) we balanced the bias of the time step against the variance of the sampling, and found that an error of $\varepsilon$ costs $\varepsilon^{-3}$: a thousand times the work for each decimal place.
+- In [Rough paths](#sec-sde-rough) we saw that a Brownian path has no derivative, that the sum of its absolute increments grows without bound as the grid is refined, and that the sum of its squared increments over $[0, T]$ converges to $T$: $(dW)^2 = dt$.
+- In [Stochastic integrals](#sec-sde-integral) we saw that Riemann sums against a Brownian path depend on where the integrand is evaluated. We chose the left end, and this gave a meaning to $dX = a\,dt + b\,dW$.
+- In [Geometric Brownian motion](#sec-sde-gbm) we solved an equation exactly and found the Itô correction $-\tfrac12\sigma^2 t$. It makes [the median smaller than the mean](#sec-sde-typical), and when the volatility is large the sample mean can be far from the true mean without any warning.
+- In [The Euler–Maruyama method](#sec-sde-em) we simulated an equation by keeping its coefficients fixed over each step, and saw that the error on a single path is itself random.
+- In [Strong and weak errors](#sec-sde-errors) we measured the error along paths and in distribution. The one-step errors of the Euler–Maruyama method are of size $\Delta t$ with mean zero to leading order, and the method has strong order $\tfrac12$ and weak order $1$.
+- In [The cost of an expectation](#sec-sde-cost) we balanced the bias of the time step against the variance of the sampling, and found that an error of $\varepsilon$ costs work of order $\varepsilon^{-3}$: a thousand times the work for each decimal place.
 
 In this chapter we simulated a random process that we could watch. The next chapter, [Particle filters](../particle-filters/), asks how to follow one that we see only through noisy measurements.
 
