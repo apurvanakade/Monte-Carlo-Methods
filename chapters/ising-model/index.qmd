@@ -9,9 +9,15 @@ execute:
 This chapter is being rewritten in a question-first format and is currently being reviewed.
 :::
 
-Heat a piece of iron, and at 770 °C it abruptly stops being a magnet. Can a model as simple as a grid of arrows, each of which only tries to agree with its four neighbors, do the same? The *Ising model* is that grid, and what we ask of it is an average: on a $32 \times 32$ grid at temperature $T = 2$, how strongly magnetized is it? The average runs over all $2^{1024} \approx 10^{308}$ ways of setting the arrows, weighted by a distribution whose normalizing constant nobody can compute. Yet about a thousand sweeps of a Markov chain over the grid give the answer to two decimal places: the magnetization is $0.91$.
+In the last two chapters we built Markov chains, the [Gibbs sampler](../gibbs-sampling/) and the [Metropolis--Hastings](../metropolis-hastings/) chains, which sample from a distribution that we know only up to a constant. In this chapter we use them on a problem from physics for which they are really needed.
 
-In this chapter we set up the model, see why its averages cannot be computed by adding them up, and then sample it with the chains of the [Gibbs sampling](../gibbs-sampling/) and [Metropolis--Hastings](../metropolis-hastings/) chapters. We will find the temperature at which the magnet dies, see that our chains slow to a crawl exactly there, and end with an algorithm that gets around the problem by flipping whole clusters of arrows at once.
+When we heat a piece of iron, it abruptly stops being a magnet at 770 °C. Why does this happen at one particular temperature, and not little by little? The *Ising model* is a very simple model of a magnet: a grid of arrows, each pointing up or down, where neighboring arrows tend to point the same way. Does this model also lose its magnetization abruptly? And how strongly is a $32 \times 32$ grid magnetized at a given temperature? The answer is an average over all the ways of setting the arrows, and there are
+$$
+2^{32 \times 32} = 2^{1024} \approx 10^{308}
+$$
+of them.
+
+In this chapter we set up the model, see what can be computed exactly, and then sample it with our chains. At some temperatures the chains will turn out to be very slow, and we end with an algorithm that is designed to be faster.
 
 
 ```{ojs}
@@ -103,9 +109,9 @@ function isingSlowingFigure(series) {
 
 ## The model {#sec-ising-model}
 
-Think of a magnet as a grid of atoms, each of which is itself a tiny magnet that points either up or down. We call these tiny magnets *spins*. Neighboring spins prefer to point the same way, and heat jostles them at random. When the preference wins, most spins agree and their small fields add up: the material is a magnet. When the heat wins, the spins cancel one another and the material is not.
+Think of a magnet as a grid of atoms, each of which is itself a tiny magnet that points either up or down. We call these tiny magnets *spins*. Neighboring spins tend to point the same way, while heat flips them at random. At a low temperature most spins agree and their small fields add up, so the material is a magnet. At a high temperature the spins point up and down at random, their fields cancel, and the material is not a magnet.
 
-To make this precise, take an $L \times L$ grid with $n = L^2$ sites, and wrap it around, so that the top row is next to the bottom row and the left column is next to the right one. Every site then has exactly four *neighbors*, and no site is special. A *configuration* $\sigma$ assigns a spin $\sigma_x \in \{+1, -1\}$ to every site $x$. The *energy* of a configuration is
+To make this precise, take an $L \times L$ grid with $n = L^2$ sites, and wrap it around, so that the top row is next to the bottom row and the left column is next to the right one. Every site then has exactly four *neighbors*. A *configuration* $\sigma$ assigns a spin $\sigma_x \in \{+1, -1\}$ to every site $x$. The *energy* of a configuration is
 $$
 H(\sigma) = -\sum_{x \sim y} \sigma_x \sigma_y,
 $$
@@ -171,12 +177,19 @@ Take the $L \times L$ lattice with $n = L^2$ sites, wrapped around so that every
 a. How many pairs of neighboring sites are there?
 b. What is the smallest value of $H$, and which configurations attain it?
 c. Take $L$ even. What is the largest value of $H$? Which panel of @fig-ising-configurations attains it?
-d. Flip the spin at one site $x$ and leave the others alone. Show that the energy changes by $\Delta H = 2\,\sigma_x S_x$, where $S_x$ is the sum of the four spins next to $x$. Which values can $\Delta H$ take?
 :::
 
-You should find that there are $2n$ bonds, that $H$ lies between $-2n$ and $2n$, and that flipping one spin changes the energy by one of only five values: $-8$, $-4$, $0$, $4$ or $8$. We will use part (d) again and again.
+Later in this chapter we will change a configuration one spin at a time, and each time we will need to know how the energy changes.
 
-So far nothing is random. The randomness comes from the temperature. Statistical mechanics tells us that a system in contact with a heat bath at temperature $T$ is found in a state of energy $H$ with probability proportional to $e^{-H/T}$. Here we measure energy in units of the strength of the coupling between two spins and temperature in the matching units, so that no physical constants appear.
+::: {#exr-ising-flip}
+## Flipping one spin
+Let $\sigma$ be a configuration with energy $H(\sigma) = -\sum_{x \sim y} \sigma_x \sigma_y$. Fix a site $x$, and let $S_x$ be the sum of the four spins next to $x$. We flip the spin at $x$ and leave the others alone.
+
+a. Show that the energy changes by $\Delta H = 2\,\sigma_x S_x$.
+b. Which values can $\Delta H$ take?
+:::
+
+So far nothing is random, and the temperature has not appeared yet. Statistical mechanics tells us that a system in contact with a heat bath at temperature $T$ is found in a state of energy $H$ with probability proportional to $e^{-H/T}$. Here we measure energy in units of the strength of the coupling between two spins and temperature in the matching units, so that no physical constants appear.
 
 ::: {#def-ising-boltzmann}
 ## The Ising model
@@ -193,10 +206,10 @@ Let $\pi(\sigma) = e^{-H(\sigma)/T}/Z$ be the Ising model (@def-ising-boltzmann)
 
 a. What does $\pi$ become as $T \to \infty$? How are the $n$ spins distributed in this limit?
 b. What does $\pi$ become as $T \to 0$? Which configurations keep a positive probability, and how much does each get?
-c. Let $\sigma^+$ be the configuration with every spin up, and let $\sigma'$ be $\sigma^+$ with one spin flipped. Compute the ratio $\pi(\sigma')/\pi(\sigma^+)$, and evaluate it at $T = 1$, $2$ and $4$. Why did you not need $Z$?
+c. Let $\sigma^+$ be the configuration with every spin up, and let $\sigma'$ be $\sigma^+$ with one spin flipped. Compute the ratio $\pi(\sigma')/\pi(\sigma^+)$, and evaluate it at $T = 1$, $2$ and $4$.
 :::
 
-You should find that a hot lattice is $n$ independent fair coin flips, and that a cold one is frozen into one of the two aligned configurations, each with probability $1/2$. The temperature interpolates between these extremes of disorder and order. In part (c) the ratio is $e^{-8/T}$: at $T = 1$ a flipped spin is three thousand times less likely than an aligned one, but at $T = 4$ it is only seven times less likely. Notice that $Z$ cancelled from the ratio. This small observation is what the whole chapter rests on.
+Notice that $Z$ cancels from the ratio in (c). To compare the probabilities of two configurations we only need the difference of their energies, and this is what will allow us to sample from $\pi$ without knowing $Z$.
 
 To measure how ordered a configuration is, we use the following quantity.
 
@@ -208,18 +221,16 @@ M(\sigma) = \frac{1}{n}\sum_{x} \sigma_x .
 $$
 :::
 
-The aligned configurations have $M = \pm 1$, and a configuration with as many up spins as down spins has $M = 0$. Before we turn on the interaction, let us see what the magnetization of pure noise looks like, since this is what we will have to compare our simulations against.
+The aligned configurations have $M = \pm 1$, and a configuration with as many up spins as down spins has $M = 0$. Even when the spins are independent coin flips, $M$ is rarely exactly $0$. How large is $|M|$ on average in this case? We will compare our simulations with the answer.
 
 ::: {#exr-ising-hot}
 ## A lattice of coin flips
-Let the $n = L^2$ spins be independent, each $+1$ or $-1$ with probability $1/2$, as in the limit $T \to \infty$, and let $M$ be their average.
+Let the $n = L^2$ spins be independent, each $+1$ or $-1$ with probability $1/2$, as in the limit $T \to \infty$, and let $M$ be their average. Recall that a standard normal random variable $Y$ has $\mathbb{E}|Y| = \sqrt{2/\pi}$.
 
 a. Compute $\mathbb{E}[M]$ and $\text{Var}(M)$.
-b. Use the central limit theorem to approximate $\mathbb{E}|M|$ for large $n$. (A standard normal $Z$ has $\mathbb{E}|Z| = \sqrt{2/\pi}$.)
+b. Use the central limit theorem to approximate $\mathbb{E}|M|$ for large $n$.
 c. Evaluate your approximation for $L = 8$, $16$ and $32$.
 :::
-
-You should find $\mathbb{E}|M| \approx \sqrt{2/(\pi n)}$, which is $0.100$, $0.050$ and $0.025$ for the three lattices. So even with no interaction at all, $|M|$ is not zero on a finite lattice. It shrinks like $1/L$, as an average of $L^2$ independent terms should.
 
 
 ## Why not add it all up? {#sec-ising-sum}
@@ -239,9 +250,9 @@ b. How long does it take for $L = 6$? For $L = 8$?
 c. How many terms are there for $L = 32$? Write the answer as a power of ten.
 :::
 
-You should find that a $4 \times 4$ lattice is instant, a $6 \times 6$ lattice takes about a minute, and an $8 \times 8$ lattice takes almost six hundred years! This is the [curse of dimensionality](../estimating-integrals/#sec-int-curse) in its purest form: the configurations are the corners of a cube in $n$ dimensions, and every new site doubles their number.
+Every new site doubles the number of configurations, so this is the [curse of dimensionality](../estimating-integrals/#sec-int-curse) again, with one dimension for each site.
 
-The $4 \times 4$ lattice, at least, we can sum exactly, and it is worth a look. @fig-ising-distribution shows the distribution of its magnetization, computed from all $65{,}536$ configurations. Move the slider to change the temperature.
+The $4 \times 4$ lattice is small enough to sum exactly. @fig-ising-distribution shows the distribution of its magnetization, computed from all $65{,}536$ configurations. Move the slider to change the temperature.
 
 ```{ojs}
 //| output: false
@@ -311,55 +322,76 @@ On the $4 \times 4$ lattice the magnetization $M$ (@def-ising-magnetization) is 
 a. As $T \to \infty$ the 16 spins become independent fair coin flips. What is $P(M = 0)$ in this limit?
 b. What is the distribution of $M$ as $T \to 0$?
 c. Check (a) and (b) against @fig-ising-distribution, with the slider at $T = 20$ and at $T = 0.5$.
-d. Let $-\sigma$ be the configuration $\sigma$ with every spin flipped. Show that $H(-\sigma) = H(\sigma)$, and conclude that on any lattice and at any temperature the distribution of $M$ is symmetric about $0$. What is $\mathbb{E}[M]$?
 :::
 
-You should find that $\mathbb{E}[M] = 0$ at every temperature and on every lattice! So the expected magnetization tells us nothing, and the figure shows why. At a high temperature the distribution of $M$ has a single hump at $0$. At a low temperature it has two spikes, at $-1$ and $+1$, and their average is still $0$, although the lattice is never anywhere near $M = 0$. To tell the two situations apart we need a quantity that does not distinguish up from down, and we will use
+We would like one number that tells us whether the lattice is ordered at a given temperature. The first candidate is the expected magnetization $\mathbb{E}[M]$.
+
+::: {#exr-ising-symmetry}
+## The expected magnetization
+For a configuration $\sigma$ of the $L \times L$ lattice, let $-\sigma$ be the configuration with every spin flipped.
+
+a. Show that $H(-\sigma) = H(\sigma)$.
+b. Conclude that at every temperature the distribution of the magnetization $M$ is symmetric about $0$. What is $\mathbb{E}[M]$?
+:::
+
+So $\mathbb{E}[M] = 0$ at every temperature and on every lattice, and it cannot tell an ordered lattice from a disordered one! Look again at @fig-ising-distribution. At a high temperature $M$ is usually close to $0$. At a low temperature it is close to $-1$ or to $+1$, and the average of the two cases is again $0$. We need a quantity that does not distinguish up from down, and we will use
 $$
 \mathbb{E}|M|,
 $$
-which is close to $1$ when the lattice is ordered and close to $0$ when it is not.
+which is close to $1$ when the lattice is ordered, and close to $0$ when a large lattice is disordered.
 
-The two-spike picture suggests that something dramatic happens between high and low temperatures. But how dramatic can it be?
+Does $\mathbb{E}|M|$ drop abruptly at some temperature, as the magnetization of iron does?
 
 ::: {#exr-ising-smooth}
-## Nothing sudden on a finite lattice
-Write $\mathbb{E}|M|$ on the $L \times L$ lattice as a ratio of two sums over configurations. Explain why it is a smooth function of $T > 0$: it has derivatives of every order. Can it jump, or have a corner, at some temperature?
+## Is there a jump?
+Consider $\mathbb{E}|M|$ on the $L \times L$ lattice, for a fixed $L$, as a function of the temperature $T > 0$.
+
+a. Write $\mathbb{E}|M|$ as a ratio of two sums over the configurations $\sigma$. How does each term depend on $T$?
+b. Show that $\mathbb{E}|M|$ has derivatives of every order. Can its graph have a jump or a corner?
 :::
 
-You should find that on a finite lattice nothing sudden can ever happen, because a finite sum of exponentials is as smooth as a function can be. An abrupt change, like iron's at 770 °C, can only appear in the limit $L \to \infty$. Unfortunately that is exactly where the sum is out of reach.
+So on a finite lattice $\mathbb{E}|M|$ is a smooth function of the temperature. An abrupt change, like iron's at 770 °C, can only appear in the limit $L \to \infty$, and for large $L$ we cannot compute the sum.
 
 ### One dimension: the sum can be done {#sec-ising-ring}
 
-There is one case where the sum over $2^n$ configurations can be done by hand for every $n$, and it is instructive, because the trick is pure linear algebra. Put the $n$ spins on a ring instead of a grid, so that each spin has two neighbors.
+In one dimension the sum over $2^n$ configurations can be computed by hand for every $n$, with a trick from linear algebra. Put the $n$ spins on a ring instead of a grid, so that each spin has two neighbors.
 
 ::: {#exr-ising-ring}
 ## A ring of spins
 Let $\sigma_1, \ldots, \sigma_n$ be spins on a ring, with $\sigma_{n+1} = \sigma_1$, and energy $H(\sigma) = -\sum_{i=1}^n \sigma_i \sigma_{i+1}$. Write $\beta = 1/T$, and let $A$ be the $2 \times 2$ matrix with rows and columns indexed by $+1$ and $-1$ and entries $A(s, s') = e^{\beta s s'}$.
 
-a. Show that $Z = \sum_\sigma A(\sigma_1, \sigma_2)\,A(\sigma_2, \sigma_3) \cdots A(\sigma_n, \sigma_1) = \text{tr}(A^n)$.
-b. Find the eigenvalues of $A$ and write $Z$ in closed form. Check your formula against the sum over the eight configurations for $n = 3$.
-c. A similar computation shows that, for large $n$, two spins $k$ sites apart have $\mathbb{E}[\sigma_i \sigma_{i+k}] \approx t^k$ with $t = \tanh \beta$. Use this to show that the magnetization $M = \frac1n \sum_i \sigma_i$ has
+a. Show that the normalizing constant $Z = \sum_\sigma e^{-\beta H(\sigma)}$ is
+$$
+Z = \sum_\sigma A(\sigma_1, \sigma_2)\,A(\sigma_2, \sigma_3) \cdots A(\sigma_n, \sigma_1) = \text{tr}(A^n).
+$$
+b. Find the eigenvalues of $A$ and write $Z$ in closed form.
+:::
+
+So a sum of $2^n$ terms is reduced to the two eigenvalues of a $2 \times 2$ matrix, which is called the *transfer matrix*.
+
+Is a long ring a magnet at a low temperature? To find out, we need to know how strongly the spins are correlated. A computation similar to the one above shows that for large $n$, two spins $k$ sites apart have
+$$
+\mathbb{E}[\sigma_i \sigma_{i+k}] \approx t^k, \qquad t = \tanh \beta.
+$$
+
+::: {#exr-ising-ring-magnet}
+## Is a long ring a magnet?
+Let $M = \frac1n \sum_i \sigma_i$ be the magnetization of a ring of $n$ spins at temperature $T$. Every spin has mean $0$, and for large $n$ two spins $k$ sites apart have $\mathbb{E}[\sigma_i \sigma_{i+k}] \approx t^k$ with $t = \tanh(1/T)$.
+
+a. Show that for large $n$,
 $$
 \text{Var}(M) \approx \frac{1}{n}\cdot\frac{1 + t}{1 - t} = \frac{e^{2/T}}{n}.
 $$
-d. What happens to $M$ as $n \to \infty$ at a fixed temperature? Is there a temperature $T > 0$ below which a long ring is magnetized?
-e. At $T = 0.5$, how many spins does the ring need before the standard deviation of $M$ falls below $0.1$?
+b. What happens to $M$ as $n \to \infty$ at a fixed temperature? Is there a temperature $T > 0$ below which a long ring stays magnetized?
 :::
 
-You should find
-$$
-Z = (2\cosh\beta)^n + (2\sinh\beta)^n,
-$$
-so a sum of $2^n$ terms has collapsed into the two eigenvalues of a $2 \times 2$ matrix. The matrix $A$ is called the *transfer matrix*. Part (c) is worth a second look. If the spins were independent we would have $\text{Var}(M) = 1/n$. They are not: neighbors tend to agree, and the correlation decays like $t^k$ with the distance $k$. The effect on the average is as if we had fewer spins.
+If the spins were independent, we would have $\text{Var}(M) = 1/n$. But neighbors tend to agree, and this makes the variance larger, as if we had fewer spins. The same computation applies to any average of correlated samples, and we will need it again when we average along a Markov chain.
 
 ::: {.callout-important title="Correlated samples count for less"}
-An average of $n$ samples whose correlations decay like $t^k$ has the variance of an average of only $n\,(1 - t)/(1 + t)$ independent samples.
+For large $n$, an average of $n$ samples whose correlations decay like $t^k$ has the variance of an average of only $n\,(1 - t)/(1 + t)$ independent samples.
 :::
 
-On the ring this factor is $e^{-2/T}$, which is small at a low temperature but never zero. So $\text{Var}(M) \to 0$ as $n \to \infty$ at every temperature $T > 0$, and a long enough ring is never a magnet. At $T = 0.5$ it takes about $5{,}500$ spins to see this, since correlated blocks of some $e^{4} \approx 55$ spins behave like single coin flips.
-
-This computation is due to Ising [@ising1925], who concluded from it that the model has no magnetized phase in any dimension. He was wrong. Peierls showed that the two-dimensional model does stay magnetized at low temperatures [@peierls1936], and Kramers and Wannier found the temperature at which this stops [@kramers1941]. Then Onsager computed $Z$ for the infinite square lattice [@onsager1944], by diagonalizing a transfer matrix that carries a whole row of $L$ spins at a time and so has size $2^L \times 2^L$, and Yang derived the magnetization from it [@yang1952]. Their computations are far beyond what we can do here, so we state the result.
+On the ring $\text{Var}(M) \to 0$ as $n \to \infty$ at every temperature $T > 0$, so a long enough ring is never a magnet. This computation is due to Ising [@ising1925], who concluded from it that the model has no magnetized phase in any dimension. This turned out to be wrong: Peierls showed that the two-dimensional model does stay magnetized at low temperatures [@peierls1936], and Kramers and Wannier found the temperature at which this stops [@kramers1941]. Onsager then computed $Z$ for large square lattices [@onsager1944], with a transfer matrix of size $2^L \times 2^L$ that adds a whole row of $L$ spins at a time, and Yang derived the magnetization from it [@yang1952]. Their computations are far beyond what we can do here, so we state the result.
 
 ::: {#thm-ising-onsager}
 ## Onsager, Yang
@@ -379,18 +411,27 @@ Let $T_c = 2/\ln(1 + \sqrt 2)$ and $m(T) = \left(1 - \sinh(2/T)^{-4}\right)^{1/8
 
 a. Show that $T_c$ is the solution of $\sinh(2/T) = 1$, and evaluate it to three decimal places.
 b. Evaluate $m(T)$ at $T = 1$, $2$ and $2.2$.
-c. For small $T$ we have $\sinh(2/T) \approx e^{2/T}/2$. Show that $m(T) \approx 1 - 2e^{-8/T}$. Can you interpret this using @exr-ising-limits (c)?
-d. How does $m(T)$ behave as $T$ increases to $T_c$? What is the slope of its graph there?
+c. Find the limits of $m(T)$ and of its derivative $m'(T)$ as $T$ increases to $T_c$. What does the graph of $m$ look like near $T_c$?
 :::
 
-You should find $T_c \approx 2.269$, and $m = 0.9993$, $0.911$ and $0.785$ at the three temperatures. At low temperatures the lattice is aligned except for isolated spins, each flipped with probability about $e^{-8/T}$, and each flipped spin lowers the magnetization by $2/n$. Near $T_c$ the magnetization falls to zero like $(T_c - T)^{1/8}$, with a vertical tangent. That is about as abrupt as a continuous function can be, and it is the model's version of iron at 770 °C.
+So $T_c \approx 2.269$, and just below $T_c$ the magnetization drops to zero with a vertical tangent. This is the model's version of what happens to iron at 770 °C.
 
-The theorem is a triumph, but notice how special it is: an infinite square lattice, with interactions between nearest neighbors only. Nobody has found a formula for the three-dimensional model. For a finite lattice, a different lattice, or a different energy, we need another way to compute averages, and we would like one that does not care about such details.
+At a low temperature we can understand the formula directly. There the lattice is aligned except for a few isolated spins that point the other way.
+
+::: {#exr-ising-low}
+## The magnetization at a low temperature
+Let $m(T) = \left(1 - \sinh(2/T)^{-4}\right)^{1/8}$ be the magnetization of the infinite lattice for $T < T_c$ (@thm-ising-onsager).
+
+a. For small $T$ we have $\sinh(2/T) \approx e^{2/T}/2$. Show that $m(T) \approx 1 - 2e^{-8/T}$.
+b. Suppose that each spin is $-1$ with probability $q$ and $+1$ otherwise. What is $\mathbb{E}[M]$? Which $q$ gives the answer of (a)? Compare it with the ratio you found in @exr-ising-limits (c).
+:::
+
+@thm-ising-onsager is about an infinite square lattice with interactions between nearest neighbors only. Nobody has found such a formula for the three-dimensional model. For a finite lattice, a different lattice, or a different energy, we need another way to compute averages.
 
 
 ## Sampling one spin at a time {#sec-ising-sampling}
 
-The Monte Carlo approach is to estimate $\mathbb{E}|M|$ by averaging $|M(\sigma)|$ over samples $\sigma$ from $\pi$. But how do we sample from $\pi$? We cannot list the $2^n$ configurations, and we cannot even evaluate the probability $\pi(\sigma)$ of a single one, because we do not know $Z$. What we can compute is the ratio of two probabilities, as we saw in @exr-ising-limits (c). Fortunately, the chains of the [Gibbs sampling](../gibbs-sampling/) and [Metropolis--Hastings](../metropolis-hastings/) chapters ask for nothing more.
+The Monte Carlo approach is to estimate $\mathbb{E}|M|$ by averaging $|M(\sigma)|$ over samples $\sigma$ from $\pi$. But how do we sample from $\pi$? We cannot list the $2^n$ configurations, and we cannot even evaluate the probability $\pi(\sigma)$ of a single one, because we do not know $Z$. What we can compute is the ratio of two probabilities, as we saw in @exr-ising-limits (c). Fortunately, this ratio is all that the Gibbs sampler and the Metropolis algorithm need.
 
 ::: {.callout-important title="Only energy differences matter"}
 A chain that changes one spin at a time needs only the ratio $\pi(\sigma')/\pi(\sigma) = e^{-(H(\sigma') - H(\sigma))/T}$. The constant $Z$ cancels from it, and so does every bond that does not touch the spin.
@@ -407,39 +448,47 @@ b. Conclude that, given all the other spins,
 $$
 P(\sigma_x = +1 \mid \text{all the other spins}) = \frac{1}{1 + e^{-2\beta S_x}}.
 $$
-c. Tabulate this probability at $T = 2$ for the five possible values of $S_x$.
-d. What does the formula become as $T \to \infty$? As $T \to 0$?
+c. Evaluate this probability at $T = 2$ for the five possible values of $S_x$.
 :::
 
-You should find that the conditional distribution of a spin depends only on its four neighbors, and only through their sum. At $T = 2$ a spin whose neighbors all point up is itself up with probability $0.982$, one with three neighbors up with probability $0.881$, and one whose neighbors are split evenly is a fair coin. So one step of the Gibbs sampler is very cheap: look at four neighbors, and toss a biased coin.
+So the conditional distribution of a spin depends only on its four neighbors, and only through their sum. One step of the Gibbs sampler is very cheap: we add up four spins and flip a biased coin.
 
 ::: {#def-ising-gibbs}
 ## A Gibbs sweep
 Visit the $n$ sites in order. At each site $x$, set $\sigma_x = +1$ with probability $1/(1 + e^{-2 S_x/T})$ and $\sigma_x = -1$ otherwise, where $S_x$ is the sum of the four spins next to $x$ at that moment.
 :::
 
-The Metropolis algorithm instead proposes to flip a spin and then decides whether to accept the flip. The proposal is symmetric, so the flip is accepted with probability $\min\!\left(1, \pi(\sigma')/\pi(\sigma)\right)$, and by @exr-ising-energy (d) this ratio is $e^{-\Delta H/T}$ with $\Delta H = 2\,\sigma_x S_x$.
+The Metropolis algorithm instead proposes to flip a spin and then decides whether to accept the flip. The proposal is symmetric, so the flip is accepted with probability $\min\!\left(1, \pi(\sigma')/\pi(\sigma)\right)$, and by @exr-ising-flip this ratio is $e^{-\Delta H/T}$ with $\Delta H = 2\,\sigma_x S_x$.
 
 ::: {#def-ising-metropolis}
 ## A Metropolis sweep
 Repeat $n$ times: choose a site $x$ uniformly at random, and flip $\sigma_x$ with probability $\min\!\left(1, e^{-\Delta H/T}\right)$, where $\Delta H = 2\,\sigma_x S_x$ and $S_x$ is the sum of the four spins next to $x$.
 :::
 
-Both sweeps touch about $n$ spins, and both keep $\pi$ stationary. How do they differ?
+Both sweeps make $n$ updates, and both have $\pi$ as a stationary distribution. How do they differ? We first compare a single update.
 
 ::: {#exr-ising-metropolis}
 ## Gibbs against Metropolis
 Both updates look at a site $x$ with spin $\sigma_x$, whose four neighbors sum to $S_x$. Let $\Delta H = 2\,\sigma_x S_x$ be the energy change if $\sigma_x$ is flipped, and $\beta = 1/T$.
 
 a. Show that the Gibbs update of @def-ising-gibbs changes $\sigma_x$ with probability $1/(1 + e^{\beta \Delta H})$.
-b. Show that the Metropolis update of @def-ising-metropolis flips $\sigma_x$ with a larger probability, whatever $\Delta H$ is. Show that the ratio of the two probabilities lies between $1$ and $2$. When is it $2$?
-c. Suppose we ran Metropolis visiting the sites in order, as the Gibbs sweep does. What would one sweep do to the lattice at $T = \infty$? Would the chain converge to $\pi$? What does a Gibbs sweep do at $T = \infty$?
-d. Why does choosing the sites at random repair the problem in (c)?
+b. Show that the Metropolis update of @def-ising-metropolis flips $\sigma_x$ with a probability that is larger by the factor $1 + e^{-\beta|\Delta H|}$. For which value of $\Delta H$ is this factor the largest?
 :::
 
-You should find that Metropolis is always the more eager of the two to flip a spin, by a factor $1 + e^{-\beta|\Delta H|}$. A spin whose neighbors are split evenly is flipped by Metropolis every time, but only half the time by Gibbs. Part (c) shows that eagerness is not always a virtue. At $T = \infty$ every proposal is accepted, so a Metropolis sweep in a fixed order would flip every single spin, and send $M$ to $-M$. The uniform distribution is stationary for this chain, but the chain never forgets where it started. This is why @def-ising-metropolis visits the sites at random.
+The second difference is the order of the sites: the Gibbs sweep visits them one after another, while the Metropolis sweep chooses them at random. Why don't we let Metropolis visit the sites in order, too?
 
-The app below runs 300 sweeps on a $32 \times 32$ lattice. Up spins are <span class="vm-swatch vm-swatch-fn">colored</span> and down spins are blank. Slide *Sweeps k*, or press its play button, to watch the lattice evolve. The chart below the lattice follows the magnetization along the run.
+::: {#exr-ising-order}
+## Metropolis in a fixed order
+Suppose that a Metropolis sweep visited the $n$ sites in order, and flipped each spin with probability $\min(1, e^{-\Delta H/T})$. Take the limit $T \to \infty$, in which every flip is accepted and $\pi$ is the uniform distribution on the $2^n$ configurations.
+
+a. What does one sweep do to a configuration $\sigma$, and to its magnetization? What do two sweeps do?
+b. Start with every spin up. Does the distribution of the lattice after $k$ sweeps converge to $\pi$ as $k \to \infty$?
+c. Now run Gibbs sweeps in the same limit. What is the distribution of the lattice after one sweep?
+:::
+
+At a high but finite temperature almost every flip is accepted, so a Metropolis sweep in a fixed order would still flip nearly all the spins, and the chain would forget its start slowly. When the sites are chosen at random, a sweep flips some spins and leaves others alone. For every finite $T$ this chain converges to $\pi$, by the [convergence theorem](../markov-chains/#thm-fundamental-theorem) for Markov chains: we can get from any configuration to any other by flipping one spin at a time, and some flips are rejected, so the chain is not periodic.
+
+The app below runs 300 sweeps on a $32 \times 32$ lattice. Up spins are <span class="vm-swatch vm-swatch-fn">colored</span> and down spins are blank. Slide *Sweeps k*, or press its play button, to watch the lattice change. The lower chart shows the magnetization along the run.
 
 ```{ojs}
 //| output: false
@@ -600,17 +649,19 @@ isingUrlSync = VM.ui.syncUrlParams({
 
 ::: {#exr-ising-watch}
 ## Watching the lattice
-a. Set *Start* to *All up* and $T = 1$ in [the app](#ising-app), and slide *Sweeps k* to 300. Use @exr-ising-onsager (c) to predict the readout *Mean of M*. On average, how many of the 1024 spins point down at any one time?
-b. Set *Start* to *Random* and $T = 1$, and play *Sweeps k* from 0. Describe what you see. Click *New run* a few times: does every run reach $|M| \approx 1$ within 300 sweeps?
-c. Set *Start* to *Random* and $T = 4$. Is *Mean of |M|* at $k = 300$ larger or smaller than the $0.025$ of a lattice of coin flips (@exr-ising-hot)? Why?
-d. Set *Start* to *All up* and $T = 2.27$, and play *Sweeps k*. How does the lattice differ from the ones in (a) and (c)?
-:::
+Each part starts the app from a different setting of the $32 \times 32$ lattice.
 
-You should find a mean of about $0.9993$ in (a), with a third of a spin pointing down on average: at $T = 1$ the lattice is perfectly aligned most of the time. From a random start, patches of up and down spins form within a few sweeps and then compete, the larger ones slowly swallowing the smaller. This takes a while, and in about a third of the runs a stripe of the losing side is still there after 300 sweeps. At $T = 4$ the lattice looks like noise, but $|M|$ is about twice as large as for coin flips, because neighboring spins still tend to agree, and correlated samples count for less. Near $T_c \approx 2.27$ the lattice is neither ordered nor noise: it has patches of every size, and its magnetization wanders.
+a. Open [the app](?ising_start=up&ising_t=1&ising_k=300#ising-app) with *Start* at *All up*, $T = 1$ and *Sweeps k* at 300. Use @exr-ising-low (a) to predict the readout *Mean of M*. On average, how many of the 1024 spins point down at any one time?
+b. Open [the app](?ising_t=1&ising_k=0#ising-app) with *Start* at *Random* and $T = 1$, and play *Sweeps k* from 0. Describe what you see. Click *New run* ten times. How many of the runs reach $|M| \approx 1$ within 300 sweeps?
+c. Open [the app](?ising_t=4&ising_k=300#ising-app) with *Start* at *Random*, $T = 4$ and *Sweeps k* at 300. Is *Mean of |M|* larger or smaller than the value you found for $32 \times 32$ coin flips in @exr-ising-hot (c)? Explain the difference.
+d. Open [the app](?ising_start=up&ising_t=2.27&ising_k=0#ising-app) with *Start* at *All up* and $T = 2.27$, which is close to $T_c$, and play *Sweeps k*. How do the patches of equal spins differ from the ones you saw in (a) and (c)?
+:::
 
 ### Stuck on one side {#sec-ising-stuck}
 
-Set *Start* to *All up* and $T = 1.5$ in [the app](#ising-app). Both *Mean of M* and *Mean of |M|* settle near $0.985$, and the magnetization barely moves along the run. But in @exr-ising-distribution (d) we showed that $\mathbb{E}[M] = 0$ at every temperature! Who is right?
+Now open [the app](?ising_start=up&ising_t=1.5&ising_k=300#ising-app) with *Start* at *All up* and $T = 1.5$. Both *Mean of M* and *Mean of |M|* are near $0.985$, and the magnetization barely moves along the run. But in @exr-ising-symmetry we showed that $\mathbb{E}[M] = 0$ at every temperature! What went wrong?
+
+To get from $M \approx 1$ to $M \approx -1$, a chain that flips one spin at a time has to pass through a configuration with $M = 0$. It can be shown that for even $L$, no configuration with $M = 0$ has a lower energy than the *stripe*, in which the left half of the lattice points up and the right half points down. So let us see how likely the stripe is.
 
 ::: {#exr-ising-stuck}
 ## Crossing over
@@ -618,23 +669,23 @@ Take the $L \times L$ lattice with $L$ even at temperature $T$. Let $\sigma^+$ b
 
 a. How many bonds of $\sigma^s$ join two different spins? Compute $H(\sigma^s) - H(\sigma^+)$.
 b. Compute $\pi(\sigma^s)/\pi(\sigma^+)$, and evaluate it at $T = 1.5$ for $L = 4$ and for $L = 32$.
-c. A chain that flips one spin at a time cannot get from $M \approx 1$ to $M \approx -1$ without passing through $M = 0$, and it can be shown that no configuration with $M = 0$ has a lower energy than the stripe. What does (b) say about how often the chain crosses? How does this change with $L$?
+c. Does the chain cross from $M \approx 1$ to $M \approx -1$ more often on a small lattice or on a large one?
 d. Is the app's *Mean of M* at $T = 1.5$ a good estimate of $\mathbb{E}[M]$? Is its *Mean of |M|* a good estimate of $\mathbb{E}|M|$?
 :::
 
-You should find that the stripe has $2L$ broken bonds, so it is less likely than the aligned configuration by a factor $e^{-4L/T}$. At $T = 1.5$ this is $2 \times 10^{-5}$ on the $4 \times 4$ lattice, and $10^{-37}$ on the $32 \times 32$ lattice. The distribution of $M$ has two peaks, as in @fig-ising-distribution, separated by a valley this deep, and our chain will not cross it in the lifetime of the universe. So the chain is right about what it sees, and wrong about $\mathbb{E}[M]$: it reports $0.985$, with tiny fluctuations and a flat trace, for a quantity that is exactly zero. No diagnostic computed from the run could tell us this, because the run never visits the other peak.
+So on the $32 \times 32$ lattice at $T = 1.5$, each configuration with $M = 0$ is at least $10^{37}$ times less likely than the aligned one, and in practice we will never see our chain cross. It reports $0.985$, with tiny fluctuations, for a quantity that is exactly zero, and nothing in the run tells us that half of the distribution is missing.
 
-The estimate of $\mathbb{E}|M|$ is another matter. The two peaks are mirror images of each other, and $|M|$ cannot tell them apart, so a chain that explores one of them thoroughly is all we need. In other words, we have chosen a quantity for which being stuck does no harm. We should not expect to be this lucky in general.
+The estimate of $\mathbb{E}|M|$ does not have this problem. The distribution of $M$ is symmetric, so the configurations with $M > 0$ and those with $M < 0$ give the same average of $|M|$, and a chain that explores only one of the two halves is enough. We cannot expect this to happen for every quantity.
 
 ::: {#rem-ising-symmetry .remark}
-## A real magnet is stuck too
-The model has no preference between up and down, yet at a low temperature every sample we will ever draw points one way. Physicists call this *spontaneous symmetry breaking*. A real magnet is stuck in exactly the same way, and this is why it is a magnet at all: if it visited both peaks, its field would average to zero.
+## A real magnet
+The model has no preference between up and down, and yet at a low temperature a long run on a large lattice stays on one side. Physicists call this *spontaneous symmetry breaking*. A real magnet stays on one side in the same way. If it visited both sides, its field would average to zero.
 :::
 
 
 ## The phase transition {#sec-ising-transition}
 
-We can now answer the question we started with. Here is the estimator, with the two practical choices that @exr-ising-watch suggests: we start from the aligned configuration, so that no stripe can form, and we throw away the first sweeps, during which the chain forgets its start.
+We can now answer the questions of the introduction, by estimating $\mathbb{E}|M|$ at many temperatures. In @exr-ising-watch (b) we saw that a run from a random start can end up with a stripe that survives for a long time. So we start from the aligned configuration, and we throw away the first sweeps, during which the chain forgets its start.
 
 ::: {#def-ising-estimator}
 ## The estimate of $\mathbb{E}|M|$
@@ -724,9 +775,9 @@ b. Above $T_c$ the curve of the infinite lattice is zero, but the estimates are 
 c. At which temperatures do the three lattices disagree most? Where are the bars longest?
 :::
 
-You should find that below $T_c$ the lattices agree with one another and with Yang's formula to two decimal places: the $32 \times 32$ lattice gives $0.91$ at $T = 2$. Well above $T_c$ the estimates are about twice the coin-flip values of @exr-ising-hot and, like them, they halve each time $L$ doubles, so they are on their way to zero. Between these two regimes, near $T_c$, the curves fan out. A small lattice turns the vertical drop into a gentle slope, as @exr-ising-smooth said it must, and the drop sharpens as $L$ grows.
+So the $32 \times 32$ lattice of the introduction has $\mathbb{E}|M| \approx 0.91$ at $T = 2$. On a finite lattice the magnetization does not drop abruptly, as we saw in @exr-ising-smooth, but the drop near $T_c$ gets steeper as $L$ grows.
 
-How fast does it sharpen? Exactly at the critical temperature, the answer is surprisingly slowly.
+How large does the lattice have to be before it looks like the infinite one? The hardest case is the critical temperature itself, where the magnetization of the infinite lattice is $0$.
 
 ::: {#exr-ising-critical}
 ## At the critical temperature
@@ -741,37 +792,34 @@ b. How many times larger must $L$ be to halve $\mathbb{E}|M|$?
 c. Estimate the $L$ for which $\mathbb{E}|M|$ at $T_c$ falls below $0.1$. How many spins does that lattice have?
 :::
 
-You should find that each doubling of $L$ lowers the magnetization at $T_c$ by only 8%, so halving it takes a lattice 256 times larger in each direction. A lattice with $\mathbb{E}|M| < 0.1$ at $T_c$ would need a side of about $10^8$, or $10^{16}$ spins! At the critical temperature, no lattice that we can simulate looks like the infinite one.
+So at $T_c$ we would need about $10^{16}$ spins to bring $\mathbb{E}|M|$ below $0.1$, which is far more than we can simulate.
 
-There is a second thing to notice in @fig-ising-transition. Every point used the same number of sweeps, but the bars are not all the same length. They are invisible at low and high temperatures and long near $T_c$, and they get longer as $L$ grows. Why should the same number of samples be worth so much less there?
+Let us go back to the bars in @fig-ising-transition. Every point uses the same number of sweeps, but the bars are much longer near $T_c$ than at low and high temperatures. Why are the estimates less precise there?
 
 
 ## Correlated samples {#sec-ising-correlated}
 
-The estimate $\hat m_N$ is an average of $N$ values of $|M|$, but these values are not independent: a sweep changes the lattice only a little, so the magnetization after one sweep is close to the magnetization before it. We have met this situation already, on the [ring](#sec-ising-ring), where it was the spins along the ring that were correlated. Here it is the samples along the run.
+The estimate $\hat m_N$ is an average of $N$ values of $|M|$, but these values are not independent: a sweep changes the lattice only partly, so the magnetization after one sweep is close to the magnetization before it. On the [ring](#sec-ising-ring) it was the spins along the ring that were correlated, and here it is the samples along the run.
+
+In [Metropolis--Hastings](../metropolis-hastings/#def-mh-ess) we saw what this costs. Let $s^2$ be the variance of $|M|$ under $\pi$, and let $\rho_k$ be the correlation between the values of $|M|$ at two sweeps $k$ apart, once the chain has reached its stationary distribution. Then for large $N$,
+$$
+\text{Var}(\hat m_N) \approx \frac{s^2\,\tau}{N}, \qquad \tau = 1 + 2\sum_{k=1}^{\infty} \rho_k .
+$$
+The number $\tau$ is the *integrated autocorrelation time*, and $N/\tau$ is the *effective sample size*: it takes $\tau$ sweeps to produce one independent sample's worth of information. When $\rho_k = \rho^k$, this is the same computation as for the ring, with $\tau = (1 + \rho)/(1 - \rho)$.
 
 ::: {#exr-ising-tau}
 ## The price of correlation
-Let $X_1, X_2, \ldots, X_N$ be random variables with the same mean and the same variance $\sigma^2$, and suppose that the correlation between $X_i$ and $X_{i+k}$ is $\rho^k$ for some $0 \le \rho < 1$. Let $\bar X_N$ be their average.
+Suppose that the values of $|M|$ at two sweeps $k$ apart have correlation $\rho^k$ with $\rho = 0.99$, so that the autocorrelation time is $\tau = (1 + \rho)/(1 - \rho)$. We average $|M|$ over $N = 10{,}000$ sweeps.
 
-a. Show that, for large $N$,
-$$
-\text{Var}(\bar X_N) \approx \frac{\sigma^2}{N}\cdot\frac{1 + \rho}{1 - \rho}.
-$$
-Where have you done this computation before?
-b. Take $\rho = 0.99$. How many independent samples are $N = 10{,}000$ correlated ones worth?
-c. If we ignore the correlation and report the standard error $\sigma/\sqrt N$, by what factor is it too small in (b)?
+a. How many independent samples are the $10{,}000$ sweeps worth?
+b. Let $s$ be the standard deviation of $|M|$. If we ignore the correlation and report the standard error $s/\sqrt N$, by what factor is it too small?
 :::
 
-You should find that $10{,}000$ samples with $\rho = 0.99$ are worth only $50$ independent ones, and that the naive standard error is too small by a factor of $14$. In general the correlations need not be powers of one number. Write $\rho_k$ for the correlation between the values of $|M|$ at two sweeps $k$ apart, once the chain has reached its stationary distribution. The same computation gives, for large $N$,
+So the standard error of our estimate is
 $$
-\text{Var}(\hat m_N) \approx \frac{\sigma^2\,\tau}{N}, \qquad \tau = 1 + 2\sum_{k=1}^{\infty} \rho_k,
+\text{SE}(\hat m_N) \approx s\,\sqrt{\frac{\tau}{N}},
 $$
-where $\sigma^2$ is the variance of $|M|$ under $\pi$. The number $\tau$ is called the *integrated autocorrelation time*, and $N/\tau$ is the *effective sample size*: it takes $\tau$ sweeps to produce one sample's worth of information. The [Markov chains](../markov-chains/) chapter derives this formula, along with the central limit theorem that goes with it. So the standard error of our estimate is
-$$
-\text{SE}(\hat m_N) \approx \sigma\,\sqrt{\frac{\tau}{N}},
-$$
-and this is what the bars in @fig-ising-transition show, with $\sigma$ and the $\rho_k$ estimated from the run itself.
+and the bars in @fig-ising-transition show two of these on either side, with $s$ and the $\rho_k$ estimated from the run itself.
 
 @fig-ising-acf shows the autocorrelations $\rho_k$ of $|M|$ on the $16 \times 16$ lattice at three temperatures, with the values of $\tau$ under the chart.
 
@@ -834,12 +882,19 @@ On the $16 \times 16$ lattice at $T = 2.27$, the values of $|M|$ along a run hav
 
 a. Use the value of $\tau$ under @fig-ising-acf to compute the standard error of the average of $|M|$ over $N = 8{,}000$ Gibbs sweeps. What would you report if you ignored the correlation?
 b. How many sweeps at $T = 2.27$ give the standard error that $8{,}000$ sweeps give at $T = 2$, where the standard deviation of $|M|$ is about $0.05$?
-c. Compare the two values of $\tau$ at $T = 2.27$, for Gibbs and for Metropolis sweeps. Which sweep decorrelates the lattice faster? Is this what @exr-ising-metropolis (b) led you to expect?
 :::
 
-You should find a standard error of about $0.014$, seven times the naive $0.002$, and that matching the precision at $T = 2$ takes about ninety times as many sweeps at $T_c$: the samples there are both more spread out and more correlated. Part (c) may come as a surprise. Metropolis flips a spin more readily than Gibbs each time it looks at one, and yet our Gibbs sweep has the smaller $\tau$. The two sweeps differ in more than their flipping rule, though. The Gibbs sweep visits every site once, while $n$ random choices miss each site with probability $(1 - 1/n)^n \approx e^{-1}$, so a Metropolis sweep leaves more than a third of the lattice untouched. The lesson is that a comparison of one step says little about a comparison of whole chains. We have to measure.
+The last readout under @fig-ising-acf is the value of $\tau$ for Metropolis sweeps. Let us compare it with the Gibbs sweeps at the same temperature.
 
-So the autocorrelation time peaks at the critical temperature. Does the peak depend on the size of the lattice? @fig-ising-slowing measures $\tau$ at $T_c$ for Gibbs sweeps on lattices from $4 \times 4$ to $24 \times 24$.
+::: {#exr-ising-compare}
+## Which sweep is better?
+One Gibbs sweep visits each of the $n$ sites once (@def-ising-gibbs). One Metropolis sweep makes $n$ updates, each at a site chosen uniformly at random (@def-ising-metropolis).
+
+a. Under @fig-ising-acf, compare the two values of $\tau$ at $T = 2.27$. Which sweep needs fewer sweeps for one independent sample? Is this what you expected from @exr-ising-metropolis (b)?
+b. What is the probability that a given site is not chosen at all during a Metropolis sweep? What is its limit for large $n$? Use this to explain your observation in (a).
+:::
+
+On the $16 \times 16$ lattice the autocorrelation time is much larger at the critical temperature than at the other two temperatures. How does it depend on the size of the lattice? @fig-ising-slowing measures $\tau$ at $T_c$ for Gibbs sweeps on lattices from $4 \times 4$ to $24 \times 24$.
 
 ```{ojs}
 //| output: false
@@ -871,13 +926,13 @@ The autocorrelation time of $|M|$ at $T_c$.
 
 ::::
 
-The points fall along a line of slope about $2$ on the log-log plot: each time the side of the lattice doubles, the chain needs about four times as many sweeps to forget where it was. This is called *critical slowing down*.
+The points fall along a line of slope about $2$ on the log-log plot: each time the side of the lattice doubles, the chain needs about four times as many sweeps for one independent sample. This is called *critical slowing down*.
 
 ::: {.callout-important title="Critical slowing down"}
 At the critical temperature, the autocorrelation time of a chain that changes one spin at a time grows like $L^z$, where $L$ is the side of the lattice. For the two-dimensional Ising model $z \approx 2.17$ [@newman1999].
 :::
 
-Here is a rough way to see where the exponent comes from. At $T_c$ the lattice has patches of aligned spins of every size up to $L$, as you saw in @exr-ising-watch (d). A single-spin update can change a patch only at its boundary, one spin at a time, and since each change is as likely to grow the patch as to shrink it, the boundary wanders like a random walk. A random walk needs about $L^2$ steps to cover a distance $L$.
+Here is a rough explanation of the exponent. At $T_c$ the lattice has patches of aligned spins of every size up to $L$, like the ones in @exr-ising-watch (d). When we update one spin at a time, a large patch changes mostly at its boundary. Each change is about as likely to grow the patch as to shrink it, so the boundary moves like a random walk, and a random walk needs about $L^2$ steps to cover a distance $L$.
 
 ::: {#exr-ising-cost}
 ## The cost of a bigger lattice
@@ -888,39 +943,51 @@ b. By what factor does it grow when $L$ doubles?
 c. By what factor does it grow from $L = 32$ to $L = 1024$?
 :::
 
-You should find that the work per independent sample grows like $L^{2+z} = L^{4.17}$, so doubling the lattice costs $18$ times as much, and going from $L = 32$ to $L = 1024$ costs about two million times as much. The first factor $L^2$ is unavoidable, since a bigger lattice has more spins. The second factor $L^z$ is the fault of our algorithm, and we met the reason in @exr-ising-critical: it is precisely near $T_c$ that we need large lattices.
+So the work per independent sample grows like $L^{2+z}$. The $2$ in the exponent is unavoidable, since a bigger lattice has more spins. But the $z$ comes from our algorithm, which changes one spin at a time. Can a different chain do better?
 
 
 ## Flipping clusters {#sec-ising-wolff}
 
-If the trouble is that patches of aligned spins change only at their boundaries, why not flip a whole patch at once? The difficulty is to do so without spoiling the stationary distribution. Flipping a patch changes the energy along its entire boundary, and a Metropolis test would almost always reject the move. Wolff found a way of choosing the patch at random such that the move never needs to be rejected [@wolff1989].
+Our chains are slow because large patches of aligned spins change mostly at their boundaries. What if we flip a whole patch at once? We have to do this without changing the stationary distribution. Flipping a large patch changes the energy along its entire boundary, so if we simply proposed to flip it, the Metropolis algorithm would almost always reject the proposal. Wolff found a way of choosing the patch at random for which the proposal never needs to be rejected [@wolff1989].
 
 ::: {#def-ising-wolff}
 ## A Wolff step
 Fix a probability $p$. Choose a site uniformly at random; it is the first member of the cluster $C$. Whenever a site $x$ joins $C$, look at each neighbor $y$ of $x$ that is not in $C$ and has the same spin as $x$, and add $y$ to $C$ with probability $p$. When no more sites can join, flip every spin of $C$.
 :::
 
-So the cluster is a connected set of equal spins, grown outwards from a random seed, and each bond between a member and an agreeing neighbor gets one chance to pull the neighbor in. What should $p$ be?
+So the cluster is a connected set of equal spins that grows from a random site. What should $p$ be? To answer this, we need the energy cost of flipping a cluster, and the probability of growing it.
 
 ::: {#exr-ising-wolff}
-## The right probability
+## Growing and flipping a cluster
 Let $\sigma$ be a configuration, $C$ a connected set of sites whose spins are equal in $\sigma$, and $\sigma'$ the configuration $\sigma$ with every spin of $C$ flipped. Among the bonds that join a site of $C$ to a site outside $C$, let $a$ be the number whose two spins agree in $\sigma$, and $b$ the number whose two spins disagree. Write $q(\sigma \to \sigma')$ for the probability that a Wolff step (@def-ising-wolff) started at $\sigma$ grows exactly the cluster $C$.
 
 a. Show that $H(\sigma') - H(\sigma) = 2(a - b)$.
-b. For the step to stop at $C$, each of the $a$ agreeing bonds must have been tried and refused, which contributes a factor $(1 - p)^a$ to $q(\sigma \to \sigma')$. Every other factor comes from the choice of the seed and from the bonds inside $C$. Explain why
+b. For the step to stop at $C$, the neighbor across each of the $a$ agreeing bonds must not be added. Show that this contributes a factor $(1 - p)^a$ to $q(\sigma \to \sigma')$. What is the corresponding factor in $q(\sigma' \to \sigma)$?
+c. Explain why all the other factors, which come from the choice of the first site and from the bonds inside $C$, are the same for $\sigma$ and for $\sigma'$. Conclude that
 $$
 \frac{q(\sigma \to \sigma')}{q(\sigma' \to \sigma)} = (1 - p)^{a - b}.
 $$
-c. Treat the Wolff step as the proposal of a Metropolis--Hastings chain. Its acceptance probability is $\min\!\left(1, \dfrac{\pi(\sigma')\,q(\sigma' \to \sigma)}{\pi(\sigma)\,q(\sigma \to \sigma')}\right)$. Simplify it.
-d. Which $p$ makes the acceptance probability equal to $1$ for every cluster?
-e. What is this $p$ as $T \to 0$ and as $T \to \infty$? Show that at $T = T_c$ it is $2 - \sqrt 2$.
 :::
 
-You should find
+Now we treat the Wolff step as the proposal of a [Metropolis--Hastings chain](../metropolis-hastings/#def-mh-hastings), which accepts it with probability
+$$
+\min\!\left(1, \frac{\pi(\sigma')\,q(\sigma' \to \sigma)}{\pi(\sigma)\,q(\sigma \to \sigma')}\right).
+$$
+
+::: {#exr-ising-wolff-p}
+## The right probability
+Let $\pi$ be the Ising model at temperature $T$ (@def-ising-boltzmann), and let $\sigma$, $\sigma'$, $a$, $b$ and $q$ be as in @exr-ising-wolff.
+
+a. Write the acceptance probability above in terms of $T$, $p$ and $a - b$.
+b. Which $p$ makes the acceptance probability equal to $1$ for every cluster?
+c. What does this $p$ become as $T \to 0$ and as $T \to \infty$? How large do you expect the clusters to be in the two limits?
+:::
+
+So we take
 $$
 p = 1 - e^{-2/T}.
 $$
-With this choice the energy cost of the cluster's boundary is cancelled exactly by the probability of proposing it, whatever the cluster, and the flip is always accepted. This is the governing principle of the chapter once more: only the ratio matters, and here even the ratio has been arranged to be $1$.
+With this choice the energy cost of flipping the cluster is cancelled exactly by the ratio of the proposal probabilities, and the flip is always accepted.
 
 The app below runs Wolff steps on a $32 \times 32$ lattice, with this $p$. Up spins are <span class="vm-swatch vm-swatch-fn">colored</span>, down spins are blank, and the cluster about to be flipped is shown in <span class="vm-swatch vm-swatch-alt">red</span>. Slide *Step k* to flip it and grow the next one.
 
@@ -1020,20 +1087,31 @@ wolffUrlSync = VM.ui.syncUrlParams({
 
 ::: {#exr-ising-clusters}
 ## Watching the clusters
-a. Set $T = 1.5$ in [the app](#wolff-app) and step through a few clusters. How large are they? What happens to *Magnetization M* from one step to the next? Compare with the chain of @exr-ising-stuck.
-b. Set $T = 4$. How large are the clusters now? Is a Wolff step more or less work than a Gibbs sweep?
-c. Set $T = 2.27$ and play *Step k*. What sizes do you see?
-d. Slide *Step k* to 100 and compare *Mean cluster / n* with *Mean of M²*, at $T = 2$, $2.27$ and $3$. What do you notice?
+We look at the clusters on the $32 \times 32$ lattice at three temperatures.
+
+a. Open [the app](?wolff_t=1.5&wolff_k=1#wolff-app) with $T = 1.5$ and step through the first ten clusters. How large are they? How often does *Magnetization M* change its sign? Compare this with the chain of @exr-ising-stuck.
+b. Open [the app](?wolff_t=4&wolff_k=1#wolff-app) with $T = 4$. How large are the clusters now? How does the number of spins flipped in one Wolff step compare with the $1024$ updates of a Gibbs sweep?
+c. Open [the app](?wolff_t=2.27&wolff_k=1#wolff-app) with $T = 2.27$ and play *Step k*. What are the smallest and the largest *Cluster size* you see?
 :::
 
-You should find that at $T = 1.5$ the cluster is almost the whole lattice, so each step sends $M$ to nearly $-M$. The valley of @exr-ising-stuck, which a single-spin chain would not cross in the lifetime of the universe, is crossed at every step! At $T = 4$ the clusters have a handful of spins, and a step is much less work than a sweep, but it also changes much less. At the critical temperature the clusters come in every size, from one spin to most of the lattice. The algorithm finds the patches for us, whatever their size happens to be.
+The app also shows two averages over the steps so far: the cluster size divided by $n$, and the square of the magnetization.
+
+::: {#exr-ising-cluster-size}
+## Two averages
+Open [the app](?wolff_t=2&wolff_k=100#wolff-app) with $T = 2$ and *Step k* at 100.
+
+a. Compare *Mean cluster / n* with *Mean of M²*.
+b. Repeat this at $T = 2.27$ and at $T = 3$, and click *New run* a few times at each temperature. How do the two averages compare?
+:::
 
 ::: {#rem-ising-improved .remark}
 ## The cluster size measures $M^2$
-Part (d) is no coincidence: the expected size of a Wolff cluster, divided by $n$, is exactly $\mathbb{E}[M^2]$ [@wolff1989; @newman1999]. So the cluster sizes themselves estimate $\mathbb{E}[M^2]$, without our ever adding up the spins. The reason is that, given how the lattice splits into clusters, the average of $M^2$ over the possible signs of the clusters can be computed exactly, and the mean cluster size is that average. Replacing a random quantity by a conditional expectation is an idea we have met before: [conditioning reduces variance](../estimating-integrals/#sec-int-compare), or [Rao-Blackwellization](../rao-blackwell/#sec-rb-monte-carlo).
+The agreement in @exr-ising-cluster-size is no coincidence: the expected size of a Wolff cluster, divided by $n$, is exactly $\mathbb{E}[M^2]$ [@wolff1989; @newman1999]. To see why, imagine splitting the whole lattice into clusters $C_1, C_2, \ldots$ by the rule of @def-ising-wolff. Given the clusters, their signs are independent fair coin flips, so the average of $M^2$ over the signs is $\sum_i |C_i|^2/n^2$. A random site lies in $C_i$ with probability $|C_i|/n$, so this is also the average size of the cluster of a random site, divided by $n$.
+
+So the cluster sizes estimate $\mathbb{E}[M^2]$ without our ever adding up the spins. Replacing a random quantity by a conditional expectation is an idea we have met before: [conditioning reduces variance](../estimating-integrals/#sec-int-compare), or [Rao-Blackwellization](../rao-blackwell/#sec-rb-monte-carlo).
 :::
 
-How much have we gained at the critical temperature? To compare fairly we must count work in the same units. A Wolff step flips one cluster, so we count its work as the size of the cluster, and we measure the autocorrelation time in units of $n$ spin flips, the work of one sweep. @fig-ising-wolff adds Wolff's autocorrelation times to those of @fig-ising-slowing.
+How much faster is Wolff's algorithm at the critical temperature? For a fair comparison we have to count the work in the same units. A Wolff step flips one cluster, so we count its work as the size of the cluster, and we measure the autocorrelation time in units of $n$ spin flips, the work of one sweep. @fig-ising-wolff adds Wolff's autocorrelation times to those of @fig-ising-slowing.
 
 :::: {#fig-ising-wolff}
 
@@ -1060,26 +1138,27 @@ The autocorrelation time of $|M|$ at $T_c$, in units of $n$ spin flips.
 
 ::::
 
-While the Gibbs sampler's autocorrelation time climbs past a hundred sweeps, Wolff's stays at a few. Our runs are too short to measure how fast it grows, and the points scatter, but careful measurements give $\tau \propto L^{z}$ with $z \approx 0.25$ in place of $2.17$ [@wolff1989; @newman1999].
+Wolff's autocorrelation time stays at a few sweeps, while the Gibbs sampler's grows past a hundred. Our runs are too short to measure how fast Wolff's grows, but careful measurements give $\tau \propto L^{z}$ with $z \approx 0.25$ in place of $2.17$ [@wolff1989; @newman1999].
 
 ::: {#exr-ising-wolff-cost}
 ## The cost of a bigger lattice, again
-Repeat @exr-ising-cost (b) and (c) with Wolff's exponent $z = 0.25$ in place of $2.17$. At $L = 1024$, how many times cheaper is an independent sample from Wolff steps than from single-spin sweeps, if the two cost the same at $L = 32$?
+As in @exr-ising-cost, the number of spin updates per independent sample at $T_c$ grows like $L^{2+z}$, now with $z = 0.25$ for Wolff steps and $z = 2.17$ for single-spin sweeps.
+
+a. By what factor does the work of Wolff's algorithm grow when $L$ doubles? Compare with @exr-ising-cost (b).
+b. Suppose the two algorithms cost the same at $L = 32$. How many times cheaper is an independent sample from Wolff's algorithm at $L = 1024$?
 :::
 
-You should find that doubling the lattice now costs about $4.8$ times as much instead of $18$, barely more than the factor $4$ we pay for having four times as many spins. Between $L = 32$ and $L = 1024$ this adds up to a saving of a factor of about $800$.
-
-Wolff's algorithm is a reminder that the choice of the chain matters as much as the number of samples. It is also special to models like this one: its proof leans on the symmetry between up and down, and there is no general recipe for turning a slow single-site chain into a fast one that moves many coordinates together.
+So the choice of the chain can matter much more than the number of samples. Wolff's algorithm relies on the symmetry between up and down, and there is no general recipe for turning a slow chain that changes one coordinate at a time into a fast one that changes many coordinates together.
 
 
 ## Summary
 
-- In [The model](#sec-ising-model) we met the Boltzmann distribution on the $2^n$ configurations of a lattice of spins, which interpolates between fair coin flips at a high temperature and two frozen configurations at a low one.
-- In [Why not add it all up?](#sec-ising-sum) we saw that the sum over configurations is hopeless beyond a few dozen spins, that $\mathbb{E}[M] = 0$ by symmetry so that order has to be measured by $\mathbb{E}|M|$, and that a finite lattice has no abrupt transition. On a [ring](#sec-ising-ring) a $2 \times 2$ matrix does the sum, and there correlated spins count for less; on the infinite square lattice Onsager and Yang give the magnetization and the critical temperature $T_c \approx 2.269$.
-- In [Sampling one spin at a time](#sec-ising-sampling) we saw that Gibbs and Metropolis updates need only the energy change of one flip, which involves four neighbors and never $Z$. We also saw a chain get [stuck on one side](#sec-ising-stuck) of a symmetric distribution and report a confident, wrong $\mathbb{E}[M]$.
-- In [The phase transition](#sec-ising-transition) we estimated $\mathbb{E}|M|$ across temperatures and lattice sizes, and saw the estimates approach Yang's curve away from $T_c$ and converge very slowly, like $L^{-1/8}$, at $T_c$.
-- In [Correlated samples](#sec-ising-correlated) we saw that $N$ sweeps are worth $N/\tau$ independent samples, and that at $T_c$ the autocorrelation time of single-spin chains grows like $L^{2.17}$: critical slowing down.
-- In [Flipping clusters](#sec-ising-wolff) we derived the probability $1 - e^{-2/T}$ that lets Wolff's algorithm flip whole clusters without ever rejecting, and saw it all but remove the slowing down.
+- In [The model](#sec-ising-model) we met the Boltzmann distribution on the $2^n$ configurations of a lattice of spins. At a high temperature the spins are nearly independent coin flips, and at a low temperature nearly all of them agree.
+- In [Why not add it all up?](#sec-ising-sum) we saw that the sum over configurations is out of reach beyond a few dozen spins, that $\mathbb{E}[M] = 0$ by symmetry, so that we measure order by $\mathbb{E}|M|$, and that there is no abrupt change on a finite lattice. On a [ring](#sec-ising-ring) a $2 \times 2$ matrix does the sum, and on the infinite square lattice Onsager and Yang give the magnetization and the critical temperature $T_c \approx 2.269$.
+- In [Sampling one spin at a time](#sec-ising-sampling) we saw that Gibbs and Metropolis updates need only the energy change of one flip, which involves four neighbors and not $Z$. We also saw a chain get [stuck on one side](#sec-ising-stuck) of a symmetric distribution and report a wrong value of $\mathbb{E}[M]$ without any warning.
+- In [The phase transition](#sec-ising-transition) we estimated $\mathbb{E}|M|$ across temperatures and lattice sizes. Away from $T_c$ the estimates are close to Yang's curve on a large lattice, while at $T_c$ they approach it very slowly, like $L^{-1/8}$.
+- In [Correlated samples](#sec-ising-correlated) we saw that $N$ sweeps are worth $N/\tau$ independent samples, and that at $T_c$ the autocorrelation time of single-spin chains grows like $L^{2.17}$. This is critical slowing down.
+- In [Flipping clusters](#sec-ising-wolff) we derived the probability $1 - e^{-2/T}$ for which Wolff's algorithm flips whole clusters without ever rejecting, and saw that it removes most of the slowing down.
 
 The next chapter, [Stochastic Differential Equations](../stochastic-equations/), turns to random processes that evolve in continuous time, where the path itself is what we want to simulate.
 
