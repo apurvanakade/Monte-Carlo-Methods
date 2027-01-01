@@ -18,9 +18,16 @@ Instructions for writing or redoing a chapter of these notes. Read this whole fi
 
 ## Exercises drive the content
 
-- Pose most facts as questions, not statements. The reader derives the result in an exercise; the prose then confirms it ("You should find …") and builds on it.
-- The prose sets up the question (model, notation, why we care); the exercise does the work; the text after it states the answer only as much as later sections need.
-- Split an exercise into lettered parts (a, b, c …) that climb from a computation to its interpretation ("How does it change with $N$?", "Where do you use independence?", "Can you interpret this directly?").
+- Pose most facts as questions, not statements. The prose sets up the question (model, notation, why we care) and the exercise does the work.
+- **No answers by default.** Don't follow an exercise with "You should find …" or a comment on what its answer means.
+  - State a result only if later prose, a later exercise or a later section uses it, and then only that result, as a fact that moves on ("So an exponential sample is …"). If it is a real statement that is used again, make it a `::: {#prp-…}` block.
+  - An app or figure that shows the number is a reason to leave the answer out.
+- **Nothing gives an answer away beforehand**: not the introduction, the exercise's title ("What about the sum?", not "The sum is not sufficient"), a hint, a caption, or a table or paragraph above it.
+- One exercise, one purpose, typically in 2 to 4 lettered parts (a, b, c …) that climb from a computation to its interpretation ("How does it change with $N$?", "Where do you use independence?").
+  - Split one with five or more parts, or with two ideas, into several, with a sentence or two between them saying why we ask the next question.
+  - Leave out tangents: a long computation nothing uses later, a curiosity, a second check of the same thing.
+- Ask concrete questions: what to compute, show or compare ("Show that $\sqrt{U_1}$ has the same distribution as $M$. Are they always equal?"). No vague ones ("Which property made this possible?", "What remains true?"), and no hints or parenthetical remarks inside a part.
+- Write each part in plain words with every object named. Long set-up goes into the prose before the exercise or into a displayed formula.
 - Ask for interpretation and sanity checks, not just computation: signs, limits, rates, "how many more samples does one more digit cost?".
 - Tie exercises to the chapter's apps where possible: predict a number by hand, then check it in the app (`@exr-pi-decimal`, `@exr-pi-clt` (c)).
 - Use `::: {#exr-…}` blocks with a short `## Title`, and refer to them with `@exr-…`.
@@ -31,7 +38,7 @@ Instructions for writing or redoing a chapter of these notes. Read this whole fi
 - Don't expect complicated proofs from students. Short arguments ("show that …" with a one- or two-line idea) are fine.
 - Complicated *derivations* are fair game: long Taylor expansions, moment computations, changes of variables, solving for a rate or a constant, as long as each step is mechanical once set up. Scaffold them with lettered parts.
 - A result whose proof is beyond the readers' level is stated as a theorem (`::: {#thm-…}`), with a citation where appropriate, and then used. Don't hand-wave a proof sketch in its place; just state it cleanly, then explore it through exercises and apps.
-- Put definitions in `::: {#def-…}` blocks. Put the central takeaway of a section in a `callout-important` (e.g. "The $N^{-1/2}$ rate").
+- Put definitions in `::: {#def-…}` blocks, holding only the definition: other names, examples and comments follow as prose. A method or test that is used later gets its own block. Put the central takeaway of a section in a `callout-important` (e.g. "The $N^{-1/2}$ rate").
 
 ## Mathematical tricks
 
@@ -43,12 +50,14 @@ Instructions for writing or redoing a chapter of these notes. Read this whole fi
 
 ## Structure of a chapter
 
-- Open with a concrete question, with a number in it, that the chapter answers.
+- Open from the previous chapter: what we can do now, what we still can't, and the question this raises. Then one concrete example with a number in it, set up slowly with its formula displayed. Don't answer the question there, and don't list impressive numbers.
 - State the chapter's governing principle, if it has one, in one sentence in a `callout-important`, where it is first used: the introduction, or the section that introduces the chapter's new method when earlier sections come before it.
 - Follow with one short sentence or paragraph on what is to come, not a full preview of the sections: no list, no "First, … Second, …".
-- Each section sets up a model, poses exercises, confirms results, and shows them in an app or figure.
-- Short asides go in a `.remark` block (`::: {#rem-… .remark}`).
-- End with `## Summary`: one bullet per main section saying what the reader learned there ("In [Buffon's needle](#sec-buffon) we saw …"), linking back to the section (give it a `{#sec-…}` id) rather than re-explaining it. Not so terse it is a bare list of facts, not so long it re-teaches. Then a one-line link to the next chapter.
+- Each section sets up a model, poses exercises, and shows the results in an app or figure.
+- The text before an app says what it does, in two or three sentences.
+- Short asides go in a `.remark` block (`::: {#rem-… .remark}`). A side topic that nothing later builds on is a remark, not a section, or is left out.
+- A construction that is easier to see than to read (two regions, a flow between states, a resampling scheme) gets a small static diagram.
+- End with `## Summary`: one bullet per main section saying what the reader learned there ("In [Buffon's needle](#sec-buffon) we saw …"), linking back to the section (give it a `{#sec-…}` id) rather than re-explaining it. Not so terse it is a bare list of facts, not so long it re-teaches, and nothing the chapter doesn't show. Then a one-line link to the next chapter.
 - Cite with `[@key]`; a page that cites ends with `## References` and `::: {#refs}` `:::`.
 
 ## Prose
@@ -59,8 +68,15 @@ Instructions for writing or redoing a chapter of these notes. Read this whole fi
   - Full sentences joined by connectives ("So", "But", "Notice that", "In other words", "Recall that"), not a run of clipped statements or aphorisms ("The rate is free of the dimension. The constant is not.").
   - Questions that move the argument along ("Can we do better?", "So why flip the coin at all?").
   - Say when something is surprising or worth noticing, with an occasional exclamation mark.
-  - Explain why a result holds or what it means, not only that it holds.
-- No filler all the same. Define every symbol where it first appears.
+  - Explain why a result holds or what it means, not only that it holds, unless an exercise asks for exactly that.
+- Plain words: no aphorisms, metaphors or personification ("hands it to us", "in disguise"), no clipped fragments, no stacked colons.
+- No filler all the same ("of course", a needless "But" or "still"). Define every symbol where it first appears.
+- Go from the concrete example to the general statement, and spell out a step rather than compress it into one clever sentence.
+- Claims are exact: no "always", "never" or "cannot" that isn't true; say "on average", "for large $n$" or "nearly" where that is the truth.
+- Of several numbers, keep the one that makes the point.
+- Display (`$$`) a formula that matters, a sequence, a definition by cases or a long chain of equalities (`aligned`), rather than running it inline.
+- Link the theorem, exercise or chapter being used.
+- American spelling ("neighbor", "behavior").
 - Keep a figure's caption to the bare minimum: name what is plotted, in a few words ("The midpoint rule for $\sin x$ on $[0, \pi]$."). Leave out anything the reader can see in the picture or its key (the number of cells, what a dot marks), and anything the text or an exercise beside it already says or asks.
 - Say why a quantity matters before computing it (e.g. "Because the estimator is biased, standard error is no longer a good measure of uncertainty").
 - Compare methods quantitatively (rates, constants, sample counts), not qualitatively.
@@ -98,7 +114,7 @@ Decide these before writing anything:
   - only then the chapter's new method (the sample mean), introduced as the fix.
 
   Don't open with the new method and add the comparisons afterwards.
-- **Sections**, each as: model, exercises, confirmed result, app or figure. For each section write down the one result later sections need; that is what the "You should find …" sentence states.
+- **Sections**, each as: model, exercises, app or figure. For each section write down the result later sections need, if any, and where they use it; that is the only answer the prose states.
 - **Apps and figures.** An app where the reader does something that produces a number an exercise asks for. A figure for every rate claimed. A figure whose parameter matters (dimension, length) gets a slider.
 - **Theorems.** What is beyond the readers is stated with a citation and then explored: list those and their sources.
 
@@ -108,7 +124,7 @@ Write `method.js` and compute every number the prose will quote **before** writi
 
 - Put each sampler, estimator, rule and error study in `method.js` as plain functions of numbers and a seeded `rng`.
 - Write a throwaway script next to it that imports `../../scripts/load-vm.mjs` and `./method.js` and prints:
-  - every closed-form number an exercise's answer or a "You should find" will state;
+  - every closed-form number the prose states or an exercise asks for;
   - every simulated number a figure's readout will show, with the page's seeds;
   - the fitted order of every curve;
   - the time each study takes (a figure that re-simulates on a slider should take well under 200 ms).
@@ -121,8 +137,8 @@ Write `method.js` and compute every number the prose will quote **before** writi
 
 In this order: setup cell and helpers, then section by section.
 
-- Exercises carry the derivations; the prose after one states only the result. Every "You should find" number comes from step 3.
-- An exercise part that sends the reader to an app names the control and the value to set.
+- Exercises carry the derivations; the prose after one states a result only if something later uses it. Every number the prose states comes from step 3.
+- An exercise part that sends the reader to an app names the control, the value to set, and what to compare with what. Where that is several settings, link to the app with them in the URL (`[the app](?x=1#x-app)`, no math in the link text, only parameters the app reads).
 - A table or readout must not print the answer to the exercise beside it. Give the inputs (the fraction $p_d$), not the result (the sample size).
 - End with the Summary bullets, the link to the next page, and `## References` if anything is cited. New `references.bib` entries are written from memory unless looked up: say so when reporting.
 
@@ -136,6 +152,8 @@ Patterns that worked:
 
 ### 5. Check
 
+- Reread the page once as a student would. For every result stated after an exercise, name the later passage that uses it; if there is none, delete the result.
+- The Summary still matches the chapter: titles, results, no facts that were cut.
 - `node --test chapters/<slug>/method.test.js` passes.
 - Load the page in a headless browser and collect: uncaught errors, `.observablehq--error` cells, the text of every `.vm-stat-row`. Compare the readouts with the numbers from step 3.
 - Screenshot each app and figure and look at them, at desktop width and at 400 px.
@@ -145,6 +163,7 @@ Patterns that worked:
 
 ### Things that went wrong the first time
 
+- **Almost every exercise was followed by its answer.** This is the edit the author has made most often; see [Exercises drive the content](#exercises-drive-the-content).
 - **The prose read like a manual.** The first draft was terse: short declarative sentences, colons, aphorisms, no "we". The author's pages are inviting, the way a textbook is written. Before writing prose, reread a few paragraphs of the model chapter for the voice, and follow [Prose](#prose). Keep the structure (question, app, exercises, explanation, examples); only the sentences change.
 - **Cross-page `@exr-…` references don't resolve** on a website. Link instead: `[the standard-error exercise](../estimating-pi/#exr-pi-variance)`. The render prints "Unable to resolve crossref" for each one.
 - **`statRow` labels truncate** at about 20 characters, and a fifth tile wraps to its own row. Keep labels short, put the definition in `title`, and keep to four tiles.
