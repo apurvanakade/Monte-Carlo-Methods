@@ -477,17 +477,83 @@ b. Find $P(|X| > 1000)$, using $\arctan t \approx t$ for small $t$. Among 2000 s
 c. We would like to estimate the center $0$ of the distribution from samples. Set [the app](#it-app) to *Cauchy* and $N = 2000$, and click *Draw new uniforms* ten times. Which is the better estimate, *Sample mean* or *Sample median*? Use (b) to explain what goes wrong with the other one.
 :::
 
-The point of (c) is that a correct sampler does not guarantee a useful average. The inverse transform reproduces the Cauchy distribution faithfully, heavy tails included. But its mean $\mathbb{E}[X] = \int_{-\infty}^{\infty} x f(x)\,dx$ does not exist: the integral is $+\infty$ over the positive numbers and $-\infty$ over the negative ones, and $\infty - \infty$ has no value. So the sample means have nothing to converge to, however many samples we draw.
+The point of (c) is that a correct sampler does not guarantee a useful average. The inverse transform reproduces the Cauchy distribution faithfully, heavy tails included. But its mean $\mathbb{E}[X] = \int_{-\infty}^{\infty} x f(x)\,dx$ is divergent and does not exist. So the sample means have nothing to converge to, however many samples we draw.
 
 There is also a simple picture of the Cauchy sampler.
 
 ::: {#exr-it-lamp}
 ## A lamp in a random direction
-A lamp hangs at height 1 above the point $0$ of the $x$-axis. Its beam makes an angle $\Theta$ with the downward vertical, where $\Theta$ is uniform on $(-\pi/2, \pi/2)$.
+A lamp hangs at height 1 above the point $0$ of the $x$-axis. Its beam makes an angle $\Theta$ with the downward vertical, where $\Theta$ is uniform on $(-\pi/2, \pi/2)$. Let $P$ be the point where the beam hits the $x$-axis (@fig-it-lamp).
 
-a. Show that the beam hits the $x$-axis at the point $\tan\Theta$.
-b. Write $\Theta$ as a function of a uniform $U$ on $(0, 1)$. Compare $\tan\Theta$ with the quantile function you found in @exr-it-cauchy (a). Which distribution does the point $\tan\Theta$ have?
-c. Which angles give points very far from $0$? Use this to explain why the Cauchy distribution produces very large samples so often.
+a. Find the coordinates of $P$ in terms of $\Theta$.
+b. What is the distribution of the $x$-coordinate of $P$? Start by writing $\Theta$ as a function of a uniform $U$ on $(0, 1)$, and compare with @exr-it-cauchy (a).
+c. Which angles put $P$ very far from $0$? Use this to explain why the Cauchy distribution produces very large samples so often.
+:::
+
+::: {#fig-it-lamp}
+
+```{ojs}
+{
+  // A lamp at (0, 1) and its beams at equally spaced angles, each followed to
+  // the point where it hits the x-axis. One beam is marked with its angle.
+  const xMax = 3.5
+  const beams = []
+  const hits = []
+  for (let k = -7; k <= 7; k++) {
+    const hit = Math.tan(k * Math.PI / 16)
+    if (Math.abs(hit) <= xMax) {
+      beams.push({x: hit, y: 0})
+      hits.push({x: hit, y: 0})
+    } else {
+      // This beam leaves the picture before it reaches the axis.
+      beams.push({x: Math.sign(hit) * xMax, y: 1 - xMax / Math.abs(hit)})
+    }
+  }
+
+  // The marked beam, and the arc from the downward vertical to it.
+  const theta = 5 * Math.PI / 16
+  const arc = []
+  for (let i = 0; i <= 30; i++) {
+    const angle = theta * i / 30
+    arc.push({x: 0.3 * Math.sin(angle), y: 1 - 0.3 * Math.cos(angle)})
+  }
+  const lamp = [{x: 0, y: 1}]
+  const target = [{x: Math.tan(theta), y: 0}]
+  const thetaLabel = [{x: 0.44 * Math.sin(theta / 2), y: 1 - 0.44 * Math.cos(theta / 2)}]
+  const background = "var(--bs-body-bg)"
+
+  // The same scale on both axes, so that the angles are drawn true.
+  const w = Math.min(width, 640)
+  const marginX = 16, marginTop = 28, marginBottom = 30
+  const unit = (w - 2 * marginX) / (2 * xMax)
+
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width: w, height: marginTop + marginBottom + unit,
+    marginTop, marginBottom, marginLeft: marginX, marginRight: marginX,
+    grid: false,
+    x: {domain: [-xMax, xMax], axis: null},
+    y: {domain: [0, 1], axis: null},
+    marks: [
+      Plot.link(beams, {x1: 0, y1: 1, x2: "x", y2: "y", stroke: VM.plotting.alpha(chartColors.fn, 0.35), strokeWidth: 1.2}),
+      Plot.ruleY([0], {stroke: chartColors.ink, strokeWidth: 1.5}),
+      Plot.dot(hits, {x: "x", y: "y", r: 3, fill: chartColors.fn}),
+      Plot.link(lamp, {x1: 0, y1: 1, x2: 0, y2: 0, stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "5,4"}),
+      Plot.link(target, {x1: 0, y1: 1, x2: "x", y2: "y", stroke: chartColors.warn, strokeWidth: 2.5}),
+      Plot.line(arc, {x: "x", y: "y", stroke: chartColors.ink, strokeWidth: 1.5}),
+      Plot.dot(target, {x: "x", y: "y", r: 5, fill: chartColors.warn}),
+      Plot.dot(lamp, {x: "x", y: "y", r: 6, fill: chartColors.ink}),
+      Plot.text(thetaLabel, {x: "x", y: "y", text: () => "Θ", fill: chartColors.ink, stroke: background, strokeWidth: 5, fontSize: 15, fontWeight: 600}),
+      Plot.text(lamp, {x: "x", y: "y", text: () => "(0, 1)", dy: -16, fill: chartColors.ink, fontSize: 13}),
+      Plot.text([{x: 0, y: 0}], {x: "x", y: "y", text: () => "0", dy: 18, fill: chartColors.ink, fontSize: 13}),
+      Plot.text(target, {x: "x", y: "y", text: () => "P", dy: 18, fill: chartColors.ink, fontSize: 14, fontWeight: 600})
+    ]
+  }))
+  return VM.ui.staticFigure(chart, {})
+}
+```
+
+Beams of the lamp at equally spaced angles. The marked beam makes the angle $\Theta$ with the vertical and hits the $x$-axis at $P$.
+
 :::
 
 
