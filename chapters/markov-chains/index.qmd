@@ -11,7 +11,7 @@ This chapter is being rewritten in a question-first format and is currently bein
 
 Every sampler we have built so far draws each new sample, or pair of samples, independently of the ones before. For a complicated distribution in many dimensions this becomes [far too expensive](../rejection-sampling/#sec-rej-dimension), and it is much easier to make a small random change to a sample that we already have. But then each sample depends on the one before it. What can we learn from such samples?
 
-For example, suppose a walker stands on a cycle with 15 vertices, numbered $0, 1, \ldots, 14$. At every step it flips a fair coin and moves to one of its two neighbours. So if $X_t$ is its position after $t$ steps, then
+For example, suppose a walker stands on a cycle with 15 vertices, numbered $0, 1, \ldots, 14$. At every step it flips a fair coin and moves to one of its two neighbors. So if $X_t$ is its position after $t$ steps, then
 $$
 X_{t+1} =
 \begin{cases}
@@ -88,7 +88,7 @@ We can also draw the chain as a *state diagram*: one node for each state, and an
 
 ::: {#exm-random-walk}
 ## A random walk on a graph
-Take the graph with vertices $A, B, C, D$ and edges $AB$, $BC$, $BD$ and $CD$. A walker on the graph moves, at each step, to a neighbour of its current vertex chosen uniformly at random. With the states in the order $A, B, C, D$, its transition matrix is
+Take the graph with vertices $A, B, C, D$ and edges $AB$, $BC$, $BD$ and $CD$. A walker on the graph moves, at each step, to a neighbor of its current vertex chosen uniformly at random. With the states in the order $A, B, C, D$, its transition matrix is
 $$
 P =
 \begin{pmatrix}
@@ -259,19 +259,19 @@ Let $P$ be the transition matrix of the random walk in @exm-random-walk.
 
 a. Solve $\pi = \pi P$ together with $\pi(A) + \pi(B) + \pi(C) + \pi(D) = 1$.
 b. Compare your answer with the levels at which the curves of @fig-mc-evolution settle.
-c. Compare $\pi$ with the number of neighbours of each vertex. Guess a formula for the stationary distribution of the random walk on any graph.
+c. Compare $\pi$ with the number of neighbors of each vertex. Guess a formula for the stationary distribution of the random walk on any graph.
 :::
 
 ::: {#exr-mc-graph-stationary}
 ## The random walk on a graph
-Let $G$ be a graph with vertex set $V$ and edge set $E$ in which every vertex has at least one neighbour. Write $\deg(i)$ for the number of neighbours of the vertex $i$. The *random walk on $G$* moves from $i$ to a uniformly chosen neighbour, so $P(i, j) = 1/\deg(i)$ if $i$ and $j$ are joined by an edge, and $P(i, j) = 0$ otherwise.
+Let $G$ be a graph with vertex set $V$ and edge set $E$ in which every vertex has at least one neighbor. Write $\deg(i)$ for the number of neighbors of the vertex $i$. The *random walk on $G$* moves from $i$ to a uniformly chosen neighbor, so $P(i, j) = 1/\deg(i)$ if $i$ and $j$ are joined by an edge, and $P(i, j) = 0$ otherwise.
 
 a. Show that $\sum_{i \in V} \deg(i) = 2|E|$, so that $\pi(i) = \deg(i)/(2|E|)$ is a probability distribution.
 b. Show that $\pi$ is stationary.
 c. For which graphs is $\pi$ the uniform distribution? Is the cycle one of them?
 :::
 
-So the random walk on a graph has a stationary distribution that gives each vertex a probability proportional to its number of neighbours. Notice that solving the linear system in @exr-mc-stationary took some work, whereas checking a guess in @exr-mc-graph-stationary (b) was much quicker. We will make a method out of this in the [next section](#sec-mc-reversible).
+So the random walk on a graph has a stationary distribution that gives each vertex a probability proportional to its number of neighbors. Notice that solving the linear system in @exr-mc-stationary took some work, whereas checking a guess in @exr-mc-graph-stationary (b) was much quicker. We will make a method out of this in the [next section](#sec-mc-reversible).
 
 Does every chain have a stationary distribution? Since each row of $P$ sums to 1, the column vector of ones satisfies $P\mathbf{1} = \mathbf{1}$. So 1 is an eigenvalue of $P$, and hence there is also a row vector $v \ne 0$ with $vP = v$. This does not settle the question, because $v$ gives a probability distribution only if its entries all have the same sign. The answer is yes, but the proof takes more work.
 
@@ -300,7 +300,68 @@ So a step of the chain can never increase the $\|\cdot\|_1$ distance between two
 []{#reversible-markov-chains}
 Solving $\pi = \pi P$ means solving $N$ linear equations, and the chains used in Markov chain Monte Carlo (MCMC) have far too many states for that. There is a shortcut, which is how the stationary distribution of many MCMC algorithms is found.
 
-Imagine a large crowd of walkers spread over the states according to $\pi$, each moving independently by one step of the chain. Then $\pi(i)\,P(i, j)$ is the fraction of the crowd that moves from $i$ to $j$. Stationarity says that the fraction of the crowd at $j$ does not change, because what flows into $j$ from all the states together equals what was there before. There is a simpler way to make sure of this. We ask that for each *pair* of states, the flow from $i$ to $j$ equals the flow from $j$ to $i$.
+Imagine a large crowd of walkers spread over the states according to $\pi$, each moving independently by one step of the chain. Then $\pi(i)\,P(i, j)$ is the fraction of the crowd that moves from $i$ to $j$. Stationarity says that the fraction of the crowd at $j$ does not change, because what flows into $j$ from all the states together equals what was there before. In @fig-mc-flow, the arrows into $j$ together carry as many walkers as the arrows out of $j$ together.
+
+::: {#fig-mc-flow}
+
+```{ojs}
+{
+  // The state j with three other states around it, and an arrow for the flow
+  // in each direction. Only the flows between i and j are labelled.
+  const pos = {i: [-1, 0], j: [0.2, 0], k: [1.05, 0.55], l: [1.05, -0.55]}
+  const names = ["i", "j", "k", "l"]
+  const nodes = []
+  for (const name of names) nodes.push({x: pos[name][0], y: pos[name][1], name})
+
+  // Each arrow is moved a little to its own right, so that the two arrows of
+  // a pair run side by side.
+  const arrow = (from, to) => {
+    const [x1, y1] = pos[from], [x2, y2] = pos[to]
+    const length = Math.hypot(x2 - x1, y2 - y1)
+    const ox = 0.05 * (y2 - y1) / length, oy = -0.05 * (x2 - x1) / length
+    return {x1: x1 + ox, y1: y1 + oy, x2: x2 + ox, y2: y2 + oy}
+  }
+  const into = [], out = []
+  for (const name of names) {
+    if (name === "j") continue
+    into.push(arrow(name, "j"))
+    out.push(arrow("j", name))
+  }
+  const ends = {x1: "x1", y1: "y1", x2: "x2", y2: "y2", strokeWidth: 2, insetStart: 22, insetEnd: 22, headLength: 9}
+  const middle = (pos.i[0] + pos.j[0]) / 2
+
+  // The same scale on both axes.
+  const w = Math.min(width, 480)
+  const marginX = 8, marginY = 8
+  const unit = (w - 2 * marginX) / 2.5
+
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width: w, height: 2 * marginY + 1.5 * unit,
+    marginTop: marginY, marginBottom: marginY, marginLeft: marginX, marginRight: marginX,
+    grid: false,
+    x: {domain: [-1.25, 1.25], axis: null},
+    y: {domain: [-0.75, 0.75], axis: null},
+    marks: [
+      Plot.arrow(into, {...ends, stroke: chartColors.fn}),
+      Plot.arrow(out, {...ends, stroke: chartColors.warn}),
+      Plot.dot(nodes, {x: "x", y: "y", r: 17, fill: VM.plotting.alpha(chartColors.muted, 0.2), stroke: chartColors.ink, strokeWidth: 1.5}),
+      Plot.text(nodes, {x: "x", y: "y", text: "name", fill: chartColors.ink, fontSize: 15, fontStyle: "italic"}),
+      Plot.text([{x: middle, y: -0.05}], {x: "x", y: "y", text: () => "π(i) P(i, j)", dy: 15, fill: chartColors.ink, fontSize: 13}),
+      Plot.text([{x: middle, y: 0.05}], {x: "x", y: "y", text: () => "π(j) P(j, i)", dy: -15, fill: chartColors.ink, fontSize: 13})
+    ]
+  }))
+  return VM.ui.staticFigure(chart, {key: [
+    {label: "Flow into j", stroke: chartColors.fn, strokeWidth: 2},
+    {label: "Flow out of j", stroke: chartColors.warn, strokeWidth: 2}
+  ]})
+}
+```
+
+The flows into and out of a state $j$.
+
+:::
+
+There is a simpler way to make sure that the crowd at every state stays the same. We ask that for each *pair* of states, the flow from $i$ to $j$ equals the flow from $j$ to $i$.
 
 ::: {#def-mc-reversible}
 ## Detailed balance
@@ -316,7 +377,7 @@ These are the *detailed balance equations*.
 Let $P$ be a transition matrix and $\pi$ a probability distribution with $\pi(i)\,P(i, j) = \pi(j)\,P(j, i)$ for all states $i, j$.
 
 a. Sum the equations over $i$ to show that $\pi$ is stationary. Which property of $P$ do you use?
-b. Let $G$ be a graph in which the vertex $i$ has $\deg(i)$ neighbours, and let $P(i, j) = 1/\deg(i)$ for neighbours $i, j$ and $0$ otherwise, the random walk on $G$. Check the detailed balance equations for $\pi(i) = \deg(i)/(2|E|)$, where $|E|$ is the number of edges.
+b. Let $G$ be a graph in which the vertex $i$ has $\deg(i)$ neighbors, and let $P(i, j) = 1/\deg(i)$ for neighbors $i, j$ and $0$ otherwise, the random walk on $G$. Check the detailed balance equations for $\pi(i) = \deg(i)/(2|E|)$, where $|E|$ is the number of edges.
 c. Suppose $X_0$ has distribution $\pi$. Show that $P(X_0 = i, X_1 = j) = P(X_0 = j, X_1 = i)$. Why is the chain called *reversible*?
 :::
 
@@ -351,7 +412,6 @@ that is, $Q = D^{1/2} P D^{-1/2}$ with $D$ the diagonal matrix with entries $\pi
 
 a. Show that $Q$ is symmetric.
 b. Show that $P$ and $Q$ have the same eigenvalues. What does (a) then tell you about the eigenvalues of $P$?
-c. Show that the vector with entries $\sqrt{\pi(i)}$ is an eigenvector of $Q$ with eigenvalue 1.
 :::
 
 []{#reversibility-and-symmetry}
@@ -370,7 +430,7 @@ $$
 [@levin2017, Section 12.1].
 :::
 
-Here $P f$ is the matrix $P$ times the column vector $f$. The formula says that the distribution of the chain after $t$ steps from the state $i$ is $\pi$ plus a correction, which is a combination of the powers $\lambda_2^{\,t}, \ldots, \lambda_N^{\,t}$.
+Here $P f$ is the matrix $P$ times the column vector $f$. The constant function $f_1 = 1$ comes from the vector with entries $\sqrt{\pi(i)}$, which is an eigenvector of $Q$ with eigenvalue 1. The formula says that the distribution of the chain after $t$ steps from the state $i$ is $\pi$ plus a correction, which is a combination of the powers $\lambda_2^{\,t}, \ldots, \lambda_N^{\,t}$.
 
 ::: {.callout-important title="The eigenvalues measure how fast a chain forgets"}
 For a reversible chain, the difference between $P^t(i, \cdot)$ and $\pi$ is a combination of the powers $\lambda_2^{\,t}, \ldots, \lambda_N^{\,t}$. So how fast the chain forgets its start, how correlated its positions are, and how much its averages are worth all depend on the eigenvalues of $P$.
@@ -491,7 +551,7 @@ Which random walks on graphs are ergodic? Recall that a graph is *connected* if 
 
 ::: {#exr-mc-graph-ergodic}
 ## Which graph walks converge?
-Let $G$ be a graph in which every vertex has at least one neighbour, and consider the random walk on $G$, which moves from a vertex to a uniformly chosen neighbour.
+Let $G$ be a graph in which every vertex has at least one neighbor, and consider the random walk on $G$, which moves from a vertex to a uniformly chosen neighbor.
 
 a. Show that the walk is irreducible if and only if $G$ is connected.
 b. Suppose $G$ is bipartite. Show that the walk can return to its starting vertex only after an even number of steps. What is the period of each vertex?
@@ -572,7 +632,7 @@ Let $d(t) = \max_i \|P^t(i, \cdot) - \pi\|_{\text{TV}}$ as in @def-mc-mixing-tim
 
 ::: {#exr-mc-small-mixing}
 ## The mixing time of a small walk
-Consider the random walk of @exm-random-walk, with the stationary distribution $\pi$ that you found in @exr-mc-stationary (a). The worst start is the vertex $A$, which has a single neighbour. Let $\mu_n$ be the distribution after $n$ steps from $A$.
+Consider the random walk of @exm-random-walk, with the stationary distribution $\pi$ that you found in @exr-mc-stationary (a). The worst start is the vertex $A$, which has a single neighbor. Let $\mu_n$ be the distribution after $n$ steps from $A$.
 
 a. You computed $\mu_3$ in @exr-mc-evolution (c). Find $\|\mu_3 - \pi\|_{\text{TV}}$.
 b. Compute $\mu_4$ and $\|\mu_4 - \pi\|_{\text{TV}}$. What is the mixing time of the walk?
@@ -626,8 +686,8 @@ viewof walkGraphName = {
 ```
 
 ```{ojs}
-// A choice, not a slider: the vertices are labels, and neighbouring
-// numbers aren't neighbouring vertices. The start vertex has a thick
+// A choice, not a slider: the vertices are labels, and neighboring
+// numbers aren't neighboring vertices. The start vertex has a thick
 // dark ring in the picture. Rebuilt when the graph changes (its vertex count
 // does), keeping the URL's vertex when the new graph has it.
 viewof walkStart = {
@@ -863,7 +923,9 @@ This is surprising! The lazy walk mixes in 22 steps, and the walk that never res
 
 This also answers the first question of the introduction. If we say that the walker has forgotten where it started when its distribution is within $\tfrac14$ of the uniform distribution, then it needs 43 steps.
 
-The exercises suggest that the speed of mixing is set by the eigenvalue furthest from 0, other than 1 itself.
+### Relaxation time {#sec-mc-relaxation}
+
+On the complete graph and on the cycle, the speed of mixing seems to be set by the eigenvalue furthest from 0, other than 1 itself. The next definition turns this eigenvalue into a number of steps.
 
 ::: {#def-mc-relaxation}
 ## Relaxation time
@@ -896,8 +958,10 @@ a. Use the eigenvalues from @exr-mc-cycle (b) to compute the relaxation time $t_
 b. Evaluate both bounds of @thm-mc-relaxation. Compare them with the mixing time you read off the app in @exr-mc-cycle-lazy (b).
 :::
 
+### Bottlenecks {#sec-mc-bottlenecks}
+
 []{#connection-to-spectral-theory}
-What makes an eigenvalue come close to 1? For a walk on a graph, the reason is a *bottleneck*: a set of states that is hard to leave. To measure how hard it is, we start the chain from $\pi$ and ask for the probability that it leaves the set in one step, given that it starts in the set.
+So a chain mixes slowly when one of its eigenvalues is close to 1 or to $-1$. We can always get away from $-1$ by making the chain lazy (@exr-mc-lazy). What makes an eigenvalue come close to 1? For a walk on a graph, the reason is a *bottleneck*: a set of states that is hard to leave. To measure how hard it is, we start the chain from $\pi$ and ask for the probability that it leaves the set in one step, given that it starts in the set.
 
 ::: {#def-mc-bottleneck}
 ## Bottleneck ratio
@@ -1127,6 +1191,7 @@ and under the uniform distribution the $g_j$ are uncorrelated with each other, w
 a. Show that the autocorrelation of $g$ at lag $k$ is $\rho_k = \frac17\sum_{j=1}^{7}\lambda_j^{\,k}$.
 b. Show that the integrated autocorrelation time of $g$ is $\tau = \frac17\sum_{j=1}^{7}\cot^2(\pi j/15)$. Evaluate it using the identity $\sum_{j=1}^{n-1}\cot^2(\pi j/n) = \frac{(n-1)(n-2)}{3}$.
 c. Find the standard error of the fraction of 5000 steps spent at vertex 0. How large is it compared to $1/15$?
+d. The walker is never at vertex 0 at two consecutive times. Use this to compute $\rho_1$ directly from the definition of the autocorrelation. Then open [the app below](?cycle_g=vertex#cycle-app) with *Function g(x)* set to *1 at vertex 0, else 0* and *Steps N* to 5000, and compare your answer with *Lag-1 autocorr.*
 :::
 
 The central limit theorem also holds along a chain, with $\sigma^2\tau$ in place of $\sigma^2$.
@@ -1527,7 +1592,7 @@ viewof arRho = {
     const law = autoregressiveLaw(arRho, start, times[i])
     const peak = Math.min(yHi - 0.12, 1 / Math.sqrt(2 * Math.PI * law.variance))
     marks.push(Plot.line(density(law.mean, law.variance), {x: "x", y: "y", stroke: chartColors.fn, strokeWidth: 1.5, clip: true}))
-    // Labels alternate between two heights so neighbouring ones stay apart.
+    // Labels alternate between two heights so neighboring ones stay apart.
     marks.push(Plot.text([{x: law.mean, y: peak}], {x: "x", y: "y", text: () => `n = ${times[i]}`, dy: -8 - 12 * (i % 2), fill: chartColors.ink}))
   }
   marks.push(Plot.ruleX([start], {stroke: chartColors.muted, strokeDasharray: "2,3"}))
@@ -1592,7 +1657,7 @@ So on a continuous state space the effective sample size $n/\tau$ and the interv
 - In [Stationary distributions](#sec-mc-stationary) we looked for the distributions with $\pi = \pi P$, found that $\pi(i) = \deg(i)/(2|E|)$ is one of them for the random walk on a graph, and saw that a step of a chain never increases the $\|\cdot\|_1$ distance between two distributions.
 - In [Detailed balance](#sec-mc-reversible) we replaced the equations $\pi = \pi P$ by the local equations $\pi(i)P(i,j) = \pi(j)P(j,i)$, which are easier to check and imply them. The eigenvalues of a reversible chain are real, and the powers of $P$ can be written in terms of the powers of these eigenvalues.
 - In [Convergence](#sec-mc-convergence) the two-state chain showed the two ways a chain can fail to converge, and the fundamental theorem said that an irreducible and aperiodic chain on a finite state space forgets its start geometrically fast. A periodic chain becomes aperiodic when we make it lazy.
-- In [Mixing time](#sec-mc-mixing) we measured the distance to $\pi$ in total variation. For a reversible chain, the mixing time is governed by the eigenvalue furthest from 0, other than 1 itself, and an eigenvalue near 1 comes from a bottleneck. On the cycle with 15 vertices the walk takes 43 steps to mix, and the lazy walk only 22.
+- In [Mixing time](#sec-mc-mixing) we measured the distance to $\pi$ in total variation. For a reversible chain, the mixing time is governed by the eigenvalue furthest from 0, other than 1 itself, which also sets its [relaxation time](#sec-mc-relaxation), and an eigenvalue near 1 comes from a [bottleneck](#sec-mc-bottlenecks). On the cycle with 15 vertices the walk takes 43 steps to mix, and the lazy walk only 22.
 - In [Averages along a chain](#sec-mc-averages) we saw that the average over $n$ steps has standard error $\sigma\sqrt{\tau/n}$, so that the chain is worth $n/\tau$ independent samples. For an eigenfunction, $\tau = (1+\lambda)/(1-\lambda)$, which can be far above 1 or far below it. [Burn-in](#sec-mc-burn-in) reduces a bias of order $1/n$, thinning saves storage but not variance, and a chain that has [not mixed](#sec-mc-stuck) can give a wrong answer with no warning.
 - In [Continuous state spaces](#sec-mc-kernels) kernels replaced matrices and integrals replaced sums. The autoregressive chain followed the same formulas as a finite chain, and the central limit theorem holds for chains that are geometrically ergodic.
 
