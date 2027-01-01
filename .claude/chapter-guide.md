@@ -51,11 +51,15 @@ Instructions for writing or redoing a chapter of these notes. Read this whole fi
 ## Structure of a chapter
 
 - Open from the previous chapter: what we can do now, what we still can't, and the question this raises. Then one concrete example with a number in it, set up slowly with its formula displayed. Don't answer the question there, and don't list impressive numbers.
+  - Take the example from the chapter's first main topic (the height of a random adult, for a chapter that opens with mixtures). An example that belongs to a later section goes there.
+  - Come back to it: an exercise in the section that can settle it returns to the opening example with its numbers (`@exr-od-heights`).
 - State the chapter's governing principle, if it has one, in one sentence in a `callout-important`, where it is first used: the introduction, or the section that introduces the chapter's new method when earlier sections come before it.
 - Follow with one short sentence or paragraph on what is to come, not a full preview of the sections: no list, no "First, … Second, …".
 - Each section sets up a model, poses exercises, and shows the results in an app or figure.
-- The text before an app says what it does, in two or three sentences.
-- Short asides go in a `.remark` block (`::: {#rem-… .remark}`). A side topic that nothing later builds on is a remark, not a section, or is left out.
+- The topic a course is most likely to teach from the chapter comes first, and the specialized ones follow. `chapters/other-distributions/` opens with mixtures; the Beta distribution and order statistics come after.
+- A section uses nothing from a later one, and leans on an earlier one only where it has to, so that a course can skip sections. Composition, for example, uses the densities $i x^{i-1}$ directly, not as Beta distributions. A principle or callout sits where it is first used.
+- The text before an app says what it does, in two or three sentences. It doesn't explain what the app's readouts mean.
+- Short asides go in a `.remark` block (`::: {#rem-… .remark}`), kept to a few sentences. A side topic that nothing later builds on is a remark, not a section, or is left out.
 - A construction that is easier to see than to read (two regions, a flow between states, a resampling scheme) gets a small static diagram.
 - End with `## Summary`: one bullet per main section saying what the reader learned there ("In [Buffon's needle](#sec-buffon) we saw …"), linking back to the section (give it a `{#sec-…}` id) rather than re-explaining it. Not so terse it is a bare list of facts, not so long it re-teaches, and nothing the chapter doesn't show. Then a one-line link to the next chapter.
 - Cite with `[@key]`; a page that cites ends with `## References` and `::: {#refs}` `:::`.
@@ -114,6 +118,8 @@ Decide these before writing anything:
   - only then the chapter's new method (the sample mean), introduced as the fix.
 
   Don't open with the new method and add the comparisons afterwards.
+
+  In a chapter that collects several methods, rather than building up to one, the most taught topic comes first (see [Structure of a chapter](#structure-of-a-chapter)).
 - **Sections**, each as: model, exercises, app or figure. For each section write down the result later sections need, if any, and where they use it; that is the only answer the prose states.
 - **Apps and figures.** An app where the reader does something that produces a number an exercise asks for. A figure for every rate claimed. A figure whose parameter matters (dimension, length) gets a slider.
 - **Theorems.** What is beyond the readers is stated with a citation and then explored: list those and their sources.
@@ -153,7 +159,8 @@ Patterns that worked:
 ### 5. Check
 
 - Reread the page once as a student would. For every result stated after an exercise, name the later passage that uses it; if there is none, delete the result.
-- The Summary still matches the chapter: titles, results, no facts that were cut.
+- The Summary still matches the chapter: titles, results, the order of the sections, no facts that were cut.
+- After moving a section, reread the introduction, the sentences that lead into and out of each section, and every "above", "below" and "as we saw": each still has to be true in the new order.
 - `node --test chapters/<slug>/method.test.js` passes.
 - Load the page in a headless browser and collect: uncaught errors, `.observablehq--error` cells, the text of every `.vm-stat-row`. Compare the readouts with the numbers from step 3.
 - Screenshot each app and figure and look at them, at desktop width and at 400 px.
