@@ -11,15 +11,11 @@ This chapter is being rewritten in a question-first format and is currently bein
 
 In the [last chapter](../inverse-transform/) we turned a uniform number $U$ into a sample from a distribution with CDF $F$, by computing $F^{-1}(U)$. When $F^{-1}$ has a formula this is all we need, and for the normal distribution we could still compute it numerically. What else can we do when the CDF is hard to invert?
 
-For example, suppose that a coin has an unknown bias, the probability of heads, about which we know nothing in advance: every value in $[0, 1]$ is equally likely. We flip the coin 9 times and see 2 heads. What we now know about the bias is described by the density
+For example, suppose that in some population half of the adults are women and half are men, and that the heights, in centimeters, are normally distributed within each group:
 $$
-f(x) = 360\,x^2(1-x)^7, \qquad 0 \le x \le 1.
+\text{women} \sim N(164, 7^2), \qquad \text{men} \sim N(177, 7^2).
 $$
-Here $x^2(1-x)^7$ is proportional to the probability that a coin with bias $x$ shows 2 heads and 7 tails, and the constant $360$ makes the area under $f$ equal to 1. To simulate anything that depends on the bias of this coin, such as the number of heads in its next ten flips, we need samples from $f$. Inverse transform sampling asks us to solve
-$$
-360\int_0^x t^2(1-t)^7\,dt = U
-$$
-for $x$. The left side is a polynomial in $x$ of high degree, and there is no simple formula for the solution.
+We know how to sample each of these two distributions. But what about the height of an adult chosen at random from the whole population? To use inverse transform sampling we would first have to find the CDF $F$ of this height, which involves both groups, and then solve $F(x) = U$ numerically for every sample.
 
 There is another way. Some distributions describe the outcome of a random experiment, and an experiment is something we can run.
 
@@ -27,7 +23,7 @@ There is another way. Some distributions describe the outcome of a random experi
 If a distribution is the outcome of a random experiment built from variables we can already sample, then running the experiment samples the distribution. Its CDF is not needed.
 :::
 
-In this chapter we use this principle to sample the density above and others like it, and then mixtures of several distributions, and we keep count of what each sampler costs.
+In this chapter we use this principle first to sample mixtures of several distributions, like the heights above, and then to sample a family of distributions on the interval $[0, 1]$ that describes, among other things, what we know about the bias of a coin after flipping it.
 
 
 ```{ojs}
@@ -119,9 +115,372 @@ function odPaused(input) {
 ```
 
 
+## Mixtures {#sec-od-mixture}
+
+The height of a random adult is the outcome of an experiment with two steps. First we choose one of the two groups at random, by flipping a fair coin, and then we draw a height from the normal distribution of the group we chose. Nothing in this experiment depends on there being two groups, or on the distributions being normal.
+
+::: {#def-od-mixture}
+## Mixture
+Let $f_1, \ldots, f_m$ be densities, and let $w_1, \ldots, w_m \ge 0$ be weights with $w_1 + \cdots + w_m = 1$. Draw a label $I$ with $P(I = i) = w_i$, and then draw $X$ from the density $f_I$. The distribution of $X$ is called the *mixture* of the *components* $f_1, \ldots, f_m$ with weights $w_1, \ldots, w_m$.
+:::
+
+The definition already tells us how to sample a mixture: we draw the label as in [Discrete distributions](../discrete-distributions/), and then sample its component by any method that works for it. What we have to work out is which distribution comes out.
+
+::: {#exr-od-mixture}
+## Density, mean and variance of a mixture
+Let $X$ be drawn from the mixture of the densities $f_1, \ldots, f_m$ with weights $w_1, \ldots, w_m$, and let $I$ be its label (@def-od-mixture). Suppose that the component $f_i$ has mean $\mu_i$ and variance $\sigma_i^2$.
+
+a. Use the law of total probability to show that $X$ has density $f(x) = \sum_i w_i f_i(x)$.
+b. What is $\mathbb{E}[X \mid I]$? Use it to find $\mu = \mathbb{E}[X]$.
+c. Use the [law of total variance](../probability-review/#exr-pr-total-variance), conditioning on $I$, to show that
+$$
+\text{Var}(X) = \sum_{i} w_i\,\sigma_i^2 + \sum_{i} w_i\,(\mu_i - \mu)^2.
+$$
+:::
+
+So the variance of a mixture has two parts. The first sum is the average variance *within* a component. The second is the variance of the component means, that is, the variance *between* the components.
+
+Let us try this on a mixture of two normal distributions, $N(-\tfrac d2, 1)$ with weight $w$ and $N(\tfrac d2, 1)$ with weight $1 - w$, so that $d$ is the distance between the two means. The app below draws $N$ samples from this mixture and colors each one by its label.
+
+
+```{ojs}
+//| output: false
+mixMaxN = 5000
+mixDefaultSeed = 1
+mixDefaultN = 1000
+mixDefaultW = 0.7
+mixDefaultD = 4
+// The histogram and the curve cover [-6, 6]: the means are at most 3 from 0.
+mixRange = 6
+
+mixTraceItems = [
+  {label: "From component 1", color: chartColors.fn},
+  {label: "From component 2", color: chartColors.warn},
+  {label: "Mixture density", color: chartColors.ink}
+]
+```
+
+
+<div class="vm-app" id="mixture-app">
+
+<div class="ojs-panel">
+
+```{ojs}
+// Draws a fresh sample. The first draw (on page load) uses the seed in the
+// URL, so a shared link reproduces the same samples.
+viewof mixRedraw = {
+  const button = Inputs.button("Draw new samples", {value: 0, reduce: v => v + 1})
+  button.classList.add("ojs-end")
+  return button
+}
+```
+
+</div>
+
+
+```{ojs}
+//| output: false
+mixSeed = {
+  if (mixRedraw === 0) return VM.ui.urlParam("mix_seed", mixDefaultSeed)
+  return Math.floor(Math.random() * 1e9)
+}
+```
+
+```{ojs}
+//| output: false
+// All mixMaxN samples with their labels. Moving w or d keeps the seed, and
+// each sample keeps its three uniforms: a new w only relabels points, and a
+// new d only shifts them.
+mixSample = twoNormalMixtureSample(VM.sampling.seededRandom(mixSeed), mixW, mixD, mixMaxN)
+```
+
+```{ojs}
+//| output: false
+mixStats = {
+  let first = 0
+  for (let i = 0; i < mixN; i++) {
+    if (mixSample.labels[i] === 0) first++
+  }
+  return {first, ...sampleMoments(mixSample.xs, mixN)}
+}
+```
+
+```{ojs}
+//| output: false
+mixPlot = VM.plotting.persistentPlot({height: "420px"})
+```
+
+```{ojs}
+//| output: false
+mixShow = new Set(mixTraces)
+```
+
+
+<div class="ojs-chart-block">
+
+```{ojs}
+{
+  const hist = stackedHistogram(mixSample.xs, mixSample.labels, mixN, 2, -mixRange, mixRange, 48)
+  const curves = twoNormalCurves(mixW, mixD, -mixRange, mixRange, 400)
+
+  const bar = (part, name, color) => ({x: hist.centers, y: hist.parts[part], width: hist.width, type: "bar", name, showlegend: false,
+    marker: {color: VM.plotting.alpha(color, 0.4), line: {color, width: 1}}, hoverinfo: "skip"})
+  const data = []
+  if (mixShow.has("From component 1")) data.push(bar(0, "From component 1", chartColors.fn))
+  if (mixShow.has("From component 2")) data.push(bar(1, "From component 2", chartColors.warn))
+  if (mixShow.has("Mixture density")) {
+    data.push({x: curves.xs, y: curves.mixture, type: "scatter", mode: "lines", name: "Mixture density", showlegend: false,
+      line: {color: chartColors.ink, width: 2.5}, hoverinfo: "skip"})
+  }
+
+  return mixPlot(data, {
+    xaxis: {range: [-mixRange, mixRange], zeroline: false, title: "x"},
+    yaxis: {rangemode: "tozero", title: "density"},
+    barmode: "stack",
+    bargap: 0,
+    hovermode: false,
+    uirevision: "static",
+    autosize: true
+  })
+}
+```
+
+```{ojs}
+viewof mixTraces = {
+  const labels = []
+  for (const item of mixTraceItems) labels.push(item.label)
+  return VM.ui.legendOverlay(mixTraceItems, {value: labels, corner: "top-right"})
+}
+```
+
+<div class="ojs-chart-controls ojs-grid">
+
+```{ojs}
+viewof mixW = {
+  let initial = Number(VM.ui.urlParam("mix_w", mixDefaultW))
+  if (!(initial >= 0 && initial <= 1)) initial = mixDefaultW
+  const slider = Inputs.range([0, 1], {step: 0.05, value: initial, label: "Weight w of component 1"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+```{ojs}
+viewof mixD = {
+  let initial = Number(VM.ui.urlParam("mix_d", mixDefaultD))
+  if (!(initial >= 0 && initial <= mixRange)) initial = mixDefaultD
+  const slider = Inputs.range([0, mixRange], {step: 0.1, value: initial, label: "Distance d between the means"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+```{ojs}
+viewof mixN = {
+  const initial = Math.min(mixMaxN, Math.max(10, Math.round(VM.ui.urlParam("mix_n", mixDefaultN))))
+  const slider = Inputs.range([10, mixMaxN], {step: 10, value: initial, label: "Samples N"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+</div>
+
+```{ojs}
+VM.ui.statRow([
+  {label: "From component 1", value: mixStats.first.toLocaleString(), title: "the number of the N samples whose label is 1"},
+  {label: "Sample mean", value: mixStats.mean.toFixed(3), title: "the mean of the N samples"},
+  {label: "Sample variance", value: mixStats.variance.toFixed(3), title: "the variance of the N samples, dividing by N − 1"}
+])
+```
+
+</div>
+
+</div>
+
+
+```{ojs}
+//| output: false
+mixUrlSync = VM.ui.syncUrlParams({
+  mix_seed: [mixSeed, mixDefaultSeed],
+  mix_w: [mixW, mixDefaultW],
+  mix_d: [mixD, mixDefaultD],
+  mix_n: [mixN, mixDefaultN]
+})
+```
+
+::: {#exr-od-two-normals}
+## Two normal components
+Let $X$ be drawn from the mixture of $N(-\tfrac d2, 1)$ and $N(\tfrac d2, 1)$ with weights $w$ and $1 - w$ (@def-od-mixture).
+
+a. Use @exr-od-mixture to show that $X$ has mean $(1 - 2w)\,\tfrac d2$ and variance $1 + w(1-w)\,d^2$.
+b. Evaluate both for $w = 0.7$ and $d = 4$. Set [the app](?mix_w=0.7&mix_d=4&mix_n=5000#mixture-app) to these values and $N = 5000$, and compare *Sample mean* and *Sample variance* with your answers.
+c. How many of the $5000$ samples do you expect from the first component? What is the standard deviation of this number? Compare with *From component 1* in the app, and click *Draw new samples* a few times.
+:::
+
+::: {#rem-od-stratified .remark}
+## Do we have to draw the label?
+If all we want is an average over the mixture, we do not need random labels. We can instead give component $i$ exactly $w_i N$ of the $N$ samples, when these are integers. The variance of the sample mean then has only the part within the components, $\sum_i w_i\sigma_i^2/N$. This is called *stratified sampling*. As in [Estimating integrals](../estimating-integrals/#sec-int-compare), we reduce the variance by removing randomness that we do not need.
+:::
+
+### One bump or two? {#sec-od-modes}
+
+A mixture of two components is often pictured with two bumps, one for each component. For the heights of the introduction, this would be one bump for the women and one for the men. Is this picture right?
+
+::: {#exr-od-modes}
+## One bump or two?
+Let $\varphi(x) = \frac{1}{\sqrt{2\pi}}e^{-x^2/2}$ be the standard normal density, and let
+$$
+f(x) = \tfrac12\,\varphi\big(x + \tfrac d2\big) + \tfrac12\,\varphi\big(x - \tfrac d2\big)
+$$
+be the density of the mixture of $N(-\tfrac d2, 1)$ and $N(\tfrac d2, 1)$ with equal weights, where $d \ge 0$ is the distance between the two means.
+
+a. Show that $f'(0) = 0$ for every $d$.
+b. Show that $\varphi''(x) = (x^2 - 1)\,\varphi(x)$, and use it to compute $f''(0)$. For which $d$ does $f$ have a local *minimum* at $0$, and so two bumps?
+c. In [the app](?mix_w=0.5&mix_d=1&mix_n=5000#mixture-app), set $w = 0.5$ and move $d$ slowly from $1$ to $3$. At which $d$ do you first see a dip in the density? Compare with (b).
+d. Now set $w = 0.9$ and $d = 3$. How many bumps does the density have?
+:::
+
+::: {#exr-od-heights}
+## Can we see the two groups?
+Suppose that half of the adults in a population are women, with heights distributed as $N(164, 7^2)$, and half are men, with heights distributed as $N(177, 7^2)$, in centimeters. Let $H$ be the height of a random adult.
+
+a. Let $X = (H - 170.5)/7$. Show that $X$ has the density $f$ of @exr-od-modes, and find $d$.
+b. How many bumps does the density of $H$ have? How far apart would the two means have to be for this to change?
+:::
+
+### Mixture or weighted sum? {#sec-od-sum}
+
+The density of a mixture is the weighted sum $f = \sum_i w_i f_i$ of the densities of its components. So it is tempting to sample a mixture of two components by drawing $X_1$ from $f_1$ and $X_2$ from $f_2$, and returning the weighted sum $w X_1 + (1 - w) X_2$. Does this work?
+
+::: {#exr-od-sum}
+## Averaging the samples
+Let $X_1 \sim N(-\tfrac d2, 1)$ and $X_2 \sim N(\tfrac d2, 1)$ be independent, let $0 < w < 1$, and let $Y = w X_1 + (1 - w) X_2$. Recall that a sum of independent normal random numbers is normal.
+
+a. Find the distribution of $Y$.
+b. Let $X$ be drawn from the mixture of $N(-\tfrac d2, 1)$ and $N(\tfrac d2, 1)$ with weights $w$ and $1 - w$ (@def-od-mixture). Its mean is $(1-2w)\,\tfrac d2$ and its variance is $1 + w(1-w)\,d^2$. Compare them with the mean and the variance of $Y$, and evaluate all four for $w = 0.7$ and $d = 4$.
+c. Suppose that we use $Y$ as a sampler for the mixture, and test it by comparing its sample mean with the exact mean of the mixture. Does the test show that something is wrong? What if we compare the variances instead?
+:::
+
+So adding densities is not the same as adding random numbers! @fig-od-sum shows how different the two distributions are.
+
+```{ojs}
+//| output: false
+sumCurves = twoNormalCurves(0.7, 4, -6, 6, 480)
+```
+
+:::: {#fig-od-sum}
+
+```{ojs}
+{
+  const mixture = [], weightedSum = []
+  for (let i = 0; i < sumCurves.xs.length; i++) {
+    mixture.push({x: sumCurves.xs[i], y: sumCurves.mixture[i]})
+    weightedSum.push({x: sumCurves.xs[i], y: sumCurves.weightedSum[i]})
+  }
+  const fill = VM.plotting.alpha(chartColors.fn, 0.15)
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: 280, marginLeft: 40, marginBottom: 40,
+    x: {domain: [-6, 6], label: "x", labelAnchor: "center"},
+    y: {domain: [0, 0.56], label: "density"},
+    marks: [
+      Plot.areaY(mixture, {x: "x", y: "y", fill}),
+      Plot.line(mixture, {x: "x", y: "y", stroke: chartColors.fn, strokeWidth: 2}),
+      Plot.line(weightedSum, {x: "x", y: "y", stroke: chartColors.alt, strokeWidth: 2, strokeDasharray: "6,4"})
+    ]
+  }))
+  return VM.ui.staticFigure(chart, {key: [
+    {label: "Mixture of X₁ and X₂", marks: [
+      {mark: "area", fill},
+      {mark: "line", stroke: chartColors.fn, strokeWidth: 2}
+    ]},
+    {label: "Weighted sum 0.7 X₁ + 0.3 X₂", stroke: chartColors.alt, strokeWidth: 2, strokeDasharray: "6,4"}
+  ]})
+}
+```
+
+A mixture and a weighted sum of $X_1 \sim N(-2, 1)$ and $X_2 \sim N(2, 1)$, with weights $0.7$ and $0.3$.
+
+::::
+
+
+## Composition {#sec-od-composition}
+
+So far we were given the components and the weights of a mixture. But we can also turn this around: we start from a density $f$ that we want to sample, and look for a way of writing it as a mixture of components that are easy to sample. This is called the *composition method*. Take for example
+$$
+f(x) = \tfrac13\big(1 + 2x + 3x^2\big), \qquad 0 \le x \le 1.
+$$
+
+Which components could we use here? Recall from the last chapter that the largest of $i$ independent uniforms has the same distribution as [the $i$-th root of a single uniform](../inverse-transform/#prp-it-max). Its CDF is $x^i$ on $[0, 1]$, and so its density is
+$$
+h_i(x) = i\,x^{i-1}, \qquad 0 \le x \le 1.
+$$
+
+::: {#exr-od-composition}
+## A polynomial density
+Let $f(x) = \tfrac13(1 + 2x + 3x^2)$ on $[0, 1]$.
+
+a. Which equation would inverse transform sampling have to solve for every sample?
+b. For a positive integer $i$, let $h_i(x) = i\,x^{i-1}$ on $[0, 1]$. Write $f$ as a mixture of the densities $h_1$, $h_2$ and $h_3$ (@def-od-mixture). What are the weights?
+c. The density $h_i$ is the density of the largest of $i$ independent uniform random numbers, and also of $U^{1/i}$ for a single uniform $U$. Use each of these to write a sampler for $f$. How many uniforms does each sampler use on average, counting the one for the label?
+:::
+
+So we have two samplers for $f$, and both are exact. We will see more such pairs in this chapter, so let us record how we choose between them.
+
+::: {.callout-important title="Count the uniforms"}
+A distribution can have many exact samplers. We compare them by their cost: how many uniform random numbers, and how much arithmetic, one sample takes.
+:::
+
+@fig-od-composition shows samples of $f$, each colored by the component it was drawn from. Can we sample every polynomial density on $[0, 1]$ in this way?
+
+```{ojs}
+//| output: false
+compCount = 5000
+// f(x) = (1 + 2x + 3x²) / 3, as its coefficients of 1, x and x².
+compCoefficients = [1 / 3, 2 / 3, 1]
+compSample = compositionSample(VM.sampling.seededRandom(8), compCoefficients, compCount)
+```
+
+:::: {#fig-od-composition}
+
+```{ojs}
+odHistogramFigure({
+  hist: stackedHistogram(compSample.xs, compSample.labels, compCount, 3, 0, 1, 40),
+  tokens: ["fn", "ok", "warn"], labels: ["One uniform", "Largest of 2", "Largest of 3"],
+  curves: [{label: "f(x)", color: chartColors.ink, points: odCurve(x => (1 + 2 * x + 3 * x * x) / 3, 0, 1)}],
+  xDomain: [0, 1], yDomain: [0, 2.3]
+})
+```
+
+5000 samples of $f(x) = \frac13(1 + 2x + 3x^2)$ by composition.
+
+::::
+
+::: {#exr-od-composition-general}
+## Other polynomial densities
+Let $f(x) = \sum_{i=1}^m c_i\,x^{i-1}$ be a density on $[0, 1]$. For a positive integer $i$, let $h_i(x) = i\,x^{i-1}$ on $[0, 1]$, which is the density of the largest of $i$ independent uniforms.
+
+a. Suppose that every $c_i \ge 0$. Write $f$ as a mixture of $h_1, \ldots, h_m$. What are the weights, and why do they add up to 1?
+b. The function $6x - 6x^2$ is also a density on $[0, 1]$. What goes wrong if we use your formula from (a)?
+:::
+
+The density $6x - 6x^2$ needs a different experiment, which we will find in [Order statistics](#sec-od-order).
+
+::: {#rem-od-continuous .remark}
+## Continuous labels
+The label of a mixture does not have to be discrete. For example, first draw a number $P$ uniformly from $[0, 1]$, then flip a coin that shows heads with probability $P$ ten times, and count the heads. The count is drawn from a mixture of binomial distributions, one for every value of $P$. Drawing one variable given the value of another is also the idea behind [Gibbs sampling](../gibbs-sampling/).
+:::
+
+
 ## The Beta distribution {#sec-od-beta}
 
-The density of the introduction belongs to a family of distributions on the interval $[0, 1]$.
+A mixture is the outcome of an experiment by definition. For other distributions we have to look for the experiment ourselves, and the rest of this chapter does this for one important family.
+
+Suppose that a coin has an unknown bias, the probability of heads, about which we know nothing in advance: every value in $[0, 1]$ is equally likely. We flip the coin 9 times and see 2 heads. What we now know about the bias is described by the density
+$$
+f(x) = 360\,x^2(1-x)^7, \qquad 0 \le x \le 1.
+$$
+Here $x^2(1-x)^7$ is proportional to the probability that a coin with bias $x$ shows 2 heads and 7 tails, and the constant $360$ makes the area under $f$ equal to 1. To simulate anything that depends on the bias of this coin, such as the number of heads in its next ten flips, we need samples from $f$. Composition does not help, because some of the coefficients of this polynomial are negative. But $f$ belongs to a well-known family of distributions on the interval $[0, 1]$.
 
 ::: {#def-od-beta}
 ## The Beta distribution
@@ -136,7 +495,7 @@ For a positive integer $n$ we have $\Gamma(n) = (n-1)!$, so for positive integer
 $$
 f(x) = \frac{(a+b-1)!}{(a-1)!\,(b-1)!}\; x^{a-1}(1-x)^{b-1}.
 $$
-The density of the introduction is $\text{Beta}(3, 8)$, with the constant $10!/(2!\,7!) = 360$. In general, if we know nothing about the bias of a coin in advance and then see $h$ heads and $t$ tails, what we know about its bias is described by $\text{Beta}(h + 1, t + 1)$.
+So the bias of our coin has the $\text{Beta}(3, 8)$ distribution, with the constant $10!/(2!\,7!) = 360$. In general, if we know nothing about the bias of a coin in advance and then see $h$ heads and $t$ tails, what we know about its bias is described by $\text{Beta}(h + 1, t + 1)$.
 
 Let us first see how far inverse transform sampling gets us.
 
@@ -154,23 +513,17 @@ So $\text{Beta}(a, 1)$ is easy to sample, as $U^{1/a}$, but in general we have t
 
 ## Order statistics {#sec-od-order}
 
-Let us start with a simple experiment: draw $n$ uniform random numbers, and keep the largest. We have already run this experiment in the last chapter, where we saw that the largest of $n$ uniforms has the same distribution as [the $n$-th root of a single uniform](../inverse-transform/#prp-it-max).
+Let us start with a simple experiment: draw $n$ uniform random numbers, and keep the largest. We have already met this experiment in [Composition](#sec-od-composition), where the largest of $n$ uniforms was one of our components.
 
 ::: {#exr-od-max}
 ## The largest and the smallest
 Let $U_1, \ldots, U_n$ be independent uniform random numbers on $[0, 1]$.
 
-a. Find the CDF and the density of $\max(U_1, \ldots, U_n)$. Which Beta distribution (@def-od-beta) is this?
+a. The density of $\max(U_1, \ldots, U_n)$ is $n\,x^{n-1}$ on $[0, 1]$. Which Beta distribution (@def-od-beta) is this?
 b. Find the CDF and the density of $\min(U_1, \ldots, U_n)$. Which Beta distribution is this?
 :::
 
-We now have two samplers for the distribution in (a), and both are exact. One draws $n$ uniforms and compares them, and the other draws a single uniform and takes one $n$-th root. We will see more such pairs in this chapter, so let us record how we choose between them.
-
-::: {.callout-important title="Count the uniforms"}
-A distribution can have many exact samplers. We compare them by their cost: how many uniform random numbers, and how much arithmetic, one sample takes.
-:::
-
-What about the numbers between the smallest and the largest?
+So the largest and the smallest of $n$ uniforms both have a Beta distribution. What about the numbers between the smallest and the largest?
 
 ::: {#def-od-order}
 ## Order statistics
@@ -205,7 +558,7 @@ $$
 
 a. Use the identities $i\binom{n}{i} = n\binom{n-1}{i-1}$ and $(n-i)\binom{n}{i} = n\binom{n-1}{i}$ to show that the derivative of the $i$-th term of $F$ is $t_{i-1} - t_i$.
 b. Add up the derivatives to find the density of $U_{(k)}$. Which Beta distribution is this?
-c. Which $n$ and $k$ give $\text{Beta}(3, 8)$, the distribution of the coin's bias in the introduction?
+c. Which $n$ and $k$ give $\text{Beta}(3, 8)$, the distribution of the bias of a coin that showed 2 heads in 9 flips?
 :::
 
 The exercise above proves the following proposition.
@@ -215,7 +568,7 @@ The exercise above proves the following proposition.
 The $k$-th smallest of $n$ independent uniforms on $[0, 1]$ has the $\text{Beta}(k,\, n - k + 1)$ distribution. So for positive integers $a$ and $b$, the $a$-th smallest of $a + b - 1$ independent uniforms is a sample from $\text{Beta}(a, b)$.
 :::
 
-Notice how this matches the density $x^{a-1}(1-x)^{b-1}$: if the $a$-th smallest uniform is at $x$, then $a - 1$ of the uniforms are below $x$ and $b - 1$ are above it. So we can sample the bias of our coin by drawing ten uniforms, sorting them and returning the third smallest, without solving any equation!
+Notice how this matches the density $x^{a-1}(1-x)^{b-1}$: if the $a$-th smallest uniform is at $x$, then $a - 1$ of the uniforms are below $x$ and $b - 1$ are above it. So we can sample the bias of our coin by drawing ten uniforms, sorting them and returning the third smallest, without solving any equation! And the density $6x - 6x^2$ of @exr-od-composition-general, which we could not sample by composition, is $\text{Beta}(2, 2)$, the distribution of the median of three uniforms.
 
 The app below runs this experiment $N$ times. The strip along the bottom shows the $a + b - 1$ uniforms of the first experiment, with the $a$-th smallest highlighted. The histogram collects the $a$-th smallest from all $N$ experiments.
 
@@ -686,351 +1039,13 @@ Gamma-ratio samples of $\text{Beta}(a, b)$ for half-integer $a$ and $b$.
 For other parameters, such as $\text{Beta}(0.3, 2.7)$, we would need to sample $\text{Gamma}(0.3)$, and none of our experiments ends there. Many more distributions come with an experiment of their own, and Devroye's book [@devroye1986] is an encyclopedia of them. In the end we will need a method that asks for nothing except the density, and this is the subject of the [next chapter](../rejection-sampling/).
 
 
-## Mixtures {#sec-od-mixture}
-
-Our last experiment has two steps. First we choose one of several distributions at random, and then we draw a number from the distribution we chose. For example, to draw the height of a random adult, we could first decide whether the adult is a man or a woman, and then draw a height from the distribution of that group.
-
-::: {#def-od-mixture}
-## Mixture
-Let $f_1, \ldots, f_m$ be densities, and let $w_1, \ldots, w_m \ge 0$ be weights with $w_1 + \cdots + w_m = 1$. Draw a label $I$ with $P(I = i) = w_i$, and then draw $X$ from the density $f_I$. The distribution of $X$ is called the *mixture* of the *components* $f_1, \ldots, f_m$ with weights $w_1, \ldots, w_m$.
-:::
-
-The definition already tells us how to sample a mixture: we draw the label as in [Discrete distributions](../discrete-distributions/), and then sample its component by any method that works for it. What we have to work out is which distribution comes out.
-
-::: {#exr-od-mixture}
-## Density, mean and variance of a mixture
-Let $X$ be drawn from the mixture of the densities $f_1, \ldots, f_m$ with weights $w_1, \ldots, w_m$, and let $I$ be its label (@def-od-mixture). Suppose that the component $f_i$ has mean $\mu_i$ and variance $\sigma_i^2$.
-
-a. Use the law of total probability to show that $X$ has density $f(x) = \sum_i w_i f_i(x)$.
-b. What is $\mathbb{E}[X \mid I]$? Use it to find $\mu = \mathbb{E}[X]$.
-c. Use the [law of total variance](../probability-review/#exr-pr-total-variance), conditioning on $I$, to show that
-$$
-\text{Var}(X) = \sum_{i} w_i\,\sigma_i^2 + \sum_{i} w_i\,(\mu_i - \mu)^2.
-$$
-:::
-
-So the variance of a mixture has two parts. The first sum is the average variance *within* a component. The second is the variance of the component means, that is, the variance *between* the components.
-
-Let us try this on a mixture of two normal distributions, $N(-\tfrac d2, 1)$ with weight $w$ and $N(\tfrac d2, 1)$ with weight $1 - w$, so that $d$ is the distance between the two means. The app below draws $N$ samples from this mixture and colors each one by its label.
-
-
-```{ojs}
-//| output: false
-mixMaxN = 5000
-mixDefaultSeed = 1
-mixDefaultN = 1000
-mixDefaultW = 0.7
-mixDefaultD = 4
-// The histogram and the curve cover [-6, 6]: the means are at most 3 from 0.
-mixRange = 6
-
-mixTraceItems = [
-  {label: "From component 1", color: chartColors.fn},
-  {label: "From component 2", color: chartColors.warn},
-  {label: "Mixture density", color: chartColors.ink}
-]
-```
-
-
-<div class="vm-app" id="mixture-app">
-
-<div class="ojs-panel">
-
-```{ojs}
-// Draws a fresh sample. The first draw (on page load) uses the seed in the
-// URL, so a shared link reproduces the same samples.
-viewof mixRedraw = {
-  const button = Inputs.button("Draw new samples", {value: 0, reduce: v => v + 1})
-  button.classList.add("ojs-end")
-  return button
-}
-```
-
-</div>
-
-
-```{ojs}
-//| output: false
-mixSeed = {
-  if (mixRedraw === 0) return VM.ui.urlParam("mix_seed", mixDefaultSeed)
-  return Math.floor(Math.random() * 1e9)
-}
-```
-
-```{ojs}
-//| output: false
-// All mixMaxN samples with their labels. Moving w or d keeps the seed, and
-// each sample keeps its three uniforms: a new w only relabels points, and a
-// new d only shifts them.
-mixSample = twoNormalMixtureSample(VM.sampling.seededRandom(mixSeed), mixW, mixD, mixMaxN)
-```
-
-```{ojs}
-//| output: false
-mixStats = {
-  let first = 0
-  for (let i = 0; i < mixN; i++) {
-    if (mixSample.labels[i] === 0) first++
-  }
-  return {first, ...sampleMoments(mixSample.xs, mixN)}
-}
-```
-
-```{ojs}
-//| output: false
-mixPlot = VM.plotting.persistentPlot({height: "420px"})
-```
-
-```{ojs}
-//| output: false
-mixShow = new Set(mixTraces)
-```
-
-
-<div class="ojs-chart-block">
-
-```{ojs}
-{
-  const hist = stackedHistogram(mixSample.xs, mixSample.labels, mixN, 2, -mixRange, mixRange, 48)
-  const curves = twoNormalCurves(mixW, mixD, -mixRange, mixRange, 400)
-
-  const bar = (part, name, color) => ({x: hist.centers, y: hist.parts[part], width: hist.width, type: "bar", name, showlegend: false,
-    marker: {color: VM.plotting.alpha(color, 0.4), line: {color, width: 1}}, hoverinfo: "skip"})
-  const data = []
-  if (mixShow.has("From component 1")) data.push(bar(0, "From component 1", chartColors.fn))
-  if (mixShow.has("From component 2")) data.push(bar(1, "From component 2", chartColors.warn))
-  if (mixShow.has("Mixture density")) {
-    data.push({x: curves.xs, y: curves.mixture, type: "scatter", mode: "lines", name: "Mixture density", showlegend: false,
-      line: {color: chartColors.ink, width: 2.5}, hoverinfo: "skip"})
-  }
-
-  return mixPlot(data, {
-    xaxis: {range: [-mixRange, mixRange], zeroline: false, title: "x"},
-    yaxis: {rangemode: "tozero", title: "density"},
-    barmode: "stack",
-    bargap: 0,
-    hovermode: false,
-    uirevision: "static",
-    autosize: true
-  })
-}
-```
-
-```{ojs}
-viewof mixTraces = {
-  const labels = []
-  for (const item of mixTraceItems) labels.push(item.label)
-  return VM.ui.legendOverlay(mixTraceItems, {value: labels, corner: "top-right"})
-}
-```
-
-<div class="ojs-chart-controls ojs-grid">
-
-```{ojs}
-viewof mixW = {
-  let initial = Number(VM.ui.urlParam("mix_w", mixDefaultW))
-  if (!(initial >= 0 && initial <= 1)) initial = mixDefaultW
-  const slider = Inputs.range([0, 1], {step: 0.05, value: initial, label: "Weight w of component 1"})
-  slider.classList.add("ojs-fill")
-  return slider
-}
-```
-
-```{ojs}
-viewof mixD = {
-  let initial = Number(VM.ui.urlParam("mix_d", mixDefaultD))
-  if (!(initial >= 0 && initial <= mixRange)) initial = mixDefaultD
-  const slider = Inputs.range([0, mixRange], {step: 0.1, value: initial, label: "Distance d between the means"})
-  slider.classList.add("ojs-fill")
-  return slider
-}
-```
-
-```{ojs}
-viewof mixN = {
-  const initial = Math.min(mixMaxN, Math.max(10, Math.round(VM.ui.urlParam("mix_n", mixDefaultN))))
-  const slider = Inputs.range([10, mixMaxN], {step: 10, value: initial, label: "Samples N"})
-  slider.classList.add("ojs-fill")
-  return slider
-}
-```
-
-</div>
-
-```{ojs}
-VM.ui.statRow([
-  {label: "From component 1", value: mixStats.first.toLocaleString(), title: "the number of the N samples whose label is 1"},
-  {label: "Sample mean", value: mixStats.mean.toFixed(3), title: "the mean of the N samples"},
-  {label: "Sample variance", value: mixStats.variance.toFixed(3), title: "the variance of the N samples, dividing by N − 1"}
-])
-```
-
-</div>
-
-</div>
-
-
-```{ojs}
-//| output: false
-mixUrlSync = VM.ui.syncUrlParams({
-  mix_seed: [mixSeed, mixDefaultSeed],
-  mix_w: [mixW, mixDefaultW],
-  mix_d: [mixD, mixDefaultD],
-  mix_n: [mixN, mixDefaultN]
-})
-```
-
-::: {#exr-od-two-normals}
-## Two normal components
-Let $X$ be drawn from the mixture of $N(-\tfrac d2, 1)$ and $N(\tfrac d2, 1)$ with weights $w$ and $1 - w$ (@def-od-mixture).
-
-a. Use @exr-od-mixture to show that $X$ has mean $(1 - 2w)\,\tfrac d2$ and variance $1 + w(1-w)\,d^2$.
-b. Evaluate both for $w = 0.7$ and $d = 4$. Set [the app](?mix_w=0.7&mix_d=4&mix_n=5000#mixture-app) to these values and $N = 5000$, and compare *Sample mean* and *Sample variance* with your answers.
-c. How many of the $5000$ samples do you expect from the first component? What is the standard deviation of this number? Compare with *From component 1* in the app, and click *Draw new samples* a few times.
-:::
-
-::: {#rem-od-stratified .remark}
-## Do we have to draw the label?
-If all we want is an average over the mixture, we do not need random labels. We can instead give component $i$ exactly $w_i N$ of the $N$ samples, when these are integers. The variance of the sample mean then has only the part within the components, $\sum_i w_i\sigma_i^2/N$. This is called *stratified sampling*. As in [Estimating integrals](../estimating-integrals/#sec-int-compare), we reduce the variance by removing randomness that we do not need.
-:::
-
-### One bump or two? {#sec-od-modes}
-
-A mixture of two components is often pictured with two bumps, one for each component. Is this picture right?
-
-::: {#exr-od-modes}
-## One bump or two?
-Let $\varphi(x) = \frac{1}{\sqrt{2\pi}}e^{-x^2/2}$ be the standard normal density, and let
-$$
-f(x) = \tfrac12\,\varphi\big(x + \tfrac d2\big) + \tfrac12\,\varphi\big(x - \tfrac d2\big)
-$$
-be the density of the mixture of $N(-\tfrac d2, 1)$ and $N(\tfrac d2, 1)$ with equal weights, where $d \ge 0$ is the distance between the two means.
-
-a. Show that $f'(0) = 0$ for every $d$.
-b. Show that $\varphi''(x) = (x^2 - 1)\,\varphi(x)$, and use it to compute $f''(0)$. For which $d$ does $f$ have a local *minimum* at $0$, and so two bumps?
-c. In [the app](?mix_w=0.5&mix_d=1&mix_n=5000#mixture-app), set $w = 0.5$ and move $d$ slowly from $1$ to $3$. At which $d$ do you first see a dip in the density? Compare with (b).
-d. Now set $w = 0.9$ and $d = 3$. How many bumps does the density have?
-:::
-
-### Mixture or weighted sum? {#sec-od-sum}
-
-The density of a mixture is the weighted sum $f = \sum_i w_i f_i$ of the densities of its components. So it is tempting to sample a mixture of two components by drawing $X_1$ from $f_1$ and $X_2$ from $f_2$, and returning the weighted sum $w X_1 + (1 - w) X_2$. Does this work?
-
-::: {#exr-od-sum}
-## Averaging the samples
-Let $X_1 \sim N(-\tfrac d2, 1)$ and $X_2 \sim N(\tfrac d2, 1)$ be independent, let $0 < w < 1$, and let $Y = w X_1 + (1 - w) X_2$. Recall that a sum of independent normal random numbers is normal.
-
-a. Find the distribution of $Y$.
-b. Let $X$ be drawn from the mixture of $N(-\tfrac d2, 1)$ and $N(\tfrac d2, 1)$ with weights $w$ and $1 - w$ (@def-od-mixture). Its mean is $(1-2w)\,\tfrac d2$ and its variance is $1 + w(1-w)\,d^2$. Compare them with the mean and the variance of $Y$, and evaluate all four for $w = 0.7$ and $d = 4$.
-c. Suppose that we use $Y$ as a sampler for the mixture, and test it by comparing its sample mean with the exact mean of the mixture. Does the test show that something is wrong? What if we compare the variances instead?
-:::
-
-So adding densities is not the same as adding random numbers! @fig-od-sum shows how different the two distributions are.
-
-```{ojs}
-//| output: false
-sumCurves = twoNormalCurves(0.7, 4, -6, 6, 480)
-```
-
-:::: {#fig-od-sum}
-
-```{ojs}
-{
-  const mixture = [], weightedSum = []
-  for (let i = 0; i < sumCurves.xs.length; i++) {
-    mixture.push({x: sumCurves.xs[i], y: sumCurves.mixture[i]})
-    weightedSum.push({x: sumCurves.xs[i], y: sumCurves.weightedSum[i]})
-  }
-  const fill = VM.plotting.alpha(chartColors.fn, 0.15)
-  const chart = Plot.plot(VM.plotting.plotOptions({
-    width, height: 280, marginLeft: 40, marginBottom: 40,
-    x: {domain: [-6, 6], label: "x", labelAnchor: "center"},
-    y: {domain: [0, 0.56], label: "density"},
-    marks: [
-      Plot.areaY(mixture, {x: "x", y: "y", fill}),
-      Plot.line(mixture, {x: "x", y: "y", stroke: chartColors.fn, strokeWidth: 2}),
-      Plot.line(weightedSum, {x: "x", y: "y", stroke: chartColors.alt, strokeWidth: 2, strokeDasharray: "6,4"})
-    ]
-  }))
-  return VM.ui.staticFigure(chart, {key: [
-    {label: "Mixture of X₁ and X₂", marks: [
-      {mark: "area", fill},
-      {mark: "line", stroke: chartColors.fn, strokeWidth: 2}
-    ]},
-    {label: "Weighted sum 0.7 X₁ + 0.3 X₂", stroke: chartColors.alt, strokeWidth: 2, strokeDasharray: "6,4"}
-  ]})
-}
-```
-
-A mixture and a weighted sum of $X_1 \sim N(-2, 1)$ and $X_2 \sim N(2, 1)$, with weights $0.7$ and $0.3$.
-
-::::
-
-
-## Composition {#sec-od-composition}
-
-So far we were given the components and the weights of a mixture. We can also start from a density $f$ that we want to sample, and look for a way of writing it as a mixture of components that are easy to sample. This is called the *composition method*. Take for example
-$$
-f(x) = \tfrac13\big(1 + 2x + 3x^2\big), \qquad 0 \le x \le 1.
-$$
-
-::: {#exr-od-composition}
-## A polynomial density
-Let $f(x) = \tfrac13(1 + 2x + 3x^2)$ on $[0, 1]$.
-
-a. Which equation would inverse transform sampling have to solve for every sample?
-b. For a positive integer $i$, the density of $\text{Beta}(i, 1)$ is $i\,x^{i-1}$ on $[0, 1]$. Write $f$ as a mixture of $\text{Beta}(1, 1)$, $\text{Beta}(2, 1)$ and $\text{Beta}(3, 1)$. What are the weights?
-c. $\text{Beta}(i, 1)$ is the distribution of the largest of $i$ uniform random numbers, and also of $U^{1/i}$ for a single uniform $U$. Use each of these to write a sampler for $f$. How many uniforms does each sampler use on average, counting the one for the label?
-:::
-
-@fig-od-composition shows samples of $f$, each colored by the component it was drawn from. Can we sample every polynomial density on $[0, 1]$ in this way?
-
-```{ojs}
-//| output: false
-compCount = 5000
-// f(x) = (1 + 2x + 3x²) / 3, as its coefficients of 1, x and x².
-compCoefficients = [1 / 3, 2 / 3, 1]
-compSample = compositionSample(VM.sampling.seededRandom(8), compCoefficients, compCount)
-```
-
-:::: {#fig-od-composition}
-
-```{ojs}
-odHistogramFigure({
-  hist: stackedHistogram(compSample.xs, compSample.labels, compCount, 3, 0, 1, 40),
-  tokens: ["fn", "ok", "warn"], labels: ["One uniform", "Largest of 2", "Largest of 3"],
-  curves: [{label: "f(x)", color: chartColors.ink, points: odCurve(x => (1 + 2 * x + 3 * x * x) / 3, 0, 1)}],
-  xDomain: [0, 1], yDomain: [0, 2.3]
-})
-```
-
-5000 samples of $f(x) = \frac13(1 + 2x + 3x^2)$ by composition.
-
-::::
-
-::: {#exr-od-composition-general}
-## Other polynomial densities
-Let $f(x) = \sum_{i=1}^m c_i\,x^{i-1}$ be a density on $[0, 1]$. Recall that $\text{Beta}(i, 1)$ has density $i\,x^{i-1}$.
-
-a. Suppose that every $c_i \ge 0$. Write $f$ as a mixture of $\text{Beta}(1, 1), \ldots, \text{Beta}(m, 1)$. What are the weights, and why do they add up to 1?
-b. The density of $\text{Beta}(2, 2)$ is $6x - 6x^2$. What goes wrong if we use your formula from (a)?
-:::
-
-For $\text{Beta}(2, 2)$ we already have another sampler: by @prp-od-order, it is the distribution of the median of three uniforms.
-
-::: {#rem-od-continuous .remark}
-## Continuous labels
-The label of a mixture does not have to be discrete. Take the coin of the introduction: first draw its bias $P$ from $\text{Beta}(3, 8)$, then flip a coin with bias $P$ ten times and count the heads. The count is drawn from a mixture of binomial distributions, one for every value of the bias. Drawing one variable given the value of another is also the idea behind [Gibbs sampling](../gibbs-sampling/).
-:::
-
-
 ## Summary
 
-- In [The Beta distribution](#sec-od-beta) we saw that inverse transform sampling works for $\text{Beta}(a, 1)$, where it gives $U^{1/a}$, but for other positive integers $a$ and $b$ it usually asks us to solve a polynomial equation for every sample.
-- In [Order statistics](#sec-od-order) we ran an experiment instead: the $a$-th smallest of $a + b - 1$ uniforms has the $\text{Beta}(a, b)$ distribution. The [gaps](#sec-od-spacings) between the sorted uniforms gave its mean with no integral. The sampler [costs](#sec-od-cost) $a + b - 1$ uniforms and a sort, and it only works for integer parameters.
-- In [Ratios of sums](#sec-od-gamma) we found a second experiment: a sum of exponentials is a Gamma random number, and the ratio $G_a/(G_a + G_b)$ has the $\text{Beta}(a, b)$ distribution. It needs no sorting, and with squared normals it also [works for half-integers](#sec-od-half). When $a + b$ is large we have to [add logarithms instead of multiplying uniforms](#rem-od-underflow), because the product is rounded to zero.
 - In [Mixtures](#sec-od-mixture) we sampled in two steps, first a label and then its component. The variance of a mixture is the variance within the components plus the variance between them. A mixture of two components [can have a single bump](#sec-od-modes), and it is [not the distribution of a weighted sum](#sec-od-sum) of samples from the components.
-- In [Composition](#sec-od-composition) we chose the mixture ourselves, and sampled polynomial densities with nonnegative coefficients without solving any equation.
+- In [Composition](#sec-od-composition) we chose the mixture ourselves, and sampled polynomial densities with nonnegative coefficients without solving any equation. The same density can have several exact samplers, which we compare by counting the uniforms they use.
+- In [The Beta distribution](#sec-od-beta) we turned to the distribution of the unknown bias of a coin. We saw that inverse transform sampling works for $\text{Beta}(a, 1)$, where it gives $U^{1/a}$, but for other positive integers $a$ and $b$ it usually asks us to solve a polynomial equation for every sample.
+- In [Order statistics](#sec-od-order) we found an experiment that samples it: the $a$-th smallest of $a + b - 1$ uniforms has the $\text{Beta}(a, b)$ distribution. The [gaps](#sec-od-spacings) between the sorted uniforms gave its mean with no integral. The sampler [costs](#sec-od-cost) $a + b - 1$ uniforms and a sort, and it only works for integer parameters.
+- In [Ratios of sums](#sec-od-gamma) we found a second experiment: a sum of exponentials is a Gamma random number, and the ratio $G_a/(G_a + G_b)$ has the $\text{Beta}(a, b)$ distribution. It needs no sorting, and with squared normals it also [works for half-integers](#sec-od-half). When $a + b$ is large we have to [add logarithms instead of multiplying uniforms](#rem-od-underflow), because the product is rounded to zero.
 
 Every sampler in this chapter relied on an experiment that ends in the distribution we want. The next chapter, [Rejection sampling](../rejection-sampling/), is about a method that needs only the density.
 
