@@ -16,7 +16,7 @@ import {
   normalWalk, normalView, rejectedSteps, normalAcceptance, limitAcceptance,
   normalTargetWalk, tuningScales, tuningCurve, bestTuning, limitCurve,
   exponentialBoxWalk, exponentialBoxMean,
-  metropolisMatrix, withoutRepeats, multiplicativeWalk
+  metropolisMatrix, multiplicativeWalk
 } from './method.js'
 
 const VM = loadVM()
@@ -308,24 +308,6 @@ test('metropolisMatrix: the three-state exercise', () => {
   // Stationarity, pushed through the library's finite-chain stepper.
   const next = VM.mcmc.evolveDistribution(P, [1 / 6, 2 / 6, 3 / 6], 1)[1]
   for (let x = 0; x < 3; x++) assert.ok(Math.abs(next[x] - p[x] / 6) < 1e-12)
-  // Deleting the repeats leaves (1/4, 3/8, 3/8): p(x) (1 - P(x, x)) is
-  // (1/6, 1/4, 1/4), renormalized.
-  const dropped = withoutRepeats(p, P)
-  const wrong = [1 / 4, 3 / 8, 3 / 8]
-  for (let x = 0; x < 3; x++) assert.ok(Math.abs(dropped[x] - wrong[x]) < 1e-12)
-  // And that is the stationary distribution of the chain of moves
-  // J(x, y) = P(x, y) / (1 - P(x, x)).
-  const J = []
-  for (let x = 0; x < 3; x++) {
-    const row = []
-    for (let y = 0; y < 3; y++) {
-      if (y === x) row.push(0)
-      else row.push(P[x][y] / (1 - P[x][x]))
-    }
-    J.push(row)
-  }
-  const moved = VM.mcmc.evolveDistribution(J, dropped, 1)[1]
-  for (let x = 0; x < 3; x++) assert.ok(Math.abs(moved[x] - dropped[x]) < 1e-12)
 })
 
 test('metropolisMatrix: the walk on three points in a row, and a non-symmetric proposal', () => {

@@ -399,21 +399,6 @@ export function metropolisMatrix(p, Q) {
   return P
 }
 
-// What the chain's output becomes when the repeated states are deleted: the
-// long-run fraction of the *moves* that land on each state, which is
-// proportional to p[x] (1 - P[x][x]).
-export function withoutRepeats(p, P) {
-  const weights = []
-  let total = 0
-  for (let x = 0; x < p.length; x++) {
-    weights.push(p[x] * (1 - P[x][x]))
-    total += weights[x]
-  }
-  const out = []
-  for (const w of weights) out.push(w / total)
-  return out
-}
-
 // ---------------------------------------------------------------------------
 // An asymmetric proposal
 // ---------------------------------------------------------------------------

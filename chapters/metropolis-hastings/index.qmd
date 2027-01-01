@@ -27,7 +27,7 @@ In this chapter we build Markov chains that propose a small change to the curren
 // VM.distributions.sampleCurve, VM.distributions.normalPdf,
 // VM.sampling.seededRandom, VM.plotting.onThemeChange, VM.plotting.colors,
 // VM.plotting.alpha, VM.plotting.layout, VM.plotting.persistentPlot,
-// VM.plotting.plotOptions, VM.ui.statRow, VM.ui.staticKey,
+// VM.plotting.plotOptions, VM.ui.statRow, VM.ui.staticFigure,
 // VM.ui.legendOverlay, VM.ui.urlParam, VM.ui.syncUrlParams and
 // VM.expressions.makeNumber.
 VM = window.VM
@@ -388,31 +388,21 @@ The walk's samples are uniform on $\Omega$ in the long run, but they are far fro
 $$
 \bar g_N = \frac1N \sum_{t=1}^N g(X_t).
 $$
-For independent samples, $\text{Var}(\bar g_N) = s^2/N$ with $s^2 = \text{Var}(g(X))$. For a Markov chain we have to take the correlations between the samples into account. Let us recall how this is done.
+For independent samples, $\text{Var}(\bar g_N) = s^2/N$ with $s^2 = \text{Var}(g(X))$. For the correlated samples of a Markov chain we found in [The variance of an average](../markov-chains/#sec-mc-variance) that for large $N$
+$$
+\text{Var}(\bar g_N) \approx \frac{s^2}{N}\,\tau ,
+$$
+with a constant $\tau$ that depends on the correlations. Let us recall its definition.
 
 ::: {#def-mh-ess}
 ## Effective sample size
-Let $X_0, X_1, \ldots$ be a stationary Markov chain and let $\rho_k = \text{Corr}\big(g(X_t), g(X_{t+k})\big)$ be the autocorrelation of $g$ at lag $k$. The *integrated autocorrelation time* of $g$ is
+Let $X_0, X_1, \ldots$ be a stationary Markov chain, and let $\rho_k = \text{Corr}\big(g(X_t), g(X_{t+k})\big)$. The *integrated autocorrelation time* of $g$ and the *effective sample size* (ESS) of $N$ steps of the chain are
 $$
-\tau = 1 + 2\sum_{k=1}^{\infty} \rho_k ,
+\tau = 1 + 2\sum_{k=1}^{\infty} \rho_k \qquad\text{and}\qquad \text{ESS} = \frac{N}{\tau}.
 $$
-and the *effective sample size* (ESS) of $N$ steps of the chain is $N/\tau$.
 :::
 
-For large $N$, as we saw in [The variance of an average](../markov-chains/#sec-mc-variance),
-$$
-\text{Var}(\bar g_N) \approx \frac{s^2}{N}\,\tau .
-$$
-In other words, a chain of $N$ steps is worth $N/\tau$ independent samples, and $\tau$ is the number of steps we pay for each of them.
-
-::: {#exr-mh-ar1}
-## Geometric correlations
-Suppose the autocorrelations of a stationary chain decay geometrically, $\rho_k = \rho^k$ for some $0 \le \rho < 1$. Here $\tau = 1 + 2\sum_{k \ge 1}\rho_k$ is the integrated autocorrelation time of @def-mh-ess.
-
-a. Compute $\tau$ in terms of $\rho$.
-b. How many steps is one independent sample worth when $\rho = 0.5$? When $\rho = 0.99$?
-c. Suppose $\rho$ is close to $1$, and a change to the chain halves $1 - \rho$. What happens to the effective sample size?
-:::
+So $N$ steps of the chain are worth $N/\tau$ independent samples, and $\tau$ is the number of steps we pay for each independent sample.
 
 We now have a fair way to compare the walk with rejection sampling: we count the *independent samples per proposal*. For rejection sampling this is the fraction $|\Omega|/|B|$ of proposals that are kept. For the walk it is $\text{ESS}/N = 1/\tau$.
 
@@ -517,7 +507,46 @@ We want to choose $a(x, y)$ so that $p$ is stationary. Recall from [Markov chain
 $$
 p(x)\,P(x, y) = p(y)\,P(y, x) \qquad \text{for all } x \ne y.
 $$
-The quantity $p(x)\,P(x, y)$ is the long-run fraction of steps that go from $x$ to $y$, so detailed balance says that the flow from $x$ to $y$ equals the flow from $y$ to $x$.
+The quantity $p(x)\,P(x, y)$ is the long-run fraction of steps that go from $x$ to $y$, so detailed balance says that the flow from $x$ to $y$ equals the flow from $y$ to $x$. @fig-mh-flow shows the two flows for a state $y$ that is more likely than $x$.
+
+::: {#fig-mh-flow}
+
+```{ojs}
+{
+  // Two states as discs, the more likely one larger, and the flows between
+  // them as arrows of equal width. Positions are in pixels.
+  const w = Math.min(width, 520), h = 130
+  const middle = h / 2
+  const states = [
+    {x: 54, y: middle, r: 24, name: "x"},
+    {x: w - 54, y: middle, r: 42, name: "y"}
+  ]
+  const from = 54 + 24 + 10, to = w - 54 - 42 - 10
+  const flows = [
+    {x1: from, x2: to, y: middle + 13, label: "p(x) P(x, y)", labelY: middle + 31},
+    {x1: to, x2: from, y: middle - 13, label: "p(y) P(y, x)", labelY: middle - 31}
+  ]
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width: w, height: h, marginTop: 0, marginBottom: 0, marginLeft: 0, marginRight: 0,
+    grid: false,
+    x: {domain: [0, w], axis: null},
+    y: {domain: [0, h], axis: null},
+    marks: [
+      Plot.dot(states, {x: "x", y: "y", r: d => d.r, fill: VM.plotting.alpha(chartColors.fn, 0.2), stroke: chartColors.fn, strokeWidth: 2}),
+      Plot.text(states, {x: "x", y: "y", text: "name", fill: chartColors.ink, fontSize: 17, fontStyle: "italic"}),
+      Plot.arrow(flows, {x1: "x1", y1: "y", x2: "x2", y2: "y", stroke: chartColors.warn, strokeWidth: 2.5, headLength: 6}),
+      Plot.text(flows, {x: d => (d.x1 + d.x2) / 2, y: "labelY", text: "label", fill: chartColors.ink, fontSize: 14})
+    ],
+    // The radii above are already in pixels.
+    r: {type: "identity"}
+  }))
+  return VM.ui.staticFigure(chart, {})
+}
+```
+
+The flows between two states in detailed balance.
+
+:::
 
 ::: {.callout-important title="The Metropolis--Hastings principle"}
 To sample from a distribution $p$, run a Markov chain whose stationary distribution is $p$. Propose each move in a convenient way, and accept it with a probability chosen so that detailed balance holds.
@@ -588,12 +617,13 @@ So for a given proposal, no acceptance rule that satisfies detailed balance has 
 Let us check that the algorithm does what we designed it to do, first in general and then on a small example with unequal probabilities.
 
 ::: {#exr-mh-balance}
-## The target is stationary
+## The Metropolis chain satisfies detailed balance
 Let $P$ be the transition matrix of the Metropolis chain on a finite set $S$, with target $p$ and symmetric proposal matrix $Q$, so that $P(x, y) = Q(x, y)\,\min\{1, p(y)/p(x)\}$ for $x \ne y$.
 
-a. Show that $p(x)\,P(x, y) = Q(x, y)\,\min\{p(x), p(y)\}$ for $x \ne y$, and conclude that detailed balance holds.
-b. Sum the detailed balance equations over $x$ to show that $p$ is stationary. Where do you use that the rows of $P$ sum to 1?
+Show that $p(x)\,P(x, y) = Q(x, y)\,\min\{p(x), p(y)\}$ for $x \ne y$, and conclude that detailed balance holds.
 :::
+
+Since [detailed balance implies stationarity](../markov-chains/#exr-mc-detailed-balance), the target $p$ is a stationary distribution of the Metropolis chain.
 
 ::: {#exr-mh-three-state}
 ## Three states
@@ -601,17 +631,6 @@ Let $S = \{1, 2, 3\}$ with target $p = \left(\tfrac16, \tfrac26, \tfrac36\right)
 
 a. Write down the transition matrix $P$. From which state are proposals rejected most often?
 b. Check directly that $pP = p$.
-:::
-
-For the uniform distribution we saw in @exr-mh-repeats that the repeated points must not be deleted. What do the repeats do for this target?
-
-::: {#exr-mh-repeat-weights}
-## The length of a visit
-Let $P$ be the transition matrix of @exr-mh-three-state, with target $p = \left(\tfrac16, \tfrac26, \tfrac36\right)$ on the states $\{1, 2, 3\}$.
-
-a. Delete the repeats from the output of the chain, so that only the moves remain. Show that the long-run fraction of the moves that arrive at $x$ is proportional to $p(x)\,(1 - P(x, x))$. Compute this distribution, and compare it with $p$.
-b. Once the chain arrives at $x$, how many steps does it spend there on average? Compute this for each state.
-c. Multiply the fractions in (a) by the numbers in (b), and rescale them to add up to 1. Which distribution do you get?
 :::
 
 ### A continuous target {#sec-mh-normal}
@@ -903,7 +922,7 @@ $$
 $$
 b. Now let the chain be random-walk Metropolis for the standard normal target with step size $\sigma$. A rejected proposal jumps by $0$ and an accepted one by $\sigma Z$. Approximate the mean squared jump when $\sigma$ is small.
 c. When $\sigma$ is large, an accepted proposal has to land where the target has its mass, so the size of its jump does not grow with $\sigma$. Use @exr-mh-normal-rate (c) to explain why the mean squared jump falls like $1/\sigma$.
-d. By (b) and (c), the mean squared jump is largest at some intermediate $\sigma$. Is $\rho_1$ the largest or the smallest there? If the autocorrelations were geometric, $\rho_k = \rho_1^k$ with $\rho_1 \ge 0$ as in @exr-mh-ar1, what would this say about the effective sample size at this $\sigma$?
+d. By (b) and (c), the mean squared jump is largest at some intermediate $\sigma$. Is $\rho_1$ the largest or the smallest there? If the autocorrelations were geometric, $\rho_k = \rho_1^k$ with $\rho_1 \ge 0$, what would this say about the effective sample size at this $\sigma$?
 :::
 
 This gives us a way to choose the step size.
@@ -998,8 +1017,8 @@ As the dimension grows, the curve approaches the dashed one. We can find the das
 ## The acceptance rate in many dimensions
 Let the target be $N(0, I_d)$, with density $p(x) \propto e^{-\|x\|^2/2}$ on $\mathbb{R}^d$. Let $X$ be a draw from it, and $Y = X + \sigma Z$ the proposal, with $Z$ a vector of $d$ independent standard normals, independent of $X$. Scale the step with the dimension as $\sigma = \ell/\sqrt d$, for a fixed number $\ell > 0$.
 
-a. Show that $\log\dfrac{p(Y)}{p(X)} = -\sigma\, X \cdot Z - \dfrac{\sigma^2}{2}\,\|Z\|^2$.
-b. For large $d$, the law of large numbers gives $\|Z\|^2 \approx d$ and $\|X\|^2 \approx d$. Given $X$, what is the distribution of $X \cdot Z$? Conclude that $\log\big(p(Y)/p(X)\big)$ is approximately normal with mean $-\ell^2/2$ and variance $\ell^2$.
+a. Show that $\ln\dfrac{p(Y)}{p(X)} = -\sigma\, X \cdot Z - \dfrac{\sigma^2}{2}\,\|Z\|^2$.
+b. For large $d$, the law of large numbers gives $\|Z\|^2 \approx d$ and $\|X\|^2 \approx d$. Given $X$, what is the distribution of $X \cdot Z$? Conclude that $\ln\big(p(Y)/p(X)\big)$ is approximately normal with mean $-\ell^2/2$ and variance $\ell^2$.
 c. Use @prp-mh-uphill to show that for large $d$ the acceptance rate is approximately
 $$
 A(\ell) = 2\,\Phi\left(-\frac{\ell}{2}\right),
@@ -1022,7 +1041,7 @@ The dashed curve in @fig-mh-tuning is the curve $\big(A(\ell), h(\ell)\big)$. We
 
 ::: {#thm-mh-scaling}
 ## Optimal scaling of random-walk Metropolis
-Let the target on $\mathbb{R}^d$ be a product $p(x) = \prod_{i=1}^d f(x_i)$ of $d$ copies of a smooth density $f$, and let $I = \mathbb{E}_f\big[\big((\log f)'(X)\big)^2\big]$. Run random-walk Metropolis with the proposal $Y = x + (\ell/\sqrt d)\,Z$, started from a draw of $p$. As $d \to \infty$, the acceptance rate converges to $2\,\Phi(-\ell\sqrt I/2)$, and the first coordinate of the chain, watched once every $d$ steps, converges to a diffusion that moves at a speed proportional to $\ell^2 \cdot 2\,\Phi(-\ell\sqrt I/2)$. The speed is largest at $\ell = 2.38/\sqrt I$, where the acceptance rate is $0.234$ [@roberts1997scaling].
+Let the target on $\mathbb{R}^d$ be a product $p(x) = \prod_{i=1}^d f(x_i)$ of $d$ copies of a smooth density $f$, and let $I = \mathbb{E}_f\big[\big((\ln f)'(X)\big)^2\big]$. Run random-walk Metropolis with the proposal $Y = x + (\ell/\sqrt d)\,Z$, started from a draw of $p$. As $d \to \infty$, the acceptance rate converges to $2\,\Phi(-\ell\sqrt I/2)$, and the first coordinate of the chain, watched once every $d$ steps, converges to a diffusion that moves at a speed proportional to $\ell^2 \cdot 2\,\Phi(-\ell\sqrt I/2)$. The speed is largest at $\ell = 2.38/\sqrt I$, where the acceptance rate is $0.234$ [@roberts1997scaling].
 :::
 
 For the standard normal, $I = 1$, and the theorem agrees with our calculation. Two practical rules follow from it. First, we can tune the step by watching the acceptance rate: adjust $\sigma$ until roughly a quarter of the proposals are accepted in many dimensions, or a little under a half in one. Second, the chain needs a number of steps proportional to $d$ for each independent sample, because the mean squared jump of each coordinate is at best about $1.33/d$. This is the same factor of $d$ that we met for [the ball](#sec-mh-ess).
@@ -1066,7 +1085,7 @@ Let us find the Hastings ratio for the walk by random factors.
 ## A walk by random factors
 Let the target be the density $p(x) = x\,e^{-x}$ on $x > 0$, a Gamma distribution with mean 2. From $x$, propose $y = x\,e^{\sigma Z}$ with $Z$ standard normal.
 
-a. Given $x$, $\log y$ is normal with mean $\log x$ and variance $\sigma^2$. Change variables to find the proposal density $q(y \mid x)$, and show that
+a. Given $x$, $\ln y$ is normal with mean $\ln x$ and variance $\sigma^2$. Change variables to find the proposal density $q(y \mid x)$, and show that
 $$\frac{q(x \mid y)}{q(y \mid x)} = \frac{y}{x}.$$
 b. Write the Metropolis--Hastings acceptance probability for this target and proposal.
 :::
