@@ -11,7 +11,7 @@ import {
   openUniform, triangularPdf, triangularCdf, triangularQuantile, distributions, inverseTransformSample,
   sampleSummary, histogram, discreteQuantile, geometricQuantile, geometricQuantileSearch, mixedCdf, mixedQuantile,
   truncatedQuantile, normalQuantileNewton, boxMuller, boxMullerSample, poissonByGaps, poissonKnuth,
-  poissonInversion, poissonCounts, countSummary, countFrequencies, knuthMeans
+  poissonInversion, poissonStream, countSummary, countFrequencies, knuthMeans
 } from './method.js'
 
 const VM = loadVM()
@@ -244,26 +244,51 @@ test('boxMuller: two independent standard normals', () => {
 test('poissonByGaps: mean and variance are the rate, and a count of N uses N + 1 uniforms', () => {
   for (const rate of [0.5, 4, 20]) {
     const n = 20000
-    const data = poissonCounts(seeded(1), rate, n, 10)
-    const stats = countSummary(data.counts)
+    const rng = seeded(1)
+    const runs = [], counts = []
+    for (let i = 0; i < n; i++) {
+      runs.push(poissonByGaps(rng, rate))
+      counts.push(runs[i].count)
+    }
+    const stats = countSummary(counts)
     // The mean of n Poisson counts has standard error sqrt(rate / n); the
     // sample variance's is about rate * sqrt(2 / n) plus a kurtosis term.
     assert.ok(Math.abs(stats.mean - rate) < 4 * Math.sqrt(rate / n), `mean at rate ${rate}`)
     assert.ok(Math.abs(stats.variance - rate) < 0.06 * rate + 0.03, `variance at rate ${rate}`)
     // P(N = 0) = exp(-rate), a proportion with standard error below 0.5 / sqrt(n).
     assert.ok(Math.abs(stats.zeroFraction - Math.exp(-rate)) < 2 / Math.sqrt(n), `zeros at rate ${rate}`)
-    // Each sample draws one uniform per arrival and one for the gap past 1.
-    let total = 0
-    for (const c of data.counts) total += c + 1
-    assert.equal(data.uniforms, total)
-    // The arrival times kept for the first rows are increasing and in (0, 1].
-    for (let row = 0; row < 10; row++) {
-      assert.equal(data.times[row].length, data.counts[row])
-      for (let j = 0; j < data.times[row].length; j++) {
-        assert.ok(data.times[row][j] <= 1)
-        if (j > 0) assert.ok(data.times[row][j] > data.times[row][j - 1])
+    for (const run of runs) {
+      // Each run draws one uniform per arrival and one for the gap past 1.
+      assert.equal(run.uniforms, run.count + 1)
+      // Its arrival times are increasing and in (0, 1].
+      assert.equal(run.times.length, run.count)
+      for (let j = 0; j < run.times.length; j++) {
+        assert.ok(run.times[j] <= 1)
+        if (j > 0) assert.ok(run.times[j] > run.times[j - 1])
       }
     }
+  }
+})
+
+test('poissonStream: the counts per unit of time are independent Poisson samples', () => {
+  for (const rate of [0.5, 4]) {
+    const n = 20000
+    const stream = poissonStream(seeded(2), rate, n)
+    const stats = countSummary(stream.counts)
+    // The same bounds as for poissonByGaps: the gaps are memoryless, so it
+    // does not matter that a unit of time starts in the middle of one.
+    assert.ok(Math.abs(stats.mean - rate) < 4 * Math.sqrt(rate / n), `mean at rate ${rate}`)
+    assert.ok(Math.abs(stats.variance - rate) < 0.06 * rate + 0.03, `variance at rate ${rate}`)
+    assert.ok(Math.abs(stats.zeroFraction - Math.exp(-rate)) < 2 / Math.sqrt(n), `zeros at rate ${rate}`)
+    // Neighboring counts are uncorrelated: a sample correlation of
+    // independent pairs has standard error 1 / sqrt(n).
+    let products = 0
+    for (let m = 1; m < n; m++) products += (stream.counts[m] - stats.mean) * (stream.counts[m - 1] - stats.mean)
+    assert.ok(Math.abs(products / (n - 1) / stats.variance) < 4 / Math.sqrt(n), `correlation at rate ${rate}`)
+    // Every arrival is counted once.
+    let total = 0
+    for (const c of stream.counts) total += c
+    assert.equal(total, stream.times.length)
   }
 })
 
