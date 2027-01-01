@@ -110,44 +110,53 @@ export function antitheticEstimate(sample, n) {
 // Control variates
 // ---------------------------------------------------------------------------
 
-// n uniforms us[i] with heights fs[i] = f(us[i]), for the control variate
-// h(U) = U with known mean 1/2. Every sums.* array is cumulative over the
-// first n points.
-export function controlSample(rng, f, n) {
-  const us = [], fs = []
-  const sums = {f: [0], f2: [0], u: [0], u2: [0], fu: [0]}
+// The control variates C = h(U) of the app, each with its known mean
+// c0 = E[C]. Keys are the app's URL values.
+export const controls = {
+  u: {label: "U", h: u => u, mean: 1 / 2},
+  parabola: {label: "U(1 − U)", h: u => u * (1 - u), mean: 1 / 6}
+}
+
+// n uniforms us[i] with heights fs[i] = f(us[i]) and values cs[i] = h(us[i])
+// of the control variate (an entry of `controls`), whose known mean is kept as
+// controlMean. Every sums.* array is cumulative over the first n points.
+export function controlSample(rng, f, n, control = controls.u) {
+  const us = [], fs = [], cs = []
+  const sums = {f: [0], f2: [0], c: [0], c2: [0], fc: [0]}
   for (let i = 0; i < n; i++) {
     const u = rng()
     const fx = f(u)
+    const c = control.h(u)
     us.push(u)
     fs.push(fx)
+    cs.push(c)
     sums.f.push(sums.f[i] + fx)
     sums.f2.push(sums.f2[i] + fx * fx)
-    sums.u.push(sums.u[i] + u)
-    sums.u2.push(sums.u2[i] + u * u)
-    sums.fu.push(sums.fu[i] + fx * u)
+    sums.c.push(sums.c[i] + c)
+    sums.c2.push(sums.c2[i] + c * c)
+    sums.fc.push(sums.fc[i] + fx * c)
   }
-  return {us, fs, sums}
+  return {us, fs, cs, sums, controlMean: control.mean}
 }
 
 // The control-variate estimate from the first n points of a controlSample:
-// the mean of f(U_i) - beta (U_i - 1/2), and its estimated standard error
+// the mean of f(U_i) - beta (C_i - c0), and its estimated standard error
 // (sample standard deviation of those values over sqrt(n); null when n < 2).
-// `betaHat` is the least-squares slope of f(U) on U, the sample covariance
-// over the sample variance of U.
+// `betaHat` is the least-squares slope of f(U) on C, the sample covariance
+// over the sample variance of C.
 export function controlEstimate(sample, n, beta) {
   const s = sample.sums
   const meanF = s.f[n] / n
-  const meanU = s.u[n] / n
+  const meanC = s.c[n] / n
   let stdError = null, betaHat = null
   if (n >= 2) {
     const varF = (s.f2[n] - n * meanF * meanF) / (n - 1)
-    const varU = (s.u2[n] - n * meanU * meanU) / (n - 1)
-    const cov = (s.fu[n] - n * meanF * meanU) / (n - 1)
-    stdError = Math.sqrt(Math.max(0, varF + beta * beta * varU - 2 * beta * cov) / n)
-    betaHat = cov / varU
+    const varC = (s.c2[n] - n * meanC * meanC) / (n - 1)
+    const cov = (s.fc[n] - n * meanF * meanC) / (n - 1)
+    stdError = Math.sqrt(Math.max(0, varF + beta * beta * varC - 2 * beta * cov) / n)
+    betaHat = cov / varC
   }
-  return {n, meanF, meanU, estimate: meanF - beta * (meanU - 0.5), stdError, betaHat}
+  return {n, meanF, meanC, estimate: meanF - beta * (meanC - sample.controlMean), stdError, betaHat}
 }
 
 // The control-variate estimator with beta estimated from the same n points

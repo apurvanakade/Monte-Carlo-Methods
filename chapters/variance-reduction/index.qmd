@@ -40,7 +40,7 @@ chartColors = VM.plotting.colors(vmTheme)
 
 // The methods themselves live in method.js, where method.test.js checks them
 // against theory.
-import {integrands, integrandMoments, antitheticSample, antitheticEstimate, controlSample, controlEstimate,
+import {integrands, integrandMoments, antitheticSample, antitheticEstimate, controls, controlSample, controlEstimate,
   checkpoints, estimatorErrors, queueStudy, derivativeTheory, derivativeErrors} from "./method.js"
 ```
 
@@ -428,7 +428,7 @@ Let $(Y_1, C_1), \ldots, (Y_N, C_N)$ be independent copies of $(Y, C)$, and let 
 $$\hat\ell_\beta = \frac1N\sum_{i=1}^N \big(Y_i - \beta\,(C_i - c_0)\big) = \bar Y - \beta\,(\bar C - c_0).$$
 :::
 
-For an integral $I = \int_0^1 f(x)\,dx$ we have $Y = f(U)$, and the simplest control is $C = U$ with $c_0 = \tfrac12$. The app below uses this control. The corrected samples $f(U_i) - \beta\,(U_i - \tfrac12)$ lie on the *tilted* curve $f(x) - \beta\,(x - \tfrac12)$, and the slider $\beta$ sets the tilt. At $\beta = 0$ there is no correction, and we have crude Monte Carlo.
+For an integral $I = \int_0^1 f(x)\,dx$ we have $Y = f(U)$, and the simplest control is $C = U$ with $c_0 = \tfrac12$. The app below starts with this control. The corrected samples $f(U_i) - \beta\,(U_i - \tfrac12)$ lie on the *tilted* curve $f(x) - \beta\,(x - \tfrac12)$, and the slider $\beta$ sets the tilt. At $\beta = 0$ there is no correction, and we have crude Monte Carlo. The menu *Control C* also offers a second control, $C = U(1 - U)$, which we will need later.
 
 
 ```{ojs}
@@ -438,7 +438,10 @@ cvDefaultSeed = 1
 cvDefaultN = 100
 cvDefaultKey = "exp"
 cvDefaultBeta = 0
-cvBetaRange = [-1, 3.5]
+cvDefaultControl = "u"
+// The β slider's range for each control: wide enough for 2β* of eˣ with U,
+// and of sin(πx) with U(1 − U).
+cvBetaRanges = ({u: [-1, 3.5], parabola: [-1, 8.5]})
 ```
 
 
@@ -453,6 +456,16 @@ viewof cvKey = {
   let initial = String(VM.ui.urlParam("cv_f", cvDefaultKey))
   if (!keys.includes(initial)) initial = cvDefaultKey
   return Inputs.select(keys, {value: initial, label: "Integrand on [0, 1]", format: key => integrands[key].label})
+}
+```
+
+```{ojs}
+// cvControlKey: a key of `controls`. An unknown URL value falls back.
+viewof cvControlKey = {
+  const keys = Object.keys(controls)
+  let initial = String(VM.ui.urlParam("cv_c", cvDefaultControl))
+  if (!keys.includes(initial)) initial = cvDefaultControl
+  return Inputs.select(keys, {value: initial, label: "Control C", format: key => controls[key].label})
 }
 ```
 
@@ -484,9 +497,28 @@ cvIntegrand = integrands[cvKey]
 
 ```{ojs}
 //| output: false
-// cvSample: all cvMaxN points, drawn once per seed and integrand. Moving β
-// keeps the points and only tilts them.
-cvSample = controlSample(VM.sampling.seededRandom(cvSeed), cvIntegrand.f, cvMaxN)
+cvControl = controls[cvControlKey]
+```
+
+```{ojs}
+//| output: false
+cvBetaRange = cvBetaRanges[cvControlKey]
+```
+
+```{ojs}
+//| output: false
+// The corrected samples' name in the legend and the readouts.
+cvCorrectedLabel = {
+  if (cvControlKey === "u") return "f(U) − β(U − ½)"
+  return "f(U) − β(C − c₀)"
+}
+```
+
+```{ojs}
+//| output: false
+// cvSample: all cvMaxN points, drawn once per seed, integrand and
+// control. Moving β keeps the points and only tilts them.
+cvSample = controlSample(VM.sampling.seededRandom(cvSeed), cvIntegrand.f, cvMaxN, cvControl)
 ```
 
 ```{ojs}
@@ -503,7 +535,7 @@ cvYRange = {
   let lo = Infinity, hi = -Infinity
   for (const beta of cvBetaRange) {
     for (let k = 0; k < curve.xs.length; k++) {
-      const y = curve.ys[k] - beta * (curve.xs[k] - 0.5)
+      const y = curve.ys[k] - beta * (cvControl.h(curve.xs[k]) - cvControl.mean)
       lo = Math.min(lo, y)
       hi = Math.max(hi, y)
     }
@@ -524,7 +556,7 @@ cvTraceItems = [
   {label: "f(x)", color: chartColors.ink},
   {label: "f(U)", color: chartColors.fn},
   {label: "Tilted curve", color: chartColors.muted},
-  {label: "f(U) − β(U − ½)", color: chartColors.alt}
+  {label: cvCorrectedLabel, color: chartColors.alt}
 ]
 ```
 
@@ -540,11 +572,11 @@ cvShow = new Set(cvTraces)
 {
   const curve = vrCurve(cvIntegrand.f)
   const tilted = []
-  for (let k = 0; k < curve.xs.length; k++) tilted.push(curve.ys[k] - cvBeta * (curve.xs[k] - 0.5))
+  for (let k = 0; k < curve.xs.length; k++) tilted.push(curve.ys[k] - cvBeta * (cvControl.h(curve.xs[k]) - cvControl.mean))
 
   const us = cvSample.us.slice(0, cvN)
   const corrected = []
-  for (let i = 0; i < cvN; i++) corrected.push(cvSample.fs[i] - cvBeta * (cvSample.us[i] - 0.5))
+  for (let i = 0; i < cvN; i++) corrected.push(cvSample.fs[i] - cvBeta * (cvSample.cs[i] - cvControl.mean))
 
   const data = []
   if (cvShow.has("f(x)")) {
@@ -559,8 +591,8 @@ cvShow = new Set(cvTraces)
     data.push({x: us, y: cvSample.fs.slice(0, cvN), type: "scattergl", mode: "markers", name: "f(U)", showlegend: false,
       marker: {color: chartColors.fn, size: 5}, hoverinfo: "skip"})
   }
-  if (cvShow.has("f(U) − β(U − ½)")) {
-    data.push({x: us, y: corrected, type: "scattergl", mode: "markers", name: "f(U) − β(U − ½)", showlegend: false,
+  if (cvShow.has(cvCorrectedLabel)) {
+    data.push({x: us, y: corrected, type: "scattergl", mode: "markers", name: cvCorrectedLabel, showlegend: false,
       marker: {color: chartColors.alt, size: 5}, hoverinfo: "skip"})
   }
 
@@ -568,8 +600,8 @@ cvShow = new Set(cvTraces)
     xaxis: {range: [-0.03, 1.03], zeroline: false, title: "x"},
     yaxis: {range: cvYRange, zeroline: false},
     hovermode: false,
-    // A new integrand resets any zoom; a new sample or β keeps it.
-    uirevision: cvKey,
+    // A new integrand or control resets any zoom; a new sample or β keeps it.
+    uirevision: `${cvKey} ${cvControlKey}`,
     autosize: true
   })
 }
@@ -608,8 +640,8 @@ viewof cvN = {
 
 ```{ojs}
 VM.ui.statRow([
-  {label: "Estimate", value: cvStats.estimate.toFixed(4), title: "the mean of f(U) − β(U − ½)"},
-  {label: "Standard error", value: vrNumber(cvStats.stdError), title: "sample standard deviation of f(U) − β(U − ½), over sqrt(N)"},
+  {label: "Estimate", value: cvStats.estimate.toFixed(4), title: `the mean of ${cvCorrectedLabel}`},
+  {label: "Standard error", value: vrNumber(cvStats.stdError), title: `sample standard deviation of ${cvCorrectedLabel}, over sqrt(N)`},
   {label: "|estimate − I|", value: Math.abs(cvStats.estimate - cvIntegrand.exact).toFixed(4)},
   {label: "True value I", value: cvIntegrand.exact.toFixed(4)}
 ])
@@ -624,6 +656,7 @@ VM.ui.statRow([
 //| output: false
 cvUrlSync = VM.ui.syncUrlParams({
   cv_f: [cvKey, cvDefaultKey],
+  cv_c: [cvControlKey, cvDefaultControl],
   cv_beta: [cvBeta, cvDefaultBeta],
   cv_n: [cvN, cvDefaultN],
   cv_seed: [cvSeed, cvDefaultSeed]
@@ -670,9 +703,10 @@ The control $U$ works well for $e^x$ because $e^x$ is close to a straight line. 
 ## A control variate for $\sin(\pi x)$
 Let $U$ be uniform on $[0, 1]$ and $Y = \sin(\pi U)$, for which $\mathbb{E}[Y] = \frac2\pi$ and $\text{Var}(Y) = \frac12 - \frac{4}{\pi^2}$.
 
-a. Show that $\text{Cov}(Y, U) = 0$. What is the best coefficient $\beta^*$ for the control $C = U$? Open [the app](?cv_f=sin&cv_n=1000#cv-app) with this integrand, and check that no other $\beta$ gives a noticeably smaller *Standard error*.
+a. Show that $\text{Cov}(Y, U) = 0$. What is the best coefficient $\beta^*$ for the control $C = U$? Open [the app](?cv_f=sin&cv_n=1000#cv-app) with this integrand and *Control C* at $U$, and check that no other $\beta$ gives a noticeably smaller *Standard error*.
 b. Now take $C = U(1 - U)$. Sketch $\sin(\pi x)$ and $x(1 - x)$ on $[0, 1]$. Do you expect a large correlation?
-c. Compute $c_0 = \mathbb{E}[C]$ and $\text{Var}(C)$. Use $\int_0^1 x(1-x)\sin(\pi x)\,dx = 4/\pi^3$ to find the variance reduction factor of this control.
+c. Compute $c_0 = \mathbb{E}[C]$ and $\text{Var}(C)$. Use $\int_0^1 x(1-x)\sin(\pi x)\,dx = 4/\pi^3$ to find $\beta^*$ and the variance reduction factor of this control.
+d. According to (c), what is the ratio of the standard error at $\beta = 0$ to the standard error at $\beta^*$? Open [the app](?cv_f=sin&cv_c=parabola&cv_n=1000#cv-app), now with *Control C* at $U(1 - U)$, and compare *Standard error* at $\beta = 0$ and at the slider value closest to $\beta^*$.
 :::
 
 We now have two methods for the same integral. The antithetic pairs remove the whole odd part of $f$, but they evaluate $f$ twice for every sample. The control variate $U$ removes only a straight line, but it evaluates $f$ once. Which one is better?
@@ -751,10 +785,7 @@ Three estimators of $\int_0^1 e^x\,dx$: RMS error over 200 runs, with the middle
 
 ::::
 
-::: {#exr-vr-three}
-## Reading the constants
-The readouts under @fig-vr-three are ratios of RMS errors at $N = 10{,}000$ evaluations. Predict both of them from the variance reduction factors you found in @exr-vr-anti-exp (b) and @exr-vr-control-exp (b).
-:::
+The readouts under @fig-vr-three are ratios of RMS errors at $N = 10{,}000$ evaluations. They are close to the square roots of the variance reduction factors that you found in @exr-vr-anti-exp (b) and @exr-vr-control-exp (b), as they should be.
 
 
 ## Common random numbers {#sec-vr-crn}
