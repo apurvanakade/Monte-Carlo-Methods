@@ -8,13 +8,19 @@ execute:
 This chapter is being rewritten in a question-first format and is currently being reviewed.
 :::
 
-Here is a recipe for a standard normal random number that uses nothing but logarithms. Draw two independent exponential random numbers $E_1$ and $E_2$, each with mean 1. If
+Every sampler we have built so far needed some special knowledge about its distribution: an inverse of the CDF in [Inverse transform sampling](../inverse-transform/), or an experiment that ends in the right distribution in [Other distributions](../other-distributions/). Often we have neither, and all we are given is a formula for the density. Can we still sample from the distribution?
+
+For example, take the standard normal distribution, with density
+$$
+p(x) = \frac{1}{\sqrt{2\pi}}\,e^{-x^2/2}.
+$$
+Here is a recipe for sampling from it. Draw two independent exponential random numbers $E_1$ and $E_2$, each with mean 1. If
 $$
 E_2 \ge \tfrac12\,(E_1 - 1)^2,
 $$
-return $E_1$ with a random sign. Otherwise throw both numbers away and start again. On average the recipe needs only $1.32$ attempts. Why does comparing two exponentials produce a normal, of all things? And where does the $1.32$ come from?
+return $E_1$ with a random sign. Otherwise discard both numbers and start again. On average this takes about $1.32$ attempts. Why does comparing two exponentials produce a normal? And where does the $1.32$ come from?
 
-None of the methods we have seen so far can answer this. The [inverse transform](../inverse-transform/) needs the inverse of the CDF, and the normal CDF has no closed form. The recipe is an instance of *rejection sampling*, which goes back to von Neumann [-@vonneumann1951]: propose a sample from a distribution that is easy, and then accept or reject it by a rule that corrects for the difference. In this chapter we will see why this gives exact samples, what it costs, and how it fails.
+The recipe is an instance of *rejection sampling*, which goes back to von Neumann [-@vonneumann1951]: we propose a sample from a distribution that is easy to sample from, and then accept or reject it by a rule that corrects for the difference between the two distributions. In this chapter we will see why this gives exact samples, what it costs, and how it can fail.
 
 
 ```{ojs}
@@ -104,17 +110,16 @@ Let $p$ be a probability density and $A_p = \{(x, y) : 0 \le y \le p(x)\}$ the r
 
 a. Let $(X, Y)$ be uniformly distributed on $A_p$. Find the marginal density of $X$.
 b. In (a), what is the conditional distribution of $Y$ given $X = x$?
-c. Now go the other way. Let $g$ be a probability density and $M > 0$ a constant. Draw $X$ with density $g$, and then, given $X = x$, draw $Y$ uniformly from $[0, M g(x)]$. Show that $(X, Y)$ is uniformly distributed on the region under the graph of $M g$. What is the area of this region?
-d. Let $f \ge 0$ be a function with $\int f(x)\,dx = Z$, where $Z$ need not be 1, and let $(X, Y)$ be uniformly distributed on the region under the graph of $f$. Find the density of $X$.
+c. Let $f \ge 0$ be a function with $\int f(x)\,dx = Z$, where $Z$ need not be 1, and let $(X, Y)$ be uniformly distributed on the region under the graph of $f$. Find the density of $X$.
 :::
 
-You should find that the $x$-coordinate of a uniform point under the graph of $p$ has density exactly $p$. A tall part of the graph has more room under it, so more points land there. This is the whole idea of the chapter:
+Part (a) is the whole idea of the chapter:
 
 ::: {.callout-important title="The principle of rejection sampling"}
 To sample from a density $p$, draw a point uniformly from the region under the graph of $p$, and keep its $x$-coordinate.
 :::
 
-At first sight this replaces one problem by a harder one. We wanted a random number, and now we need a random point of a region with a curved boundary! But there is a very simple way to get a uniform point of an awkward region $A$. We find a simple region $B$ that contains it, throw uniform points into $B$, and wait for one to land in $A$.
+At first sight this replaces our problem by a harder one. We wanted a random number, and now we need a random point of a region with a curved boundary! But there is a simple way to get a uniform point of a complicated region $A$. We find a simple region $B$ that contains it, throw uniform points into $B$, and wait for one to land in $A$.
 
 ::: {#exr-rej-conditioning}
 ## Keeping the points that land in $A$
@@ -123,14 +128,16 @@ Let $B$ be a region of the plane with finite area $|B|$, and $A \subseteq B$ a r
 a. Find $q = P(Z_1 \in A)$.
 b. Let $C \subseteq A$ be any region. Find $P(Z_1 \in C \mid Z_1 \in A)$. What is the conditional distribution of $Z_1$, given that it lands in $A$?
 c. What is the distribution of $T$? Find $\mathbb{E}[T]$ and $\text{Var}(T)$ in terms of $q$.
-d. Show that $P(T = k,\ Z_T \in C) = P(T = k)\cdot |C|/|A|$ for every $k \ge 1$. What does this say about the point $Z_T$, and about its relation to the waiting time $T$?
+d. Show that $P(T = k,\ Z_T \in C) = P(T = k)\cdot |C|/|A|$ for every $k \ge 1$. Conclude that $Z_T$ is uniform on $A$ and independent of $T$.
 :::
 
 ::: {.callout-important title="Rejection is conditioning"}
 If we throw uniform points into a region and discard those that miss a subregion $A$, the points we keep are uniform on $A$. The discarded points cost time, but they do not distort the ones we keep.
 :::
 
-Part (d) says a little more than the callout. The first point to land in $A$ is uniform on $A$ *and independent of how long we waited for it*. So a sample that took fifty attempts is no different from one that was accepted at once, and we may stop the procedure at any time without biasing what we have. We will meet this fact in every section: each method in this chapter chooses a region $B$ that is easy to sample from, and each of its failures is a region $B$ that is too big, or one that does not contain $A$ after all.
+By part (d), the point we keep is also *independent of how long we waited for it*. So a sample that took fifty attempts is no different from one that was accepted at once.
+
+Every method in this chapter works in this way. They differ only in the choice of the region $B$, which should be easy to sample from, contain $A$, and not be much larger than $A$.
 
 
 ## Rejection from a box {#sec-rej-box}
@@ -334,7 +341,7 @@ boxUrlSync = VM.ui.syncUrlParams({
 ```
 
 
-The histogram should follow the curve, which is what [the principle](#sec-rej-graph) promises. Let us check this, and count what each sample costs.
+The histogram follows the curve, as [the principle](#sec-rej-graph) promises. Let us prove this, and count how many proposals each sample costs.
 
 ::: {#exr-rej-box}
 ## Acceptance and cost
@@ -342,19 +349,25 @@ Let $p$ be a density on $[a, b]$ with $p(x) \le c$. Rejection from a box (@def-r
 
 a. Use @exr-rej-conditioning and @exr-rej-marginal to explain why the returned $X$ has density $p$.
 b. Find the probability $q$ that a proposal is accepted. Which $c$ is best?
-c. Let $T$ be the number of proposals needed for one sample. Find $\mathbb{E}[T]$ and $\text{Var}(T)$. How many uniform random numbers does one sample cost on average?
-d. Take the triangle density on $[0, 1]$, $p(x) = 4x$ for $x \le \tfrac12$ and $p(x) = 4(1 - x)$ for $x \ge \tfrac12$, with the lowest box that contains it. Find $q$ and $\mathbb{E}[T]$. What is the probability that a sample needs more than 10 proposals?
-e. In [the app](#box-app), choose *Triangle* and set *Proposals N* to 5000. Compare *Acceptance rate* with your formula from (b) when *Box height* is 1 and 4 times the peak.
-f. Take the semicircle density $p(x) = \frac{2}{\pi}\sqrt{1 - x^2}$ on $[-1, 1]$ with the lowest box. Find $q$. Where have you seen this number before?
+c. Let $T$ be the number of proposals needed for one sample. Find $\mathbb{E}[T]$ and $\text{Var}(T)$.
 :::
 
-You should find
+So the acceptance probability is a ratio of two areas, and its reciprocal is the average number of proposals per sample:
 $$
-q = \frac{1}{c\,(b-a)} = \frac{\text{area under the graph}}{\text{area of the box}}, \qquad \mathbb{E}[T] = \frac1q = c\,(b - a),
+q = \frac{\text{area under the graph}}{\text{area of the box}} = \frac{1}{c\,(b-a)}, \qquad \mathbb{E}[T] = \frac1q = c\,(b - a).
 $$
-with $T$ geometrically distributed. Each proposal uses two uniform random numbers, so a sample costs $2c\,(b-a)$ of them on average. For the triangle half of the proposals are accepted, and a sample costs four uniform random numbers. For the semicircle the acceptance probability is $\pi/4$: this is the [circle estimator](../estimating-pi/#sec-circle-estimator) again, with the lower half of the disk folded away.
+Let us evaluate these for two densities.
 
-The picture explains why the method works. But we can also check it by a direct computation, which shows the algorithm in a different light.
+::: {#exr-rej-triangle}
+## Two densities in a box
+For a density $p$ on $[a, b]$ in a box of height $c$, let $q$ be the probability that a proposal is accepted, and let $T$ be the number of proposals needed for one sample.
+
+a. Take the triangle density on $[0, 1]$, $p(x) = 4x$ for $x \le \tfrac12$ and $p(x) = 4(1 - x)$ for $x \ge \tfrac12$, with the lowest box that contains it. Find $q$ and $\mathbb{E}[T]$. What is the probability that a sample needs more than 10 proposals?
+b. Open [the app with the triangle density and 5000 proposals](?box_p=triangle&box_n=5000#box-app). Set *Box height* to 1 and then to 4 times the peak, and compare *Acceptance rate* with $q$ for each of the two boxes.
+c. Take the semicircle density $p(x) = \frac{2}{\pi}\sqrt{1 - x^2}$ on $[-1, 1]$ with the lowest box. Find $q$, and compare it with the probability of a hit in the [circle estimator](../estimating-pi/#sec-circle-estimator).
+:::
+
+So far we have argued with areas. We can also prove that the method works by a direct computation, which leads to a second way of writing the algorithm.
 
 ::: {#exr-rej-direct}
 ## A proof without the picture
@@ -365,7 +378,7 @@ b. Compute $P(X \le t \text{ and } Y \le p(X))$ as an integral over $x$, and con
 c. Explain why the following algorithm is the same as @def-rej-box: draw $X$ uniformly from $[a, b]$ and, independently, $U$ uniformly from $[0, 1]$; if $U \le p(X)/c$, return $X$; otherwise start again.
 :::
 
-You should find that a proposal at $x$ is accepted with probability $p(x)/c$. So we can forget the picture if we like, and think of the method as a filter. Uniform proposals arrive at every $x$ equally often, and we let them through with a probability proportional to $p(x)$.
+In this form there is no picture: a proposal at $x$ is accepted with probability $p(x)/c$. This is how we will write the algorithm from now on.
 
 In practice we often draw a fixed number of proposals, as the app does, and work with however many samples come out.
 
@@ -374,13 +387,13 @@ In practice we often draw a fixed number of proposals, as the app does, and work
 Draw $N$ independent uniform proposals in the box $[a, b] \times [0, c]$ of @def-rej-box, where $p \le c$ on $[a, b]$, and let $K$ be the number that are accepted.
 
 a. What is the distribution of $K$? Find its mean and standard deviation.
-b. For the triangle density of @exr-rej-box (d) and $N = 5000$, between which two numbers do you expect $K$ to fall, with probability about 95%? Check with *Accepted* in [the app](#box-app), clicking *Draw new points* a few times.
-c. Given $K = k$, are the $k$ accepted $x$-coordinates still independent samples from $p$? Which part of @exr-rej-conditioning do you use?
+b. For the triangle density of @exr-rej-triangle and $N = 5000$, between which two numbers do you expect $K$ to fall, with probability about 95%? Check with *Accepted* in [the app](#box-app), clicking *Draw new points* a few times.
+c. Show that, given $K = k$, the $k$ accepted $x$-coordinates are independent samples from $p$.
 :::
 
 ### A box that is too short {#sec-rej-short}
 
-Everything so far assumed $p \le c$. What if we get the bound wrong?
+Everything so far assumed that $p \le c$. What happens if we get this bound wrong?
 
 ::: {#exr-rej-short}
 ## A box that is too short
@@ -389,30 +402,40 @@ Suppose we run @def-rej-box with a height $c$ that is *smaller* than the maximum
 a. On which region are the accepted points uniformly distributed? What is the density of the returned $X$, up to a constant?
 b. Take the triangle density on $[0, 1]$, $p(x) = 4x$ for $x \le \tfrac12$ and $p(x) = 4(1 - x)$ for $x \ge \tfrac12$, whose peak is 2, and $c = 1$. Sketch the density of the returned $X$ and find its value at $x = \tfrac12$.
 c. In (b), find the probability that a proposal is accepted, and compare it with $1/(c\,(b-a))$.
-d. In [the app](#box-app), choose *Triangle*, set *Proposals N* to 5000 and *Box height* to 0.5 times the peak. Compare the histogram and *Acceptance rate* with (b) and (c). Does anything in the algorithm tell you that something went wrong?
+d. Open [the app with a box of half the height of the triangle](?box_p=triangle&box_c=0.5&box_n=5000#box-app). Compare the histogram with your sketch in (b), and *Acceptance rate* with (c).
 :::
 
-You should find that the method now returns samples from the density proportional to $\min(p(x), c)$. The peak of the triangle is sliced off, and the samples that belonged there are spread over the rest. Notice that nothing crashes, and every number the algorithm returns looks perfectly reasonable! The only trace of the mistake is the acceptance rate, which is $0.75$ where a valid box of area $c\,(b-a) = 1$ would accept every proposal. So an acceptance rate *below* $1/(c\,(b-a))$ is a warning sign, and it is worth checking whenever the bound $c$ comes from a rough calculation.
+So a box that is too short returns samples from the density proportional to $\min(p(x), c)$, and not from $p$. Notice that the algorithm runs without any error, and every number it returns looks perfectly reasonable! The only sign of the mistake is the acceptance rate, which is *below* $1/(c\,(b-a))$. It is worth checking this whenever the bound $c$ comes from a rough calculation.
 
 ### Where the box fails {#sec-rej-box-limits}
 
-A box needs the density to live on a bounded interval and to be bounded there. The normal density fails the first condition, and a density like $1/(2\sqrt{x})$ on $[0, 1]$ fails the second. But even when a box exists, it can be a poor choice.
+A box needs the density to live on a bounded interval and to be bounded there. The normal density fails the first condition, and a density like $1/(2\sqrt{x})$ on $[0, 1]$ fails the second. And even when a box exists, it can be a poor choice.
 
 ::: {#exr-rej-peak}
 ## A peaked density
 For a positive integer $n$, let $p(x) = n\,x^{n-1}$ on $[0, 1]$.
 
 a. Find the lowest box that contains the graph of $p$, and the expected number of proposals per sample. Evaluate it for $n = 100$.
-b. Where in the box do the rejected proposals land?
+b. Take $n = 100$. What fraction of the proposals have $x < 0.9$? What is the probability that a sample from $p$ is smaller than $0.9$?
 c. Find the CDF of $p$ and its inverse. How many uniform random numbers does the inverse transform use per sample?
 :::
 
-You should find that rejection from a box needs $n$ proposals per sample, whereas the inverse transform needs a single uniform random number. The trouble is that the box is a poor fit: nearly all of the area under this graph is near $x = 1$, and the box spends nearly all of its proposals elsewhere. To do better we need a region that hugs the graph.
+Here the box is a poor fit: most of the proposals land where the density is almost zero. To do better we need a region that follows the graph of $p$ more closely.
 
 
 ## A better envelope {#sec-rej-envelope}
 
-Which regions can we throw uniform points into? A box, certainly. But @exr-rej-marginal (c) gives us many more: if $g$ is a density that we know how to sample from, and $M > 0$ is a constant, then drawing $X$ from $g$ and then $Y$ uniformly from $[0, M g(X)]$ gives a uniform point of the region under the graph of $M g$. If this graph lies above the graph of $p$, we can use the region under it in place of the box.
+Which other regions can we throw uniform points into? For the box, we drew $X$ uniformly from $[a, b]$ and then a height $Y$ uniformly from $[0, c]$. Let us now draw $X$ from some other density $g$ that we know how to sample from, and let the range of the height depend on $X$.
+
+::: {#exr-rej-converse}
+## Uniform points under a graph
+Let $g$ be a probability density and $M > 0$ a constant. Draw $X$ with density $g$, and then, given $X = x$, draw $Y$ uniformly from $[0, M g(x)]$.
+
+a. Find the joint density of $(X, Y)$, and conclude that $(X, Y)$ is uniformly distributed on the region under the graph of $M g$.
+b. What is the area of this region?
+:::
+
+So we can throw uniform points into the region under the graph of $M g$, for any density $g$ that we can sample from. If this graph lies above the graph of $p$, we can use this region in place of the box. Writing the height as $Y = U\,M g(X)$, with $U$ uniform on $[0, 1]$, we get the following algorithm.
 
 ::: {#def-rej-sampling}
 ## Rejection sampling
@@ -429,53 +452,67 @@ The function $M g$ is called the *envelope*. Rejection from a box is the special
 ## The acceptance probability
 Let $p$ and $g$ be densities and $M$ a constant with $p(x) \le M g(x)$ for all $x$. Rejection sampling (@def-rej-sampling) draws $X$ from $g$ and $U$ uniformly from $[0, 1]$ until $U\,M g(X) \le p(X)$, and returns the last $X$.
 
-a. Use @exr-rej-marginal (c) and @exr-rej-conditioning to show that the returned $X$ has density $p$.
+a. Use @exr-rej-converse, @exr-rej-conditioning and @exr-rej-marginal to show that the returned $X$ has density $p$.
 b. Given $X = x$, with what probability is the proposal accepted?
 c. Find the probability $q$ that a proposal is accepted, and the expected number of proposals per sample, in terms of $M$.
-d. Show that $M \ge 1$. For which proposal $g$ is $M = 1$ allowed?
-e. What is the smallest constant $M$ that we may use with a given $g$? What must be true of $g$ at the points where $p > 0$?
 :::
 
-You should find that a proposal at $x$ is accepted with probability $p(x)/(M g(x))$, and that
-$$
-q = \frac1M, \qquad \mathbb{E}[T] = M.
-$$
-This is the ratio of two areas once more, namely the area 1 under the target and the area $M$ under the envelope. The constant can never be below 1, and it equals 1 only when $g = p$, in which case we did not need rejection at all! So $M$ measures how far the proposal is from the target, and the smallest constant we may use is
-$$
-M^* = \sup_x \frac{p(x)}{g(x)}.
-$$
+The exercise above proves the following proposition.
 
-### Acceptance is not cost {#sec-rej-cost}
+::: {#prp-rej-envelope}
+## Rejection sampling is exact
+If $p(x) \le M g(x)$ for all $x$, then rejection sampling returns a sample with density $p$. Each proposal is accepted with probability $1/M$, so a sample takes $M$ proposals on average.
+:::
 
-Let us try this on the triangle density, for which the box accepted half of its proposals. The density $g(x) = 6x(1-x)$ on $[0, 1]$ has a similar shape. It is the $\text{Beta}(2, 2)$ density, and we know from [Other distributions](../other-distributions/) how to sample from it: take the median of three uniform random numbers.
+The acceptance probability is again a ratio of two areas, the area 1 under the target and the area $M$ under the envelope. So we want $M$ to be as small as possible. How small can it be?
+
+::: {#exr-rej-best-constant}
+## The smallest constant
+Let $p$ and $g$ be densities, and call a constant $M$ *valid* if $p(x) \le M g(x)$ for all $x$.
+
+a. Show that every valid constant satisfies $M \ge 1$. For which $g$ is $M = 1$ valid?
+b. Find a formula for the smallest valid constant in terms of $p$ and $g$.
+c. Suppose that $g(x) = 0$ at a point $x$ where $p(x) > 0$. Is there a valid constant?
+:::
+
+From now on we write
+$$
+M^* = \sup_x \frac{p(x)}{g(x)}
+$$
+for the smallest valid constant, where the supremum is over all $x$ with $p(x) > 0$. If this ratio is unbounded, then $g$ cannot be used as a proposal for $p$.
+
+### What does a sample cost? {#sec-rej-cost}
+
+Let us look for a better proposal than the box for the triangle density of @exr-rej-triangle. The density $g(x) = 6x(1-x)$ on $[0, 1]$ has a similar shape. It is the $\text{Beta}(2, 2)$ density, and we know from [Other distributions](../other-distributions/) how to sample from it: take the median of three uniform random numbers.
 
 ::: {#exr-rej-beta}
 ## A Beta proposal for the triangle
 Let $p$ be the triangle density on $[0, 1]$, $p(x) = 4x$ for $x \le \tfrac12$ and $p(x) = 4(1 - x)$ for $x \ge \tfrac12$, and let $g(x) = 6x(1 - x)$ on $[0, 1]$.
 
 a. Find the smallest constant $M^*$ with $p \le M^* g$. Where do the two graphs touch?
-b. Find the acceptance probability. By what fraction does the expected number of proposals per sample fall, compared with the box of @exr-rej-box (d)?
-c. A proposal from $g$ costs three uniform random numbers, and the test costs one more. A proposal in the box costs two. How many uniform random numbers does one sample cost with each method? Which is cheaper?
-d. Show that the average $(U_1 + U_2)/2$ of two independent uniform random numbers has the triangle density. How many uniform random numbers does this method cost per sample?
+b. Find the acceptance probability, and compare it with the lowest box of @exr-rej-triangle (a).
+c. A proposal from $g$ costs three uniform random numbers, and the test costs one more. A proposal in the box costs two. How many uniform random numbers does one sample cost on average with each method? Which is cheaper?
 :::
 
-You should find $M^* = 4/3$, so the Beta envelope accepts three quarters of its proposals where the box accepts half, and the number of proposals per sample falls by a third. And yet the Beta envelope is the more expensive of the two! A sample costs it $16/3 \approx 5.3$ uniform random numbers, against 4 for the box, because each of its proposals costs twice as much. Both lose to the two uniform random numbers of part (d).
+So a higher acceptance probability does not always make a sample cheaper.
 
 ::: {.callout-important title="The cost of a sample"}
-A sample costs $M$ proposals on average, so its expected cost is $M$ times the cost of one proposal. A good proposal makes this product small, and not just $M$.
+A sample costs $M$ proposals on average, so its expected cost is $M$ times the cost of one proposal. We should choose the proposal to make this product small, and not just $M$.
 :::
+
+In practice we would use neither of the two methods for the triangle density: it is also the density of $(U_1 + U_2)/2$, the average of two independent uniform random numbers.
 
 ### A normal from exponentials {#sec-rej-normal}
 
 We can now return to the recipe we started with. The target is the standard normal density
 $$
-p(x) = \frac{1}{\sqrt{2\pi}}\,e^{-x^2/2},
+p(x) = \frac{1}{\sqrt{2\pi}}\,e^{-x^2/2}.
 $$
-which no box can contain, since it is positive on the whole line. For a proposal we need a density on the whole line that is easy to sample from. A natural choice is the *Laplace* or *double exponential* density with rate $\lambda > 0$,
+No box can contain its graph, since it is positive on the whole line. So we need a proposal density on the whole line that is easy to sample from. A natural choice is the *Laplace* or *double exponential* density with rate $\lambda > 0$,
 $$
 g_\lambda(x) = \frac{\lambda}{2}\,e^{-\lambda |x|}.
 $$
-A sample from it is an exponential random number with rate $\lambda$, which the [inverse transform](../inverse-transform/) gives us as $-\log(U)/\lambda$, with a random sign.
+A sample from it is an exponential random number with rate $\lambda$, which [we can sample](../inverse-transform/#exr-it-exponential) as $-\log(U)/\lambda$, with a random sign.
 
 The app below runs rejection sampling with this proposal, and with the smallest constant $M$ that each $\lambda$ allows. As in the box app, each proposal $X$ is drawn at the height $Y = U\,M g_\lambda(X)$, which makes it a uniform point under the envelope.
 
@@ -640,7 +677,7 @@ lapUrlSync = VM.ui.syncUrlParams({
 ```
 
 
-Which rate $\lambda$ should we choose? Move the slider and watch the acceptance rate. If $\lambda$ is small the envelope is wide and flat, and it wastes its proposals in the tails. If $\lambda$ is large the proposal is narrow, and the envelope has to be raised very high for its tails to stay above the normal's. Somewhere in between there is a best choice.
+Which rate $\lambda$ should we choose? Move the slider and watch the acceptance rate. If $\lambda$ is small, the envelope is wide and flat, and many proposals land in the tails, where they are rejected. If $\lambda$ is large, the proposal density is narrow, and the envelope has to be raised very high for its tails to stay above those of the normal density. Somewhere in between there is a best choice.
 
 ::: {#exr-rej-laplace}
 ## The best Laplace envelope
@@ -651,27 +688,34 @@ $$
 M^*(\lambda) = \sqrt{\frac{2}{\pi}}\;\frac{e^{\lambda^2/2}}{\lambda}.
 $$
 b. Which $\lambda$ makes $M^*(\lambda)$ smallest? Find this smallest constant, and the acceptance probability.
-c. For the $\lambda$ of (b), show that the test $U\,M g(X) \le p(X)$ of @def-rej-sampling becomes $U \le e^{-(|X| - 1)^2/2}$.
-d. If $U$ is uniform on $[0, 1]$, then $E = -\log U$ is exponential with mean 1. Rewrite the test in (c) in terms of $E$, and compare the algorithm with the recipe at the start of the chapter.
-e. In [the app](#lap-app), set *Proposals N* to 5000 and compare *Acceptance rate* at $\lambda = 0.5$, $1$ and $2$ with $1/M^*(\lambda)$. At which points does the envelope touch the graph of $p$?
+c. Open [the app with 5000 proposals](?lap_n=5000#lap-app), and compare *Acceptance rate* at $\lambda = 0.5$, $1$ and $2$ with $1/M^*(\lambda)$.
 :::
 
-You should find that the best rate is $\lambda = 1$, for which
+So the best rate is $\lambda = 1$, for which
 $$
-M = \sqrt{\frac{2e}{\pi}} \approx 1.3155, \qquad q = \frac1M \approx 0.7602.
+M^* = \sqrt{\frac{2e}{\pi}} \approx 1.3155.
 $$
-So this is where the $1.32$ attempts come from! The recipe of the first paragraph is rejection sampling of a normal from the Laplace density with rate 1: $E_1$ is the size of the proposal, and $E_2 \ge (E_1 - 1)^2/2$ is the acceptance test, written in logarithms.
+This is where the $1.32$ attempts come from! It remains to recognize the recipe itself.
+
+::: {#exr-rej-recipe}
+## The recipe
+Let $p(x) = \frac{1}{\sqrt{2\pi}}e^{-x^2/2}$ be the standard normal density, $g(x) = \frac12 e^{-|x|}$ the Laplace density with rate 1, and $M = \sqrt{2e/\pi}$. Rejection sampling (@def-rej-sampling) draws $X$ from $g$ and $U$ uniformly from $[0, 1]$, and returns $X$ if $U\,M g(X) \le p(X)$.
+
+a. Show that this test is the same as $U \le e^{-(|X| - 1)^2/2}$.
+b. If $U$ is uniform on $[0, 1]$, then $E = -\log U$ is exponential with mean 1. Rewrite the test in (a) in terms of $E$.
+c. The recipe at the start of the chapter draws two exponentials $E_1$ and $E_2$ and a random sign. Which of them make up the proposal $X$, and which one is used for the test?
+:::
 
 ::: {#rem-rej-logs .remark}
 ## Compare logarithms
-Part (d) is how the test is written in practice: we accept when $\log U \le \log p(X) - \log M - \log g(X)$. The reason is not speed. Far out in the tails, or in many dimensions where a density is a product of many small factors, the numbers $p(X)$ and $g(X)$ are too small for floating-point arithmetic and are rounded to zero, and the ratio $p(X)/(M g(X))$ becomes $0/0$. Their logarithms are ordinary numbers.
+In practice the test is usually written with logarithms, as in @exr-rej-recipe (b): we accept when $\log U \le \log p(X) - \log M - \log g(X)$. Far out in the tails, or in many dimensions where a density is a product of many small factors, the numbers $p(X)$ and $g(X)$ can be too small for floating-point arithmetic. They are then rounded to zero, and the ratio $p(X)/(M g(X))$ becomes $0/0$. Their logarithms cause no such trouble.
 :::
 
-Is this a good way to generate normals? An attempt uses two uniform random numbers, and the sign uses one more, so a normal costs about $2 \times 1.3155 + 1 \approx 3.6$ of them. The Box-Muller transform of [Inverse transform](../inverse-transform/) turns two uniform random numbers into two normals, so it is three to four times cheaper. Rejection sampling earns its keep on densities for which no such trick is known, and there are many more of those [@devroye1986].
+Is this a good way to generate normals? An attempt uses two uniform random numbers, and the sign uses one more, so a normal costs about $2 \times 1.3155 + 1 \approx 3.6$ of them. The [Box–Muller transform](../inverse-transform/#sec-it-boxmuller) needs only one uniform random number for each normal. So rejection sampling is not the method of choice here. It is useful for the many densities for which no such trick is known [@devroye1986].
 
 ### Tails {#sec-rej-tails}
 
-In @exr-rej-envelope (e) we saw that the envelope needs $p(x)/g(x)$ to be bounded. The app shows where this is hardest to arrange: as $\lambda$ grows, it is the tails of the proposal that force the envelope up. What happens if the tails of the proposal are too light altogether?
+In @exr-rej-best-constant we saw that there is a valid constant only if the ratio $p(x)/g(x)$ is bounded. On a bounded interval this is usually easy to arrange. On the whole line we have to look at the tails, where both densities go to zero. What happens if the proposal density goes to zero faster than the target?
 
 ::: {#exr-rej-tails}
 ## Heavy and light tails
@@ -680,12 +724,11 @@ Let $p(x) = \frac{1}{\sqrt{2\pi}}e^{-x^2/2}$ be the standard normal density, and
 a. Take the normal as the target and the Cauchy as the proposal. Find the smallest valid constant $M^* = \sup_x p(x)/h(x)$, and the acceptance probability.
 b. Now swap them: the Cauchy is the target and the normal is the proposal. What happens to $h(x)/p(x)$ as $x \to \infty$? Is there a valid constant?
 c. Take the standard normal as the target and the normal density with mean 0 and variance $\sigma^2$ as the proposal. For which $\sigma$ is there a valid constant? Find the smallest one.
-d. State a rule for the tails of a proposal.
 :::
 
-You should find that the Cauchy density makes a fine proposal for the normal, with $M^* = \sqrt{2\pi/e} \approx 1.52$, but that the normal is useless as a proposal for the Cauchy, because the ratio of the densities is unbounded. Similarly, a normal proposal for a normal target has to be at least as wide as the target, and then $M^* = \sigma$. The rule is that the tails of the proposal must be at least as heavy as the tails of the target.
+So the order matters: the Cauchy density is a good proposal for the normal, but the normal density cannot be used as a proposal for the Cauchy. The rule is that the tails of the proposal must be at least as heavy as the tails of the target.
 
-What if we ignore the rule, and use a proposal with light tails and some large constant $M$ anyway? Then the envelope lies above the target in the middle and below it far out, and we are back in @exr-rej-short: the method returns samples from the density proportional to $\min(p, M g)$, whose tails are too light. This failure is much harder to notice than the sliced-off peak of the triangle, because the missing samples are in the tails, where a histogram has almost nothing to show in any case.
+What if we ignore this rule, and use a proposal with light tails and some large constant $M$ anyway? Then the envelope lies above the target in the middle and below it far out. As in @exr-rej-short, the method returns samples from the density proportional to $\min(p, M g)$, whose tails are too light. This failure is much harder to notice than the sliced-off peak of the triangle, because the missing samples are in the tails, where a histogram has very few samples to show in any case.
 
 
 ## Unknown normalizing constants {#sec-rej-constant}
@@ -694,58 +737,53 @@ Very often we know a density only up to a constant factor. We are given a functi
 $$
 p(x) = \frac{f(x)}{Z}, \qquad Z = \int f(x)\,dx,
 $$
-but the integral $Z$ is unknown. This is the usual situation in Bayesian statistics, where the posterior density is proportional to the prior times the likelihood, and in statistical physics, where we will meet it in [the Ising model](../ising-model/). The inverse transform cannot even start on such a problem, because the CDF involves $Z$. For rejection sampling, the missing constant is no obstacle: in @exr-rej-marginal (d) we saw that the $x$-coordinate of a uniform point under the graph of $f$ has density $f/Z$, whatever $Z$ is. So all we need is an envelope for $f$.
+but the integral $Z$ is unknown. This is the usual situation in Bayesian statistics, where the posterior density is proportional to the prior times the likelihood, and in statistical physics, where we will meet it in [the Ising model](../ising-model/). The inverse transform needs $Z$, because the CDF is an integral of $p$. Does rejection sampling need it too?
+
+Recall that in @exr-rej-marginal (c) we looked at uniform points under the graph of a function $f$ whose area is not 1. So let us put an envelope over $f$ instead of $p$.
 
 ::: {#exr-rej-unnormalized}
 ## Rejection sampling without the constant
 Let $f \ge 0$ be a function with $\int f(x)\,dx = Z$. Let $g$ be a proposal density and $M$ a constant with $f(x) \le M g(x)$ for all $x$. Run rejection sampling (@def-rej-sampling) with $f$ in place of $p$: draw $X$ from $g$ and $U$ uniformly from $[0, 1]$ until $U\,M g(X) \le f(X)$, and return the last $X$.
 
-a. Why does the returned $X$ have density $f/Z$? Where does the algorithm use the value of $Z$?
+a. Show that the returned $X$ has density $f/Z$. Which of $f$, $g$, $M$ and $Z$ do we need to know to run the algorithm?
 b. Find the probability $q$ that a proposal is accepted, in terms of $Z$ and $M$.
-c. Suppose that $K$ of $N$ proposals are accepted. Use (b) to write down an unbiased estimator of $Z$, and find its standard error. Which estimator of [Estimating integrals](../estimating-integrals/#sec-int-hitmiss) is this?
-d. If we knew $Z$, we could run the algorithm with the density $p = f/Z$ and the constant $M/Z$. Would its acceptance probability be any different?
+c. Suppose that $K$ of $N$ proposals are accepted. Use (b) to write down an unbiased estimator of $Z$, and find its standard error. Compare it with the [hit-or-miss estimator](../estimating-integrals/#sec-int-hitmiss) of an integral.
 :::
 
-You should find that the algorithm never uses $Z$, and that
-$$
-q = \frac{Z}{M},
-$$
-the area under $f$ divided by the area under the envelope. So not knowing $Z$ costs nothing. In fact the algorithm *tells* us $Z$: the estimator $\hat Z = M K/N$ is the hit-or-miss estimator of the integral of $f$. Rejection sampling and hit-or-miss integration are one and the same experiment! One keeps the hits, and the other counts them.
+So we lose nothing by not knowing $Z$. In fact the acceptance rate gives us an estimate of it! Rejection sampling and hit-or-miss integration are the same experiment: in one we keep the hits, and in the other we count them.
 
-Here is an amusing consequence. The function $f(x) = e^{-x^2/2}$ has $Z = \sqrt{2\pi}$, so the acceptance rate of the normal sampler of [the last section](#sec-rej-normal) knows about $\pi$.
+For example, the function $f(x) = e^{-x^2/2}$ has $Z = \sqrt{2\pi}$, so the acceptance rate of our [normal sampler](#sec-rej-normal) gives us an estimate of $\pi$. (Dividing both $f$ and $M$ by $\sqrt{2\pi}$ does not change the test $U\,M g(X) \le f(X)$, so it does not matter whether we run the sampler with $f$ or with the normal density.)
 
 ::: {#exr-rej-pi}
 ## Yet another estimator of $\pi$
 Let $f(x) = e^{-x^2/2}$, so that $Z = \int f(x)\,dx = \sqrt{2\pi}$, and let $g(x) = \frac12 e^{-|x|}$ be the Laplace density with rate 1.
 
 a. Find the smallest $M$ with $f \le M g$, and write the acceptance probability $q$ in terms of $\pi$.
-b. Solve for $\pi$ and propose an estimator $\hat\pi$ from the number $K$ of accepted proposals out of $N$. Read *Acceptance rate* in [the app](#lap-app) at $\lambda = 1$ and $N = 5000$ and compute $\hat\pi$.
-c. Use the [delta method](../estimating-pi/#exr-buffon-variance) to approximate $\text{SE}(\hat\pi)$. How many times more proposals does $\hat\pi$ need than the [circle estimator](../estimating-pi/#exr-pi-variance) needs points, for the same standard error?
-d. Compute $\mathbb{E}[\hat\pi]$ exactly. Is $\hat\pi$ biased? In which direction, and why?
+b. Solve for $\pi$, and write down an estimator $\hat\pi$ in terms of the number $K$ of accepted proposals out of $N$. Open [the app with 5000 proposals](?lap_rate=1&lap_n=5000#lap-app), read off *Acceptance rate* and compute $\hat\pi$.
+c. Compute $\mathbb{E}[\hat\pi]$ exactly. Is $\hat\pi$ biased, and if so, in which direction?
 :::
-
-You should find $\hat\pi = 2e\,(K/N)^2$, with standard error about $3.53/\sqrt N$. That is $4.6$ times as many proposals as the circle estimator needs points, so this is no way to compute $\pi$ either. Like Buffon's estimator it is biased, because it is a nonlinear function of a fraction. But this time the function is a square, and so the bias can be computed exactly, with no Taylor expansion.
 
 ### Conditioning by rejection {#sec-rej-conditional}
 
-The simplest function $f$ with an unknown constant is a density restricted to a set. Let $X$ have density $p$, and suppose we want samples of $X$ *given* that $X$ lies in a set $S$. The conditional density is proportional to $f(x) = p(x)\,\mathbf{1}_{\{x \in S\}}$, with $Z = P(X \in S)$. Since $f \le p$, we can take the proposal $g = p$ and $M = 1$, and the acceptance test becomes simply $X \in S$. In other words, we draw samples of $X$ and keep those that happen to lie in $S$. This is the most literal form of "rejection is conditioning", and it works for any event that we can check. Its acceptance probability is $P(X \in S)$, which can be very small.
+The simplest function $f$ with an unknown constant is a density restricted to a set. Let $X$ have density $p$, and suppose we want samples of $X$ *given* that $X$ lies in a set $S$. The conditional density is proportional to $f(x) = p(x)\,\mathbf{1}_{\{x \in S\}}$, with $Z = P(X \in S)$. Since $f \le p$, we can take the proposal $g = p$ and $M = 1$, and the acceptance test becomes simply $X \in S$. In other words, we draw samples of $X$ and keep those that happen to lie in $S$. This works for any event that we can check, and its acceptance probability is $P(X \in S)$.
+
+When $P(X \in S)$ is small this is very wasteful. We saw [an example](../inverse-transform/#exr-it-normal-tail) in Inverse transform sampling, a standard normal conditioned on exceeding 4. There we used the quantile function to avoid the waste. With a better proposal, rejection sampling can avoid it too.
 
 ::: {#exr-rej-tail}
 ## The tail of a normal
-Let $X$ be standard normal and $a > 0$. We want samples of $X$ given $X > a$, whose density is proportional to $f(x) = e^{-x^2/2}$ for $x > a$ and $f(x) = 0$ otherwise.
+Let $X$ be standard normal and $a > 0$. We want samples of $X$ given $X > a$, whose density is proportional to $f(x) = e^{-x^2/2}$ for $x > a$ and $f(x) = 0$ otherwise. As a proposal we use $g(x) = a\,e^{-a(x - a)}$ for $x > a$, the exponential density with rate $a$ shifted to start at $a$.
 
-a. First draw standard normals and keep those above $a$. For $a = 4$ we have $P(X > 4) \approx 3.17 \times 10^{-5}$. How many normals does one sample cost?
-b. Now use the proposal $g(x) = a\,e^{-a(x - a)}$ for $x > a$, an exponential with rate $a$ shifted to start at $a$. Show that $f(x)/g(x)$ is largest at $x = a$, find the smallest valid constant $M$, and show that a proposal at $x$ is accepted with probability $e^{-(x - a)^2/2}$.
-c. Use @exr-rej-unnormalized (b) to write the acceptance probability $q$ in terms of $a$ and $P(X > a)$. Evaluate it for $a = 4$.
-d. Expand $\log f(x) = -x^2/2$ about $x = a$. What is the envelope $M g$, in terms of this expansion? Why does it fit so well?
+a. Show that $f(x) \le M g(x)$ for $x > a$, where $M = e^{-a^2/2}/a$, and that a proposal at $x$ is accepted with probability $e^{-(x - a)^2/2}$.
+b. Use @exr-rej-unnormalized (b) to write the acceptance probability $q$ in terms of $a$ and $P(X > a)$. Evaluate it for $a = 4$, where $P(X > 4) \approx 3.17 \times 10^{-5}$. What is the acceptance probability if we draw standard normals and keep those above 4?
+c. Find the tangent line to $\log f(x) = -x^2/2$ at $x = a$, and compare it with $\log\big(M g(x)\big)$.
 :::
 
-You should find that the first method needs about $31{,}600$ normals for each sample, whereas the exponential envelope accepts $94.7\%$ of its proposals. That is a factor of thirty thousand, gained by choosing a proposal that looks like the target! Notice that we never needed the constant $P(X > 4)$ to run either method. Robert [-@robert1995] finds the rate of the exponential that is best of all, which is slightly above $a$. Notice also what the envelope is in part (d): it is the exponential of the tangent line to $\log f$ at $a$. We will see this construction again in [the last section](#sec-rej-adaptive).
+So the envelope $M g$ is the exponential of the tangent line to $\log f$ at $a$. We will see this construction again in [the last section](#sec-rej-adaptive). The rate $a$ is not quite the best one: Robert [-@robert1995] shows that the best rate is slightly larger than $a$.
 
 
 ## Many dimensions {#sec-rej-dimension}
 
-Nothing in @def-rej-sampling requires $x$ to be a number. If $p$ and $g$ are densities on $\mathbb{R}^d$ with $p \le M g$, the algorithm and its analysis go through word for word, and the acceptance probability is still $1/M$. The trouble is the size of $M$.
+Nothing in @def-rej-sampling requires $x$ to be a number. If $p$ and $g$ are densities on $\mathbb{R}^d$ with $p \le M g$, the algorithm and its analysis stay the same, and the acceptance probability is still $1/M$. But how large is $M$?
 
 ::: {#exr-rej-product}
 ## A product target
@@ -759,10 +797,10 @@ b. Take the standard normal target in $d$ dimensions, and propose each coordinat
 c. Now take the proposal to be normal as well, but 10% too wide: each coordinate has standard deviation $\sigma = 1.1$, with the constant $M^*$ of @exr-rej-tails (c). How many proposals does one sample cost for $d = 10$ and for $d = 100$?
 :::
 
-You should find that the cost grows exponentially with the dimension. With Laplace coordinates a sample costs about 16 proposals in ten dimensions and about $8 \times 10^{11}$ in a hundred. Even the normal proposal, which has exactly the right shape and is only 10% too wide, needs about $14{,}000$ proposals per sample in a hundred dimensions. @fig-rej-dimension shows both acceptance rates falling along straight lines on a logarithmic scale.
+So the cost grows exponentially with the dimension, even for a normal proposal that is only 10% too wide. @fig-rej-dimension shows the acceptance rates of both proposals in up to 20 dimensions.
 
 ::: {.callout-important title="The curse of dimensionality, again"}
-A proposal that is slightly off in each coordinate is exponentially off in $d$ coordinates: the acceptance probability is $(M^*)^{-d}$.
+When the target and the proposal both have $d$ independent coordinates, the acceptance probability is $(M^*)^{-d}$, where $M^*$ is the constant for a single coordinate. Unless $M^* = 1$, it decreases exponentially with $d$.
 :::
 
 
@@ -811,13 +849,13 @@ dimSeries = {
 }
 ```
 
-Acceptance rates for a standard normal target in $d$ dimensions: $10{,}000$ proposals for each dot, and the lines $(M^*)^{-d}$.
+Acceptance rates for a standard normal target in $d$ dimensions, simulated (dots) and exact (lines).
 
 ::::
 
-We have seen this before. In [Estimating integrals](../estimating-integrals/#sec-int-ball) we tried to hit the unit ball with uniform points of the cube around it, and found that in twenty dimensions only one point in forty million lands in the ball. That was rejection sampling of a uniform point of the ball, with the cube as the region $B$! In both cases the region we can sample from is exponentially larger than the one we want.
+We have seen this before. In [Estimating integrals](../estimating-integrals/#sec-int-ball) we tried to hit the unit ball with uniform points of the cube around it, and found that in twenty dimensions only one point in forty million lands in the ball. That was rejection sampling of a uniform point of the ball, with the cube as the region $B$! In both cases the region we throw points into is exponentially larger than the one we want.
 
-So rejection sampling is a method for one dimension, or a few. In high dimensions it is hopeless to propose a whole new point and have it accepted. The way out is to give up independent samples: we keep the current sample and propose a small change to it, or change one coordinate at a time. This leads to [Markov chains](../markov-chains/), and to two methods that we will study later in the notes, [Gibbs sampling](../gibbs-sampling/) and [Metropolis-Hastings](../metropolis-hastings/).
+So rejection sampling is mostly a method for one dimension, or a few. In high dimensions nearly every proposal is rejected, unless the proposal density is extremely close to the target. The way out is to give up independent samples: instead of proposing a whole new point, we keep the current sample and propose a small change to it, or change one coordinate at a time. This leads to [Markov chains](../markov-chains/), and to two methods that we will study later in the notes, [Gibbs sampling](../gibbs-sampling/) and [Metropolis–Hastings](../metropolis-hastings/).
 
 
 ## Further reading: adaptive rejection sampling {#sec-rej-adaptive}
@@ -828,7 +866,7 @@ A density $p$ is called *log-concave* if $h(x) = \log p(x)$ is a concave functio
 $$
 h(x) \le \min_{j}\ \big[\,h(x_j) + h'(x_j)\,(x - x_j)\,\big].
 $$
-Taking exponentials turns this into an envelope for $p$ made of pieces of exponential functions. We can sample from it exactly: we first choose a piece, with probability proportional to the area under it, and then sample from an exponential density restricted to an interval by the inverse transform. Neither a constant $M$ nor the normalizing constant of $p$ is needed.
+Taking exponentials turns this into an envelope for $p$ made of pieces of exponential functions. If the first line has positive slope and the last one has negative slope, the area under this envelope is finite, and we can sample from it exactly: we first choose a piece, with probability proportional to the area under it, and then sample from an exponential density restricted to an interval by the inverse transform. We do not need to know the normalizing constant of $p$.
 
 ::: {#exr-rej-tangent}
 ## Two tangent lines
@@ -836,12 +874,12 @@ Let $f(x) = e^{-x^2/2}$, the standard normal density without its constant, and $
 
 a. Find the tangent line to $h$ at a point $x_0$.
 b. Take the two tangent lines at $x_0 = -1$ and $x_0 = 1$. Write the envelope they give as a single formula, and find the area under it.
-c. Find the acceptance probability of this envelope. Where have you seen this envelope before?
+c. Find the acceptance probability of this envelope, and compare the envelope with the best one in @exr-rej-laplace.
 :::
 
-You should find the envelope $e^{1/2 - |x|}$, which is the best Laplace envelope of @exr-rej-laplace. So the calculus we did there by hand amounts to drawing two tangent lines.
+So the tangent lines at $\pm 1$ give us the best Laplace envelope again, up to the constant factor $\sqrt{2\pi}$ that we left out of $f$.
 
-The adaptive part is what happens after a rejection. When a proposal $x$ is rejected, we have already computed $h(x)$, and the rejection tells us that the envelope is loose near $x$. So we add $x$ to the list of points and draw one more tangent line there. The envelope tightens exactly where it was wasting proposals, and the next rejection becomes less likely. Each proposal is still accepted with probability $f(x)$ divided by the envelope in use at that moment, so the samples remain exact. @fig-rej-adaptive follows one run for the standard normal, starting from the two tangent lines of @exr-rej-tangent. Move the slider to add the rejected points one at a time.
+The adaptive part is what happens after a rejection. When a proposal $x$ is rejected, we have already computed $h(x)$, and the rejection tells us that the envelope is loose near $x$. So we add $x$ to the list of points and draw one more tangent line there. The envelope then touches the graph at $x$, and the next rejection becomes less likely. Each proposal is still accepted with probability $f(x)$ divided by the envelope in use at that moment, so the samples remain exact. @fig-rej-adaptive follows one run for the standard normal, starting from the two tangent lines of @exr-rej-tangent. Move the slider to add the rejected points one at a time.
 
 <div class="ojs-panel ojs-grid">
 
@@ -933,19 +971,19 @@ Adaptive rejection sampling of a standard normal.
 
 ::::
 
-After a dozen rejections the envelope accepts almost 99% of its proposals. In this run the first thousand samples cost only 16 rejections in all, where the fixed Laplace envelope would have rejected about 315 proposals. Gilks and Wild designed the method for [Gibbs sampling](../gibbs-sampling/), where every step asks for a single sample from a new density, and there is no time to design an envelope for each one.
+In this run the first thousand samples cost only 16 rejections in all. The fixed Laplace envelope would have rejected about 315 proposals on average. Gilks and Wild designed the method for [Gibbs sampling](../gibbs-sampling/), where every step asks for a single sample from a new density, and we cannot design an envelope by hand for each one.
 
 
 ## Summary
 
-- In [Points under a graph](#sec-rej-graph) we saw that the $x$-coordinate of a uniform point under the graph of a density $p$ has density $p$, and that uniform points stay uniform when we discard those outside a region. Together these two facts are the whole method.
-- In [Rejection from a box](#sec-rej-box) we threw uniform points into a box around the graph. The acceptance probability is the ratio of the two areas, and the number of proposals per sample is geometric with mean $c\,(b-a)$. A box that is [too short](#sec-rej-short) returns samples from the wrong density without any warning, except for an acceptance rate that is too low.
-- In [A better envelope](#sec-rej-envelope) we replaced the box by the region under $M g$, for a proposal density $g$ that we can sample from. A sample costs $M = \sup p/g$ proposals, and what matters is [this number times the cost of a proposal](#sec-rej-cost). The best Laplace envelope gave us [a normal from two exponentials](#sec-rej-normal), and we saw that the [tails](#sec-rej-tails) of the proposal must be at least as heavy as those of the target.
-- In [Unknown normalizing constants](#sec-rej-constant) we saw that rejection sampling never uses the constant, and that its acceptance rate estimates it: the method is hit-or-miss integration that keeps its hits. [Conditioning on an event](#sec-rej-conditional) is the special case $M = 1$, and for a rare event a well-chosen envelope is tens of thousands of times cheaper.
-- In [Many dimensions](#sec-rej-dimension) we saw the acceptance probability fall like $(M^*)^{-d}$, which makes independent proposals hopeless in high dimensions.
-- In [Adaptive rejection sampling](#sec-rej-adaptive) we saw that for a log-concave density the envelope can be built from tangent lines, and tightened at every rejection.
+- In [Points under a graph](#sec-rej-graph) we saw that the $x$-coordinate of a uniform point under the graph of a density $p$ has density $p$, and that uniform points stay uniform when we discard those outside a region. Together these two facts give the whole method.
+- In [Rejection from a box](#sec-rej-box) we threw uniform points into a box around the graph. The acceptance probability is the ratio of the two areas, and a sample takes $c\,(b-a)$ proposals on average. A box that is [too short](#sec-rej-short) returns samples from the wrong density without any warning, except for an acceptance rate that is too low.
+- In [A better envelope](#sec-rej-envelope) we replaced the box by the region under $M g$, for a proposal density $g$ that we can sample from. A sample takes $M$ proposals on average, and what matters is [this number times the cost of a proposal](#sec-rej-cost). The best Laplace envelope gave us [a normal from two exponentials](#sec-rej-normal), and we saw that the [tails](#sec-rej-tails) of the proposal must be at least as heavy as those of the target.
+- In [Unknown normalizing constants](#sec-rej-constant) we saw that rejection sampling never uses the constant, and that its acceptance rate estimates it: it is the same experiment as hit-or-miss integration. Keeping the samples that satisfy a [condition](#sec-rej-conditional) is the special case $M = 1$, and for a rare event a well-chosen envelope accepts far more often.
+- In [Many dimensions](#sec-rej-dimension) we saw that for a product target and a product proposal the acceptance probability is $(M^*)^{-d}$, so that in high dimensions almost every proposal is rejected.
+- In [Adaptive rejection sampling](#sec-rej-adaptive) we saw that for a log-concave density the envelope can be built from tangent lines, and improved after every rejection.
 
-The way out of high dimensions that we pointed to, giving up the independence of the samples, has to wait for the chapters on [Markov chains](../markov-chains/). The next chapter, [Variance reduction](../variance-reduction/), returns to estimation and asks how to get more accuracy out of a fixed number of independent samples.
+We will return to high dimensions in the chapters on [Markov chains](../markov-chains/). The next chapter, [Variance reduction](../variance-reduction/), goes back to estimation and asks how to get more accuracy out of a fixed number of independent samples.
 
 
 ## References
