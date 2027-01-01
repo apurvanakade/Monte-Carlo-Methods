@@ -5,10 +5,6 @@ execute:
   echo: false
 ---
 
-::: {.callout-warning title="Under construction"}
-This chapter is being rewritten in a question-first format and is currently being reviewed.
-:::
-
 In the [last chapter](../discrete-distributions/) we turned a uniform number $U$ into a choice from a list, by cutting the interval $(0, 1)$ into pieces. Many of the quantities we want to simulate do not come from a list: a waiting time, a measurement error or the height of a person can be any number in an interval, and each single value has probability zero. There are no pieces to cut. How do we turn a uniform number into a sample from such a continuous distribution?
 
 For example, suppose we want to simulate the lifetime $X$ of a light bulb that lasts 1000 hours on average. Lifetimes like this are often modeled by the *exponential distribution*,
@@ -221,6 +217,14 @@ itTraceItems = [
 ]
 ```
 
+
+```{=html}
+<style>
+/* Lower than mathviz's top-right corner, so that the legend stays under the
+   CDF of every distribution: the triangular and the Cauchy rise slowly. */
+#it-app .ojs-legend-overlay.ojs-legend-top-right { top: calc(var(--vm-modebar-clearance) + 2rem); }
+</style>
+```
 
 <div class="vm-app" id="it-app">
 
@@ -500,7 +504,8 @@ c. Which angles put $P$ very far from $0$? Use this to explain why the Cauchy di
 {
   // A lamp at (0, 1) and its beams at equally spaced angles, each followed to
   // the point where it hits the x-axis. One beam is marked with its angle.
-  const xMax = 3.5
+  // A narrow column shows less of the axis, which leaves room for the angle.
+  const xMax = width < 480 ? 2 : 3.5
   const beams = []
   const hits = []
   for (let k = -7; k <= 7; k++) {
@@ -867,14 +872,15 @@ itBoxMuller = boxMullerSample(VM.sampling.seededRandom(2), 1500)
   let side = Math.min(width, 420)
   if (width >= 560) side = Math.floor((width - 16) / 2)
 
+  // The extra 10px at the top keep the y label clear of the highest tick.
   const square = Plot.plot(VM.plotting.plotOptions({
-    width: side, height: side, marginLeft: 40, marginBottom: 40,
+    width: side, height: side + 10, marginTop: 30, marginLeft: 40, marginBottom: 40,
     x: {domain: [0, 1], label: "U₁", labelAnchor: "center", ticks: [0, 0.25, 0.5, 0.75, 1], tickFormat: tick => String(tick)},
     y: {domain: [0, 1], label: "U₂", ticks: [0, 0.25, 0.5, 0.75, 1], tickFormat: tick => String(tick)},
     marks: [Plot.dot(points, {x: "u1", y: "u2", fill: "color", r: 1.5})]
   }))
   const plane = Plot.plot(VM.plotting.plotOptions({
-    width: side, height: side, marginLeft: 40, marginBottom: 40,
+    width: side, height: side + 10, marginTop: 30, marginLeft: 40, marginBottom: 40,
     x: {domain: [-4, 4], label: "X", labelAnchor: "center"},
     y: {domain: [-4, 4], label: "Y"},
     marks: [Plot.dot(points, {x: "x", y: "y", fill: "color", r: 1.5, clip: true})]
