@@ -1026,7 +1026,10 @@ viewof poisState = {
   function update(changes) {
     state = {...state, ...changes}
     root.value = state
-    playButton.querySelector("button").textContent = state.playing ? "Pause" : "Play"
+    const button = playButton.querySelector("button")
+    button.textContent = state.playing ? "Pause" : "Play"
+    // At the end of the stream, only "Start over" has something to do.
+    button.disabled = state.time >= poisEnd
     root.dispatchEvent(new Event("input"))
   }
 
@@ -1045,7 +1048,7 @@ viewof poisState = {
   playButton.addEventListener("input", event => {
     event.stopPropagation()
     cancelAnimationFrame(frame)
-    if (state.playing || state.time >= poisEnd) return update({playing: false})
+    if (state.playing) return update({playing: false})
     last = performance.now()
     update({playing: true})
     frame = requestAnimationFrame(step)
