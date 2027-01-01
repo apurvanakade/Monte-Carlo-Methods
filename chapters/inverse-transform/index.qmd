@@ -892,9 +892,14 @@ Uniform points $(U_1, U_2)$ of the square, and their images $(X, Y)$ under the B
 
 :::::
 
-So which of the two should we use? The Box–Muller transform turns two uniforms into two normal samples at the cost of a logarithm, a square root, a sine and a cosine. Inversion turns one uniform into one normal sample, so neither wastes any uniforms. The difference is that $\Phi^{-1}$ is an increasing function of a single uniform: a larger $u$ always gives a larger sample. This is what made [slices](#sec-it-slice) possible, and it is what the paired samples of @exr-it-flip rely on. The Box–Muller transform has no such order, so it cannot be restricted to $Z > 4$. Either way, once we have a standard normal sample $Z$, the sample $\mu + \sigma Z$ is normal with mean $\mu$ and variance $\sigma^2$.
+We now have two ways to get a standard normal sample $Z$. Either one gives a normal sample with mean $\mu$ and variance $\sigma^2$, by computing
+$$
+\mu + \sigma Z.
+$$
 
-The last exercise of this section is an example where inversion is the better choice.
+Which of the two should we use? Both need one uniform for each normal sample, since Box–Muller turns two uniforms into two samples. The difference is that inversion is *increasing*: a larger $U$ always gives a larger $\Phi^{-1}(U)$. This is what lets us sample from a [slice](#sec-it-slice), by choosing $U$ from an interval. The Box–Muller transform has no such order.
+
+So inversion is the better choice when we want samples from the tail.
 
 ::: {#exr-it-normal-tail}
 ## The tail of the normal distribution
@@ -902,7 +907,6 @@ Let $Z$ be standard normal with CDF $\Phi$, for which $1 - \Phi(4) \approx 3.17 
 
 a. Suppose we sample $Z$ over and over until we see one with $Z > 4$. How many samples does this take on average?
 b. Use @exr-it-slice (b) to write a formula that turns a single uniform $V$ on $(0, 1)$ into a sample of $Z$ conditioned on $Z > 4$.
-c. Which value of $V$ gives the median of $Z$ conditioned on $Z > 4$? Write the median in terms of $\Phi$ and $\Phi^{-1}$.
 :::
 
 
