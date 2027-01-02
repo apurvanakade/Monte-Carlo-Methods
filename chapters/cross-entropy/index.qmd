@@ -753,7 +753,7 @@ For a level $\gamma$ just below $\gamma^*$, the event $\{S(X) \ge \gamma\}$ is r
 $$
 v_t = \operatorname*{argmax}_{v}\; \sum_{i\,:\,S(X_i) \ge \gamma_t} \log f(X_i; v).
 $$
-This is maximum likelihood estimation with the elite samples as the data.
+This is maximum likelihood estimation with the elite samples as the data, which is a [sample average approximation](../stochastic-optimization/#def-so-saa) with the elite samples as the sample.
 
 ::: {#exr-ce-mle}
 ## The fit for a normal family
@@ -1199,7 +1199,7 @@ The failed runs of the figure did not run out of time. Their sampling density co
 
 ## Premature convergence {#sec-ce-premature}
 
-Each iteration of @def-ce-optimization does two things to the sampling density: it moves the mean towards better scores, and it shrinks the standard deviation, because the elite samples are a part of the sample and so are less spread out than the whole. If the standard deviation shrinks too fast compared with the distance that the mean still has to travel, then the method stops before it arrives. To see how fast the shrinking is, let us take the score away altogether.
+Each iteration of @def-ce-optimization does two things to the sampling density: it moves the mean towards better scores, and it shrinks the standard deviation, because the elite samples are a part of the sample and so are less spread out than the whole. If the standard deviation shrinks too fast compared with the distance that the mean still has to travel, then the method stops before it arrives. This is the counterpart of [cooling too fast](../simulated-annealing/#exr-sa-never) in simulated annealing: there the temperature fell before the chain had left a local minimum, and here the standard deviation falls before the mean has reached the maximum. To see how fast the shrinking is, let us take the score away altogether.
 
 ### A constant score {#sec-ce-flat}
 
@@ -1427,7 +1427,7 @@ f(x) = \sum_{j=1}^{5}\big(x_j^2 - 10\cos(2\pi x_j) + 10\big),
 $$
 a bowl covered with ripples. Its minimum is $f(0) = 0$, and there is a local minimum near every point with whole-number coordinates, with a cost of about the squared distance of that point from the origin. We start both methods from the point $(3, \ldots, 3)$, and we count a run as a success if the best point it has seen lies in the basin of the global minimum, that is, if every coordinate of that point is between $-\tfrac12$ and $\tfrac12$.
 
-The cross-entropy method uses a normal density with a mean and a standard deviation for each coordinate, starting from the means $3$ and the standard deviations $3$, with $\rho = 0.1$ and no smoothing, and it spends its evaluations on 30 iterations. Simulated annealing takes Metropolis steps with a normal proposal of standard deviation $1$, while the temperature falls geometrically from $3$ to $0.03$ over the run. We try it with two kinds of moves: one that changes all five coordinates at once, and one that changes a single coordinate, chosen at random. @fig-ce-compare shows the fraction of 40 runs that succeed.
+The cross-entropy method uses a normal density with a mean and a standard deviation for each coordinate, starting from the means $3$ and the standard deviations $3$, with $\rho = 0.1$ and no smoothing, and it spends its evaluations on 30 iterations. Simulated annealing takes Metropolis steps with a normal proposal of standard deviation $1$, while the temperature falls [geometrically](../simulated-annealing/#sec-sa-geometric) from $3$ to $0.03$ over the run. We try it with two kinds of moves: one that changes all five coordinates at once, and one that changes a single coordinate, chosen at random. @fig-ce-compare shows the fraction of 40 runs that succeed.
 
 ```{ojs}
 //| output: false

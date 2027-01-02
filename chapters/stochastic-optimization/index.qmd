@@ -416,7 +416,7 @@ b. Start from any number $\theta_1$ and let $\theta_{n+1} = \theta_n - \frac1n\,
 c. What is the variance of $\theta_{n+1}$? Compare it with @eq-so-saa-variance for the minimizer of the sample average of $F$ over $n$ samples.
 :::
 
-Look at what each step of (b) does. It takes the current guess $\theta_n$ and one new sample $\xi_n$, computes the derivative of $F(\cdot, \xi_n)$ at $\theta_n$, and moves $\theta_n$ a little in the direction in which $F(\cdot, \xi_n)$ decreases. The steps get shorter as we go. Robbins and Monro proposed to do exactly this for a general problem [@robbins1951].
+Look at what each step of (b) does. It takes the current guess $\theta_n$ and one new sample $\xi_n$, computes the derivative of $F(\cdot, \xi_n)$ at $\theta_n$, and moves $\theta_n$ a little in the direction in which $F(\cdot, \xi_n)$ decreases. The steps get shorter as we go. We have seen this running average before, as [a Kalman filter for an object that does not move](../kalman-filters/#exr-kf-static), whose gain after $n$ readings is $1/n$. Robbins and Monro proposed to do exactly this for a general problem [@robbins1951].
 
 ::: {#def-so-sgd}
 ## Stochastic approximation
@@ -426,7 +426,7 @@ $$
 $$
 :::
 
-This is the *Robbins–Monro* method of *stochastic approximation*. The usual gradient sample is the derivative of $F$ itself, $g(\theta, \xi) = \frac{\partial F}{\partial\theta}(\theta, \xi)$, as in @exr-so-mean. In machine learning, $\theta$ holds the weights of a model, $\xi$ is a data point picked at random, and the method is called *stochastic gradient descent* [@bottou2018]. In several dimensions nothing changes except that $g$ is a vector.
+This is the *Robbins–Monro* method of *stochastic approximation*. The usual gradient sample is the derivative of $F$ itself, $g(\theta, \xi) = \frac{\partial F}{\partial\theta}(\theta, \xi)$, as in @exr-so-mean. In machine learning, $\theta$ holds the weights of a model, $\xi$ is a data point picked at random, and the method is called *stochastic gradient descent* [@bottou2018]. In several dimensions nothing changes except that $g$ is a vector. We have already used the method once: the [step-size adaptation of the No-U-Turn Sampler](../no-u-turn/#sec-nuts-stepsize) is a recursion of this kind, which looks for the step size at which a noisy acceptance statistic has a given mean.
 
 If there were no noise, so that $g(\theta, \xi) = f'(\theta)$, this would be the gradient descent method of numerical optimization, and a constant step would do. With noise, a single step can just as well go the wrong way. The method relies on the following idea.
 
@@ -693,7 +693,7 @@ So with a constant step the error first falls geometrically and then stops falli
 $$
 b_\infty = \frac{a\,\sigma^2}{\mu\,(2 - a\mu)} \approx \frac{a\,\sigma^2}{2\mu} \quad\text{for small } a .
 $$ {#eq-so-floor}
-@fig-so-constant shows this for the newsstand with three constant steps, together with the levels $\sqrt{b_\infty}$ that the quadratic model predicts.
+A [Kalman filter with a fixed gain](../kalman-filters/#exr-kf-fixed) is an iteration of exactly this kind, for the cost $\tfrac12(\theta - y)^2$ of a reading $y$, and its error settled to a level in the same way. There the state really moves, so a constant step is what we want. @fig-so-constant shows this for the newsstand with three constant steps, together with the levels $\sqrt{b_\infty}$ that the quadratic model predicts.
 
 ```{ojs}
 //| output: false

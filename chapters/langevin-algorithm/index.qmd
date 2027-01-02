@@ -633,7 +633,7 @@ This is the *Metropolis-adjusted Langevin algorithm*, or MALA [@besag1994; @robe
 
 ::: {#rem-mala-hmc .remark}
 ## One leapfrog step
-We have met this chain before. [Hamiltonian Monte Carlo](../hamiltonian-monte-carlo/) with a single leapfrog step of size $\varepsilon$ draws a momentum $v \sim \mathcal{N}(0, I)$ and proposes $x - \tfrac{\varepsilon^2}{2}\,\nabla U(x) + \varepsilon\,v$, which is the Langevin proposal with $h = \varepsilon^2$, and its accept step is the one of @def-mala. So the Langevin equation explains why that one-step sampler works: it is a discretization of an equation whose stationary density is $p$, corrected by an accept step.
+We have met this chain before. [Hamiltonian Monte Carlo](../hamiltonian-monte-carlo/#exr-hmc-mala) with a single leapfrog step of size $\varepsilon$ draws a momentum $v \sim \mathcal{N}(0, I)$ and proposes $x - \tfrac{\varepsilon^2}{2}\,\nabla U(x) + \varepsilon\,v$, which is the Langevin proposal with $h = \varepsilon^2$, and its accept step is the one of @def-mala. So the Langevin equation explains why that one-step sampler works: it is a discretization of an equation whose stationary density is $p$, corrected by an accept step.
 :::
 
 ::: {.callout-important title="Propose with the gradient, correct by accepting"}
@@ -1155,7 +1155,7 @@ For the standard normal $K = \tfrac14$, and the theorem agrees with our calculat
 For a product target in $d$ dimensions, MALA tuned to accept about $57\%$ of its proposals needs a number of steps proportional to $d^{1/3}$ for each independent sample. Random-walk Metropolis needs a number proportional to $d$.
 :::
 
-Hamiltonian Monte Carlo goes one step further. With a step size $\varepsilon$ proportional to $d^{-1/4}$ and trajectories of a fixed length, it needs a number of gradient evaluations proportional to $d^{1/4}$ for each independent sample, and its best acceptance rate is $0.651$ [@beskos2013].
+[Hamiltonian Monte Carlo](../hamiltonian-monte-carlo/#sec-hmc-dimension) goes one step further. With a step size $\varepsilon$ proportional to $d^{-1/4}$ and trajectories of a fixed length, it needs a number of gradient evaluations proportional to $d^{1/4}$ for each independent sample, and its best acceptance rate is $0.651$ [@beskos2013]. In that chapter we also found the acceptance rate of this section by another route: with $h = \varepsilon^2$, the formula of @exr-mala-highdim (c) is the one of [One step, again](../hamiltonian-monte-carlo/#exr-hmc-one-step), which came from the energy error of a single leapfrog step.
 
 @fig-mala-dimension checks the two rates of the callout. For each dimension it runs the random walk with $\sigma = 2.38/\sqrt d$ and MALA with $h = 1.65^2\,d^{-1/3}$ on $\mathcal{N}(0, I_d)$, and plots the mean squared jump of a coordinate.
 
@@ -1241,7 +1241,7 @@ c. Take $h = 8s^2$ and $x = 5s$. Find $\mu(x)$, and evaluate $r(x, y)$ at $y = \
 d. The target *Correlated normal* of [the app](?mala_target=correlated&mala_h=0.8&mala_n=5000#mala-app) has variance $0.1$ across its ridge and $1.9$ along it, and the chain starts off the ridge. Open the app with this target, the Langevin proposal, $h = 0.8$ and $N = 5000$. What is the *Acceptance rate*? Switch to the random walk. Then find the largest effective sample size that each proposal can reach.
 :::
 
-So the step of MALA is limited by the *narrowest* direction of the target: it has to satisfy $h < 4s^2$ for the smallest variance $s^2$, or the drift overshoots. But the chain has to travel along the widest direction, and with a step that small this takes many steps. The random walk has no such hard limit. It can take a step that is far too large for the narrow direction and still have a fair share of its proposals accepted, and for the target of (d) this is enough to beat MALA.
+So the step of MALA is limited by the *narrowest* direction of the target: it has to satisfy $h < 4s^2$ for the smallest variance $s^2$, or the drift overshoots. With $h = \varepsilon^2$ this is the [stability limit](../hamiltonian-monte-carlo/#sec-hmc-step) $\varepsilon < 2s$ of the leapfrog method. But the chain has to travel along the widest direction, and with a step that small this takes many steps. The random walk has no such hard limit. It can take a step that is far too large for the narrow direction and still have a fair share of its proposals accepted, and for the target of (d) this is enough to beat MALA.
 
 For a normal target the limit on $h$ is the same everywhere. For the target $p(x) \propto e^{-x^4/4}$ of [Light tails](#sec-mala-ula-tails) the potential becomes steeper and steeper, so whatever the step size is, it is too large far enough out.
 
@@ -1341,7 +1341,7 @@ b. How many steps would it take if all the steps went in the same direction?
 c. Evaluate both numbers for $L = 1$ and $h = 0.01$.
 :::
 
-So a chain that remembered which way it was going could cross the target in far fewer steps. This is what the long trajectories of [Hamiltonian Monte Carlo](../hamiltonian-monte-carlo/) are for: the momentum is kept for $L$ leapfrog steps, and MALA is the case $L = 1$, in which it is thrown away after every step.
+So a chain that remembered which way it was going could cross the target in far fewer steps, as we found in [Crossing the valley](../hamiltonian-monte-carlo/#exr-hmc-diffusion). This is what the long trajectories of [Hamiltonian Monte Carlo](../hamiltonian-monte-carlo/#sec-hmc-length) are for: the momentum is kept for $L$ leapfrog steps, and MALA is the case $L = 1$, in which it is thrown away after every step.
 
 
 ## Summary
