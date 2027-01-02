@@ -118,10 +118,10 @@ For tours, a good choice is the following. Take the current tour and choose two 
     for (const label of labels) {
       marks.push(Plot.text([label], {x: "x", y: "y", text: "text", dy: label.dy, fill: chartColors.ink, fontSize: 15, fontStyle: "italic"}))
     }
-    marks.push(Plot.text([{x: 0.08, y: 1.04, text: title}], {x: "x", y: "y", text: "text", textAnchor: "start", fill: chartColors.muted, fontSize: 13}))
+    marks.push(Plot.text([{x: 0.5, y: 1.2, text: title}], {x: "x", y: "y", text: "text", fill: chartColors.muted, fontSize: 13}))
     return Plot.plot(VM.plotting.plotOptions({
-      width: panelWidth, height: Math.round(panelWidth * 0.8), margin: 8,
-      x: {axis: null, domain: [0, 1]}, y: {axis: null, domain: [0, 1.1]},
+      width: panelWidth, height: Math.round(panelWidth * 0.95), margin: 8,
+      x: {axis: null, domain: [0, 1]}, y: {axis: null, domain: [-0.12, 1.28]},
       marks
     }))
   }
@@ -214,7 +214,7 @@ saGreedy = greedyStudy(saFigureDistances, saCityCount, 500, VM.sampling.seededRa
   const median = (sorted[249] + sorted[250]) / 2
   return VM.ui.statRow([
     {label: "Shortest found", value: saGreedy.bestLength.toFixed(4), title: "the shortest of the 500 tours at which a search stopped"},
-    {label: "Searches ending there", value: `${atBest} of 500`},
+    {label: "Ended there", value: `${atBest} of 500`, title: "the number of searches that stopped at the shortest tour found"},
     {label: "Median length", value: median.toFixed(4), title: "the median of the 500 final lengths"},
     {label: "Different lengths", value: String(saGreedy.distinct), title: "the number of different final lengths among the 500 searches"}
   ])
@@ -232,7 +232,7 @@ The lengths at which 500 greedy searches stop, for 30 cities.
 @fig-sa-greedy shows the final lengths of 500 greedy searches on the same 30 cities, each from a new random tour.
 
 a. At least how many local minima does this set of tours have? Use the readout *Different lengths*.
-b. Estimate the probability that one greedy search ends at the *Shortest found* tour. If we repeat the search from new random tours until it does, how many searches do we need on average?
+b. Use the readout *Ended there* to estimate the probability that one greedy search ends at the *Shortest found* tour. If we repeat the search from new random tours until it does, how many searches do we need on average?
 c. A search in the figure computes about $1750$ changes in length before it stops. How many does the experiment in (b) cost on average? Compare with the number of tours in @exr-sa-count (b).
 :::
 
@@ -856,8 +856,8 @@ saLengthShow = new Set(saLengthTraces)
       marker: {color: chartColors.ink, size: 7}, hoverinfo: "skip"})
   }
   return saTourPlot(data, {
-    xaxis: {range: [-0.04, 1.04], zeroline: false, showgrid: false, showticklabels: false, ticks: "", constrain: "domain"},
-    yaxis: {range: [-0.04, 1.04], zeroline: false, showgrid: false, showticklabels: false, ticks: "", scaleanchor: "x", constrain: "domain"},
+    xaxis: {range: [-0.04, 1.04], zeroline: false, showgrid: false, showline: false, showticklabels: false, ticks: "", constrain: "domain"},
+    yaxis: {range: [-0.04, 1.04], zeroline: false, showgrid: false, showline: false, showticklabels: false, ticks: "", scaleanchor: "x", constrain: "domain"},
     margin: {t: 10, b: 10, l: 10, r: 10},
     hovermode: false,
     uirevision: "static",
@@ -982,7 +982,7 @@ c. Does @thm-sa-hajek say anything about the run in the app?
 
 ### Annealing against starting again {#sec-sa-budget}
 
-In @exr-sa-restarts we met a much simpler way to escape from a local minimum: start greedy search again from a new random tour, and keep the best tour found. Which of the two methods makes the better use of a given amount of work? We count the work in changes of length computed, one for each proposal of the annealing chain and one for each neighbor that greedy search examines. @fig-sa-budget gives both methods the same work, and plots the length of the shortest tour they find, divided by the shortest length found in the whole experiment. Annealing cools geometrically from $T_0 = 1/\sqrt n$ to $0.02/\sqrt n$ over the work it is given, because the distances between nearby cities shrink like $1/\sqrt n$ when $n$ cities share the unit square.
+In @exr-sa-restarts we met a much simpler way to escape from a local minimum: start greedy search again from a new random tour, and keep the best tour found. Which of the two methods makes the better use of a given amount of work? We count the work in changes of length computed, one for each proposal of the annealing chain and one for each neighbor that greedy search examines. @fig-sa-budget gives both methods the same work, and plots the length of the shortest tour they find, divided by the shortest length found in the whole experiment. Ratios above $1.5$ are cut off. Annealing cools geometrically from $T_0 = 1/\sqrt n$ to $0.02/\sqrt n$ over the work it is given, because the distances between nearby cities shrink like $1/\sqrt n$ when $n$ cities share the unit square.
 
 <div class="ojs-panel ojs-grid">
 
