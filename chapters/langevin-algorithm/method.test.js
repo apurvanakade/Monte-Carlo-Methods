@@ -265,8 +265,8 @@ test('planeTargets: gradients, contours and variances match the potentials', () 
       assert.equal(t.contour.xs[k * 182 + 181], null)
     }
   }
-  // The banana is x ~ N(0, 4), y | x ~ N((x² - 4)/4, 1): its potential is
-  // x²/8 + (y - (x² - 4)/4)²/2, and E[y] = (E[x²] - 4)/4 = 0.
+  // The banana is x ~ N(0, 4), y | x ~ N(-(x² - 4)/4, 1): its potential is
+  // x²/8 + (y + (x² - 4)/4)²/2, which at x = 2 is 1/2 + y²/2.
   const banana = plane.get('banana')
   assert.ok(Math.abs(banana.potential(2, 1.5) - (0.5 + 0.5 * 1.5 * 1.5)) < 1e-12)
   assert.equal(banana.varianceX, 4)
@@ -313,7 +313,7 @@ test('planeChain: MALA never moves from the tail of the correlated normal when h
   const t = planeTargets().get('correlated')
   const chain = planeChain(t, 0.8, 5000, true, seeded(1))
   assert.equal(chain.acceptedCount, 0)
-  assert.ok(Math.abs(chain.centers[1][0] - 7.5) < 1e-9 && Math.abs(chain.centers[1][1] + 7.5) < 1e-9)
+  assert.ok(Math.abs(chain.centers[1][0] + 7.5) < 1e-9 && Math.abs(chain.centers[1][1] - 7.5) < 1e-9)
   // The walk with the same noise moves.
   assert.ok(planeChain(t, 0.8, 5000, false, seeded(1)).acceptedCount > 1000)
 })

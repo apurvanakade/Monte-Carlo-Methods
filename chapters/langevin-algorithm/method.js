@@ -329,12 +329,14 @@ function contours(potential, toPoint) {
 //
 // "standard": two independent standard normals.
 // "correlated": a normal with unit variances and correlation 0.9.
-// "banana": x ~ N(0, 4) and, given x, y ~ N((x^2 - 4)/4, 1).
+// "banana": x ~ N(0, 4) and, given x, y ~ N(-(x^2 - 4)/4, 1).
+// The starting points are at the lower right or the right, clear of the
+// legend that floats over the chart's top-left corner.
 export function planeTargets() {
   const rho = 0.9
   const normal = (x, y) => (x * x - 2 * rho * x * y + y * y) / (2 * (1 - rho * rho))
   const banana = (x, y) => {
-    const r = y - 0.25 * (x * x - 4)
+    const r = y + 0.25 * (x * x - 4)
     return x * x / 8 + 0.5 * r * r
   }
   const round = (x, y) => 0.5 * (x * x + y * y)
@@ -343,7 +345,7 @@ export function planeTargets() {
       label: "Standard normal",
       potential: round,
       gradient: (x, y) => [x, y],
-      start: [-2.5, 2.5],
+      start: [2.5, -2.5],
       xRange: [-4, 4],
       yRange: [-4, 4],
       contour: contours(round, (u, v) => [u, v]),
@@ -353,7 +355,7 @@ export function planeTargets() {
       label: "Correlated normal",
       potential: normal,
       gradient: (x, y) => [(x - rho * y) / (1 - rho * rho), (y - rho * x) / (1 - rho * rho)],
-      start: [-2.5, 2.5],
+      start: [2.5, -2.5],
       xRange: [-4, 4],
       yRange: [-4, 4],
       contour: contours(normal, (u, v) => [u, v]),
@@ -363,15 +365,15 @@ export function planeTargets() {
       label: "Banana",
       potential: banana,
       gradient: (x, y) => {
-        const r = y - 0.25 * (x * x - 4)
-        return [x / 4 - 0.5 * x * r, r]
+        const r = y + 0.25 * (x * x - 4)
+        return [x / 4 + 0.5 * x * r, r]
       },
-      start: [4, -2.5],
+      start: [4, 2.5],
       xRange: [-7, 7],
-      yRange: [-4, 10],
-      // In the coordinates (u, v) = (x / 2, y - (x^2 - 4)/4) the potential is
+      yRange: [-10, 4],
+      // In the coordinates (u, v) = (x / 2, y + (x^2 - 4)/4) the potential is
       // (u^2 + v^2) / 2.
-      contour: contours(banana, (u, v) => [2 * u, v + u * u - 1]),
+      contour: contours(banana, (u, v) => [2 * u, v - u * u + 1]),
       varianceX: 4
     }]
   ])
@@ -453,7 +455,10 @@ export function planeView(chain, n) {
 // with the Hastings ratio) or "walk" (y = x + sqrt(h) Z). Returns the first
 // coordinate of every state, the acceptance rate, and the mean squared jump
 // of a coordinate per step, averaged over the d coordinates (a rejected
-// step jumps 0). Each step draws d normals, then one uniform.
+// step jumps 0). The jump is averaged before the accept test is drawn: each
+// step adds its acceptance probability min(1, r) times |y - x|^2, which has
+// the same mean as the jump actually made and less noise. Each step draws d
+// normals, then one uniform.
 //
 // For the Langevin proposal the Metropolis-Hastings ratio of this target is
 // exp(-(h/8)(|y|^2 - |x|^2)); for the walk it is exp(-(|y|^2 - |x|^2)/2).
@@ -481,8 +486,9 @@ export function normalChain(kind, d, n, h, rng) {
       normY += y[k] * y[k]
       dist2 += (y[k] - x[k]) * (y[k] - x[k])
     }
-    if (Math.log(rng()) < -power * (normY - normX)) {
-      jump2 += dist2
+    const logRatio = -power * (normY - normX)
+    jump2 += Math.exp(Math.min(0, logRatio)) * dist2
+    if (Math.log(rng()) < logRatio) {
       for (let k = 0; k < d; k++) x[k] = y[k]
       normX = normY
       accepted++
