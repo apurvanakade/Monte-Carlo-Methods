@@ -8,6 +8,7 @@ Instructions for writing or redoing a chapter of these notes. Read this whole fi
 - `chapters/estimating-integrals/` is the first chapter rewritten toward it, and the source of the procedure below.
 - `chapters/random-numbers/`, `chapters/discrete-distributions/`, `chapters/inverse-transform/`, `chapters/mixtures-poisson/` and `chapters/rao-blackwell/` are also rewritten and reviewed.
 - Rewritten and under review, each marked by an "Under construction" callout under its title: `probability-review`, `beta-distribution`, `rejection-sampling`, `variance-reduction`, `importance-sampling`, `bootstrap-method`, `stochastic-equations`, `markov-chains`, `metropolis-hastings`, `gibbs-sampling`, `ising-model`, `particle-filters`. Treat them as new-style; a review changes them in place, and the callout comes off once a page is reviewed.
+- Written from scratch by AI and not yet reviewed, each marked by an "Under construction" callout that says so: `langevin-algorithm`, `hamiltonian-monte-carlo`, `no-u-turn`, `kalman-filters`, `stochastic-optimization`, `simulated-annealing`, `cross-entropy`. Don't take them as examples of the style.
 - Not rewritten: the short introduction pages (`introduction`, `estimation-overview`, `sampling-overview`) and every page in `drafts/`.
 
 ## Readers

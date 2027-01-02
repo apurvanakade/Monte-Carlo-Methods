@@ -159,8 +159,8 @@ A chapter's non-interactive figures are OJS too, drawn from the same seeded simu
 ## Conventions
 
 - **A new page** is a folder `chapters/<slug>/index.qmd`, or `drafts/<slug>/` while `draft: true`.
-  - The slug is two lowercase hyphenated words taken from the title, no abbreviations (`metropolis-hastings`, `ising-model`, `estimating-pi`), or the title itself when it is one word (`introduction`).
-  - Add it to `website.sidebar` in `_quarto.yml` by hand. A `draft: true` page goes there as a comment, at its intended place: Quarto drops a listed draft from the sidebar but keeps the empty heading of a section that holds only drafts (Optimization).
+  - The slug is two lowercase hyphenated words taken from the title, no abbreviations (`metropolis-hastings`, `ising-model`, `estimating-pi`), or the title itself when it is one word (`introduction`). A method known by a three-word name keeps it (`hamiltonian-monte-carlo`).
+  - Add it to `website.sidebar` in `_quarto.yml` by hand. A `draft: true` page goes there as a comment, at its intended place: Quarto drops a listed draft from the sidebar but keeps the empty heading of a section that holds only drafts.
   - A static image sits in the folder of the page that shows it (`![](lava-lamps.jpg)`); there is no shared `images/`.
   - There are no old-URL redirects.
 - **Section links**: sections are unnumbered (`number-sections: false`), so link to one by its title, `[Title](#sec-id)` within a page or `[text](../<slug>/#sec-id)` across pages, never `@sec-`. Exercises, definitions and figures keep their numbers and `@exr-`/`@def-`/`@fig-` refs.
