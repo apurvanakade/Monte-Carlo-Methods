@@ -25,7 +25,7 @@ The values $e^{U_i}$ are spread out between $1$ and $e$, and this spread is what
 To make a Monte Carlo estimate more accurate without drawing more samples, replace the random variable we average by another one with the same mean and a smaller variance.
 :::
 
-Each method in this chapter builds such a random variable out of something we know about the problem: a symmetry, an integral we can already do, or a second system that behaves like the first. The methods are standard, and you can read more about them in @rubinstein2017 and @owen2013.
+Each method in this chapter builds such a random variable out of something we know about the problem: a symmetry, an integral we can already do, the sizes of the groups in a population, or a second system that behaves like the first. The methods are standard, and you can read more about them in @rubinstein2017 and @owen2013.
 
 
 ```{ojs}
@@ -41,7 +41,7 @@ chartColors = VM.plotting.colors(vmTheme)
 // The methods themselves live in method.js, where method.test.js checks them
 // against theory.
 import {integrands, integrandMoments, antitheticSample, antitheticEstimate, controls, controlSample, controlEstimate,
-  checkpoints, estimatorErrors, queueStudy, derivativeTheory, derivativeErrors} from "./method.js"
+  checkpoints, estimatorErrors, stratifiedErrors, queueStudy, derivativeTheory, derivativeErrors} from "./method.js"
 ```
 
 ```{ojs}
@@ -111,7 +111,7 @@ We will always compare two methods at equal cost, since a factor of 2 is no gain
 
 @exr-vr-factor (c) shows that we have already met our first variance reduction method: [conditioning](../estimating-integrals/#sec-int-compare) turned hit-or-miss into the sample mean. [The Rao-Blackwell theorem](../rao-blackwell/) explains why conditioning can never make an estimator worse.
 
-We will try the next two methods on the integral of the introduction,
+We will try the next three methods on the integral of the introduction,
 $$
 I = \int_0^1 e^x\,dx = \mathbb{E}\big[e^U\big] = e - 1,
 $$
@@ -788,6 +788,142 @@ Three estimators of $\int_0^1 e^x\,dx$: RMS error over 200 runs, with the middle
 The readouts under @fig-vr-three are ratios of RMS errors at $N = 10{,}000$ evaluations. They are close to the square roots of the variance reduction factors that you found in @exr-vr-anti-exp (b) and @exr-vr-control-exp (b), as they should be.
 
 
+## Stratified sampling {#sec-vr-stratified}
+
+Suppose we want the average height of the adults in some population. Half of them are women, with heights $N(164, 7^2)$ in centimeters, and half are men, with heights $N(177, 7^2)$. If we measure 100 adults chosen at random, we might get 50 women and 50 men, but we might also get 58 women and 42 men, and then our average is probably too low. This error has nothing to do with how much heights vary among women or among men. It comes only from the number of women in the sample, and we already know what fraction of the population they are! So why leave this number to chance? We met this idea briefly in [Other distributions](../other-distributions/#rem-od-stratified). Let us now see how much it gains, and how far we can push it.
+
+In general, suppose that the population is divided into $m$ groups, called *strata*, and that a random sample falls in stratum $i$ with a known probability $w_i$, where $w_1 + \cdots + w_m = 1$. Let $Y$ be the quantity we measure, and write $\ell_i$ and $\sigma_i^2$ for its mean and variance within stratum $i$. The mean that we want is then
+$$
+\ell = \mathbb{E}[Y] = \sum_{i=1}^m w_i\,\ell_i.
+$$
+We know the weights $w_i$ exactly, so only the $\ell_i$ have to be estimated.
+
+::: {#def-vr-stratified}
+## The stratified estimator
+Choose sample sizes $n_1, \ldots, n_m \ge 1$. For each $i$, let $\bar Y_i$ be the average of $n_i$ independent samples of $Y$ from stratum $i$, with the samples of different strata independent of each other. Estimate $\ell = \mathbb{E}[Y]$ by
+$$\hat\ell_{\,\text{S}} = \sum_{i=1}^m w_i\,\bar Y_i.$$
+:::
+
+We compare it with crude Monte Carlo, which averages $N = n_1 + \cdots + n_m$ independent samples from the whole population. The simplest choice is *proportional allocation*, $n_i = w_i N$, which gives every stratum its fair share of the samples. We suppose here that these numbers are integers.
+
+::: {#exr-vr-stratified}
+## Fixing the group sizes
+Stratum $i$ has probability $w_i$, and within it $Y$ has mean $\ell_i$ and variance $\sigma_i^2$. Let $\hat\ell_{\,\text{S}}$ be the stratified estimator of $\ell = \mathbb{E}[Y]$ (@def-vr-stratified) with $n_i$ samples from stratum $i$, and let $N = n_1 + \cdots + n_m$.
+
+a. Show that $\hat\ell_{\,\text{S}}$ is unbiased for every choice of the $n_i$, and that $\text{Var}(\hat\ell_{\,\text{S}}) = \sum_i w_i^2\sigma_i^2/n_i$.
+b. Show that with $n_i = w_i N$ the variance is $\frac1N\sum_i w_i\sigma_i^2$.
+c. Use the law of total variance to show that crude Monte Carlo with $N$ samples has variance $\frac1N\sum_i w_i\sigma_i^2 + \frac1N\sum_i w_i(\ell_i - \ell)^2$. When does proportional allocation gain nothing?
+d. For the heights, $w_1 = w_2 = \tfrac12$, $\ell_1 = 164$, $\ell_2 = 177$ and $\sigma_1 = \sigma_2 = 7$. Compute the standard error of both estimators for $N = 100$.
+:::
+
+So the variance of a random sample has two parts, one *within* the strata and one *between* them, and proportional allocation removes the second part completely.
+
+::: {.callout-important title="Don't leave to chance what you already know"}
+If the probabilities of the strata are known, fix the number of samples in each stratum. With proportional allocation, the stratified estimator is never worse than crude Monte Carlo with the same number of samples.
+:::
+
+But is the proportional split the best one? If $Y$ hardly varies within some stratum, a few samples are enough to find its mean there, and we could spend the others where $Y$ varies more.
+
+::: {#exr-vr-allocation}
+## The best split
+We have $N$ samples in total. Stratum $i$ has probability $w_i$ and standard deviation $\sigma_i > 0$, and the stratified estimator with $n_i$ samples from stratum $i$ has variance $\sum_i w_i^2\sigma_i^2/n_i$. Treat the $n_i$ as positive real numbers with $n_1 + \cdots + n_m = N$.
+
+a. Use the Cauchy-Schwarz inequality to show that
+$$\Big(\sum_i w_i\sigma_i\Big)^2 \le N\,\sum_i \frac{w_i^2\sigma_i^2}{n_i}.$$
+b. Conclude that the variance is smallest when $n_i$ is proportional to $w_i\sigma_i$, and find the smallest variance.
+c. For which $\sigma_i$ is this the same as proportional allocation?
+d. For the heights, with $w_1 = w_2 = \tfrac12$ and $\sigma_1 = \sigma_2 = 7$, suppose that we measure 10 women and 90 men. Is the standard error smaller or larger than with 100 adults chosen at random?
+:::
+
+This choice is called *Neyman allocation* [@neyman1934]. It can be very far from proportional.
+
+::: {#exr-vr-claims}
+## Small and large claims
+An insurance company wants to estimate its average claim. It knows that 90% of the claims are small, with mean 1 and standard deviation 1 (in thousands of dollars), and that 10% are large, with mean 20 and standard deviation 10. It can examine 1000 claims.
+
+a. How many small and how many large claims should it examine for the smallest variance?
+b. Compute the standard error for 1000 claims chosen at random, for the proportional split, and for the split in (a).
+c. Suppose we simply average all the claims examined in (a), without the weights $w_i$. What number does this average estimate?
+:::
+
+In practice we do not know the $\sigma_i$, and we estimate them from a small pilot sample of each stratum. If a separate pilot gives poor estimates, the estimator remains unbiased, since this holds for any fixed $n_i$, and we only lose some of the gain. But part (d) of @exr-vr-allocation shows that with a bad enough split we can even do worse than crude Monte Carlo. The proportional split does not need the $\sigma_i$, and it carries no such risk.
+
+### Strata for an integral {#sec-vr-strata}
+
+An integral does not come with groups, but we can make our own. Let us cut $[0, 1]$ into $m$ intervals of equal length. A uniform point falls in each of them with probability $w_i = 1/m$, and to sample from the $i$-th interval we only need to shift and scale a uniform number: if $U$ is uniform on $[0, 1]$, then $(i - 1 + U)/m$ is uniform on $\big[\frac{i-1}{m}, \frac im\big]$.
+
+On a short interval a smooth function is nearly constant, so the variance within each stratum is small. This suggests that we should make the intervals as short as possible. With $N$ points we can afford $N$ intervals, with one point in each, and the estimator becomes
+$$
+\hat I_N^{\,\text{S}} = \frac1N\sum_{i=1}^N f\Big(\frac{i - 1 + U_i}{N}\Big),
+$$
+where $U_1, \ldots, U_N$ are independent and uniform on $[0, 1]$.
+
+::: {#exr-vr-strata}
+## One point per interval
+Let $f$ have a continuous derivative on $[0, 1]$, and let $\hat I_N^{\,\text{S}} = \frac1N\sum_{i=1}^N f(X_i)$, where $X_1, \ldots, X_N$ are independent and $X_i$ is uniform on the $i$-th of $N$ intervals of length $1/N$.
+
+a. Let $x_i$ be the midpoint of the $i$-th interval. Use $f(X_i) \approx f(x_i) + f'(x_i)(X_i - x_i)$ to show that $\text{Var}(f(X_i)) \approx f'(x_i)^2/(12N^2)$.
+b. Conclude that for large $N$
+$$\text{Var}\big(\hat I_N^{\,\text{S}}\big) \approx \frac{1}{12N^3}\int_0^1 f'(x)^2\,dx.$$
+At what rate does the standard error fall?
+c. Take $f(x) = e^x$. How many evaluations of $e^x$ give a standard error of at most $0.001$? Compare with @exr-vr-control-exp (b).
+d. With one point in each interval we cannot compute a sample variance within an interval, so we cannot estimate the standard error from a single run. Suppose we use $N/2$ intervals with two points in each instead. By what factor does the standard error change?
+:::
+
+So the standard error falls like $N^{-3/2}$ and not like $N^{-1/2}$. Antithetic pairs and control variates only improved the constant, but here we have improved the rate! @fig-vr-strata compares this estimator with crude Monte Carlo and with the control variate $U$, at equal numbers of evaluations of $e^x$.
+
+```{ojs}
+//| output: false
+vrStrata = stratifiedErrors(VM.sampling.seededRandom(52), integrands.exp, vrCounts, 200)
+vrStrataSeries = [
+  {label: "Crude", color: chartColors.warn, kind: "band", points: vrThree.crude},
+  {label: "Control variate U", color: chartColors.ok, kind: "band", points: vrThree.control},
+  {label: "Stratified", color: chartColors.alt, kind: "band", points: vrStrata}
+]
+// The fitted order of convergence, from N = 100 on.
+function vrOrder(points) {
+  return VM.numerical.orderFromErrorsVsN(points, 0, "error", {from: 100}).order
+}
+```
+
+:::: {#fig-vr-strata}
+
+<div class="ojs-chart-block ojs-svg-block">
+
+```{ojs}
+VM.plotting.convergencePlot(Plot, {series: vrStrataSeries, width, height: 340,
+  references: [{label: "N⁻¹ᐟ²", order: 0.5, at: 0.5}, {label: "N⁻³ᐟ²", order: 1.5, at: 0.5}],
+  x: {domain: [10, 10000], label: "Evaluations of eˣ (N)"}, y: {domain: [1e-8, 1], label: "|estimate − (e − 1)|"}})
+```
+
+```{ojs}
+VM.ui.statRow([
+  {label: "Crude order", value: vrOrder(vrThree.crude).toFixed(2), title: "fitted order p of crude Monte Carlo: RMS error proportional to N^(-p), for N from 100"},
+  {label: "Control order", value: vrOrder(vrThree.control).toFixed(2), title: "fitted order p of the control-variate estimator with β*, for N from 100"},
+  {label: "Stratified order", value: vrOrder(vrStrata).toFixed(2), title: "fitted order p of the stratified estimator with one point in each of N intervals, for N from 100"}
+])
+```
+
+</div>
+
+Three estimators of $\int_0^1 e^x\,dx$: RMS error over 200 runs, with the middle 80% of runs.
+
+::::
+
+In one dimension the [midpoint rule](../estimating-integrals/#sec-int-grid) is better still for a smooth function, with an error of order $N^{-2}$ and no randomness at all. What happens in many dimensions? There we can cut each of the $d$ axes of the cube $[0, 1]^d$ into $m$ equal intervals, which gives $N = m^d$ small cubes, and choose one uniform point in each.
+
+::: {#exr-vr-strata-dimension}
+## Strata in many dimensions
+Let $f$ be a smooth function on $[0, 1]^d$. Cut the cube into $N = m^d$ small cubes of side $1/m$, and estimate $\int_{[0,1]^d} f(x)\,dx$ by the average of $f$ at $N$ independent points, one chosen uniformly from each small cube.
+
+a. Adapt @exr-vr-strata to show that the standard error falls like $N^{-1/2 - 1/d}$.
+b. The midpoint rule on the same small cubes has an error of order $N^{-2/d}$. For which $d$ does the stratified estimator have the better rate?
+c. What is the rate in (a) for $d = 20$? How many points does the smallest grid with $m = 2$ need?
+:::
+
+So the stratified estimator loses most of its advantage to [the curse of dimensionality](../estimating-integrals/#sec-int-curse), but its rate never falls below the $N^{-1/2}$ of crude Monte Carlo. When $d$ is large, we usually stratify only the one or two coordinates that matter most, and sample the others as before.
+
+
 ## Common random numbers {#sec-vr-crn}
 
 Very often we do not want one expectation but the *difference* of two. Is the new design better than the old one? How much does the answer change if we change a parameter? In such problems we want
@@ -1012,6 +1148,7 @@ The central-difference estimate of $g'(1)$ from $N = 1000$ samples: formula (lin
 - In [What a smaller variance buys](#sec-vr-efficiency) we saw that a sample with a variance $k$ times smaller is worth $k$ of the old samples, as long as it costs no more than they do.
 - In [Antithetic variates](#sec-vr-antithetic) we paired each point $U$ with its mirror image $1 - U$. This removes the odd part of the integrand completely. It never hurts when the integrand is monotone, but it can make things worse when it is not.
 - In [Control variates](#sec-vr-control) we corrected an average by using the known error of a second average. The best coefficient reduces the variance by a factor of $1/(1 - \rho^2)$. It is a [regression slope](#sec-vr-regression), and we can estimate it from the same samples at the price of a small bias.
+- In [Stratified sampling](#sec-vr-stratified) we fixed how many samples fall in each group of a population instead of leaving it to chance. With proportional counts this removes the variance between the groups, and with one point in each of $N$ intervals it improves the rate to $N^{-3/2}$ for a smooth integrand. In many dimensions most of this gain is lost.
 - In [Common random numbers](#sec-vr-crn) we estimated a difference by feeding both simulations the same random numbers. This works best when the two systems are nearly the same, and for a [derivative](#sec-vr-derivative) it even improves the rate.
 
 In all of these methods we draw the same kind of samples as before, and arrange for their errors to cancel. This does not help when almost every sample contributes exactly zero, as for [the ball in twenty dimensions](../estimating-integrals/#sec-int-ball). The next chapter, [Importance sampling](../importance-sampling/), moves the samples to where they matter.
