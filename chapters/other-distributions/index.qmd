@@ -17,13 +17,9 @@ $$
 $$
 We know how to sample each of these two distributions. But what about the height of an adult chosen at random from the whole population? To use inverse transform sampling we would first have to find the CDF $F$ of this height, which involves both groups, and then solve $F(x) = U$ numerically for every sample.
 
-There is another way. Some distributions describe the outcome of a random experiment, and an experiment is something we can run.
+But there is a much easier way, which is to imitate how the adult is chosen. We flip a fair coin to decide between the two groups, and then draw a height from the normal distribution of that group. We never need to know $F$.
 
-::: {.callout-important title="Simulate the experiment"}
-If a distribution is the outcome of a random experiment built from variables we can already sample, then running the experiment samples the distribution. Its CDF is not needed.
-:::
-
-In this chapter we use this principle first to sample mixtures of several distributions, like the heights above, and then to sample a family of distributions on the interval $[0, 1]$ that describes, among other things, what we know about the bias of a coin after flipping it.
+In this chapter we use this idea first to sample mixtures of several distributions, like the heights above, and then to sample a family of distributions on the interval $[0, 1]$ that describes, among other things, what we know about the bias of a coin after flipping it.
 
 
 ```{ojs}
@@ -117,7 +113,7 @@ function odPaused(input) {
 
 ## Mixtures {#sec-od-mixture}
 
-The height of a random adult is the outcome of an experiment with two steps. First we choose one of the two groups at random, by flipping a fair coin, and then we draw a height from the normal distribution of the group we chose. Nothing in this experiment depends on there being two groups, or on the distributions being normal.
+We sampled the height of a random adult in two steps: first we chose a group at random, and then we drew a height from the distribution of that group. Nothing in these two steps depends on there being two groups, or on the distributions being normal.
 
 ::: {#def-od-mixture}
 ## Mixture
@@ -474,7 +470,7 @@ The label of a mixture does not have to be discrete. For example, first draw a n
 
 ## The Beta distribution {#sec-od-beta}
 
-A mixture is the outcome of an experiment by definition. For other distributions we have to look for the experiment ourselves, and the rest of this chapter does this for one important family.
+The definition of a mixture tells us how to sample it. For other distributions we have to find a random experiment that produces them ourselves, and the rest of this chapter does this for one important family.
 
 Suppose that a coin has an unknown bias, the probability of heads, about which we know nothing in advance: every value in $[0, 1]$ is equally likely. We flip the coin 9 times and see 2 heads. What we now know about the bias is described by the density
 $$
