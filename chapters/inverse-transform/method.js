@@ -7,12 +7,12 @@
 // The methods behind chapters/inverse-transform/index.qmd: inverse transform
 // sampling (X = F^{-1}(U)) for a few continuous distributions, the generalized
 // inverse for a CDF with jumps and flat stretches, sampling from a slice of a
-// distribution, the normal quantile by Newton's method, the Box-Muller
-// transform. Imported by the page's OJS cells and
-// by method.test.js. Pure functions of numbers and a random source `rng` (a
-// function returning uniforms on [0, 1), e.g. from VM.sampling.seededRandom);
-// no DOM, no OJS. The normal CDF, quantile and density come from the library,
-// read as globalThis.VM when a function is called.
+// distribution, the normal quantile by Newton's method, and the Box-Muller
+// transform. Imported by the page's OJS cells and by method.test.js. Pure
+// functions of numbers and a random source `rng` (a function returning uniforms
+// on [0, 1), e.g. from VM.sampling.seededRandom); no DOM, no OJS. The normal
+// CDF, quantile and density come from the library, read as globalThis.VM when a
+// function is called.
 
 // A uniform on the open interval (0, 1): rng can return exactly 0, where a
 // quantile function may be infinite, so a 0 is drawn again.
