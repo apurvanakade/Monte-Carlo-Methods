@@ -708,7 +708,7 @@ We now run the chain. The app below makes 2000 transitions of the No-U-Turn Samp
 ```{ojs}
 //| output: false
 nutsRunMaxN = 2000
-nutsRunDefaults = ({seed: 1, n: 500, eps: 0.25, target: "Round normal"})
+nutsRunDefaults = ({seed: 3, n: 500, eps: 0.25, target: "Round normal"})
 
 nutsRunTraceOptions = ["Target contours", "Samples", "Current state"]
 nutsRunTraceColors = new Map([
@@ -852,7 +852,7 @@ viewof nutsRunN = {
   let essText = "—"
   if (Number.isFinite(ess)) essText = ess.toFixed(0)
   return VM.ui.statRow([
-    {label: "Leapfrog per sample", value: nutsRunView.stepsPerTransition.toFixed(1), title: "the average number of leapfrog steps, and so of gradients of U, per transition over the N samples"},
+    {label: "Steps per sample", value: nutsRunView.stepsPerTransition.toFixed(1), title: "the average number of leapfrog steps, and so of gradients of U, per transition over the N samples"},
     {label: "ESS of x", value: essText, title: "Effective sample size of the x coordinates: how many independent draws the N correlated samples are worth"},
     {label: "Variance of x", value: nutsRunView.x.variance.toFixed(3), title: "the variance of the x coordinates of the N samples"},
     {label: "Variance of y", value: nutsRunView.y.variance.toFixed(3), title: "the variance of the y coordinates of the N samples"}
@@ -880,7 +880,7 @@ The *Banana* target of the app is the density of a pair $(X, Y)$ with $X \sim N(
 
 a. Compute $\text{Var}(Y)$ for the *Banana* target. Recall that $\text{Var}(X^2) = 2$ for a standard normal $X$.
 b. Open [the app](?nutsrun_target=Banana&nutsrun_n=2000#nuts-run-app) with the target *Banana* and *Samples N* at $2000$. Do *Variance of x* and *Variance of y* agree with the exact values? Click *Run a new chain* a few times. By how much do they vary?
-c. The work of a sampler is counted in leapfrog steps, since each one needs a gradient of $U$. Set the target to *Round normal* and record *Leapfrog per sample* and *ESS of x* for *Step size ε* at $0.5$, $0.25$ and $0.125$. How does the number of leapfrog steps per effective sample change when $\varepsilon$ is halved? Explain it with the time that a trajectory needs to make a U-turn.
+c. The work of a sampler is counted in leapfrog steps, since each one needs a gradient of $U$. Set the target to *Round normal* and record *Steps per sample* and *ESS of x* for *Step size ε* at $0.5$, $0.25$ and $0.125$. How does the number of leapfrog steps per effective sample change when $\varepsilon$ is halved? Explain it with the time that a trajectory needs to make a U-turn.
 :::
 
 So the cost of a transition is not ours to set any more. It is the time to the U-turn divided by $\varepsilon$, rounded up to a power of two by the doubling.
@@ -1060,7 +1060,7 @@ This is a root-finding problem in which we can only observe the function with no
 $$
 \log \varepsilon_{m+1} = \log \varepsilon_m + \frac{c}{m}\,(\alpha_m - \delta),
 $$
-which raises the step size after a transition that accepted too easily and lowers it otherwise, by amounts that shrink over time. This is the stochastic approximation of Robbins and Monro [@robbins1951], which we study in the chapter on [stochastic optimization](../stochastic-optimization/). Its weakness here is the choice of the constant $c$ and the slow start that the shrinking steps cause. Hoffman and Gelman use a variant, based on the dual averaging method of Nesterov [@nesterov2009], that takes large steps early.
+which raises the step size after a transition that accepted too easily and lowers it otherwise, by amounts that shrink over time. This is the stochastic approximation of Robbins and Monro [@robbins1951], which we will study in a later chapter on [stochastic optimization](../stochastic-optimization/); here we only need the recursion itself. Its weakness here is the choice of the constant $c$ and the slow start that the shrinking steps cause. Hoffman and Gelman use a variant, based on the dual averaging method of Nesterov [@nesterov2009], that takes large steps early.
 
 ::: {#def-nuts-dual}
 ## Step-size adaptation by dual averaging
@@ -1141,7 +1141,7 @@ VM.ui.statRow([
   {label: "Final step size", value: nutsAdapt.eps.toFixed(3), title: `the averaged step size after 500 warm-up transitions, from the first step size ${nutsAdapt.eps0}`},
   {label: "Warm-up average", value: nutsAdapt.warmupAlpha.toFixed(3), title: "the average of the acceptance statistic α over the 500 warm-up transitions"},
   {label: "Average afterward", value: nutsAdapt.alpha.toFixed(3), title: "the average of the acceptance statistic α over 2000 transitions at the final step size"},
-  {label: "Leapfrog per sample", value: nutsAdapt.meanSteps.toFixed(1), title: "the average number of leapfrog steps per transition at the final step size"}
+  {label: "Steps per sample", value: nutsAdapt.meanSteps.toFixed(1), title: "the average number of leapfrog steps per transition at the final step size"}
 ])
 ```
 
@@ -1157,7 +1157,7 @@ The step sizes during a warm-up of 500 transitions on $N(0, I_{20})$, with $\del
 
 a. Compare *Warm-up average* with $\delta$. Which part of @exr-nuts-dual does it illustrate?
 b. *Average afterward* is measured at the single step size $\bar\varepsilon_M$, while the warm-up used many different step sizes. Is there a reason for the two averages to be exactly equal?
-c. In @exr-nuts-halfperiod (b) you found the time at which a trajectory for $N(0, I_d)$ makes its U-turn in high dimensions. How many leapfrog steps is that at *Final step size*? Compare with *Leapfrog per sample*.
+c. In @exr-nuts-halfperiod (b) you found the time at which a trajectory for $N(0, I_d)$ makes its U-turn in high dimensions. How many leapfrog steps is that at *Final step size*? Compare with *Steps per sample*.
 :::
 
 The adaptation must stop when the warm-up ends. While $\varepsilon$ changes from one transition to the next in response to the chain's own past, the chain is not a Markov chain with a fixed transition rule, and nothing that we have shown about its stationary distribution applies. So the samples of the warm-up are thrown away, as a [burn-in](../markov-chains/#sec-mc-burn-in), and the chain that we keep is run with the step size fixed at $\bar\varepsilon_M$.
@@ -1174,7 +1174,7 @@ With the step size adapted in the warm-up and the trajectory length set by the U
 - In [How well does it work?](#sec-nuts-efficiency) we counted effective samples per leapfrog step. The sampler lost a constant factor against Hamiltonian Monte Carlo with the best fixed $L$ on two normal targets, and its trajectory length followed the scale of the target without any tuning.
 - In [Choosing the step size](#sec-nuts-stepsize) we adapted $\varepsilon$ during a warm-up by dual averaging, which drives the average acceptance statistic to a target $\delta$, and then fixed it.
 
-All the samplers so far draw from one fixed distribution. The next chapter, [Kalman filters](../kalman-filters/), turns to a different problem: following a hidden process that changes in time, from noisy measurements of it.
+Everything in this chapter and the last needed the gradient of $U$. The next chapter, the [Ising model](../ising-model/), takes our chains to a model from physics whose states are grids of up and down arrows, where there is no gradient to follow and we return to the Gibbs sampler and the Metropolis algorithm.
 
 ## References
 
