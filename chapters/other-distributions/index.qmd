@@ -308,7 +308,7 @@ c. How many of the $5000$ samples do you expect from the first component? What i
 
 ::: {#rem-od-stratified .remark}
 ## Do we have to draw the label?
-Suppose that we want to estimate the mean height of the adults in the introduction from 100 samples. With random labels, the number of women among the 100 changes from run to run, and a run with too many women gives too small an estimate. But we already know that half of the adults are women, so we can draw the heights of exactly 50 women and 50 men instead. The estimate is still correct on average, and its variance loses the part between the components (@exr-od-mixture): the standard error falls from $\sqrt{(49 + 42.25)/100} \approx 0.96$ cm to $\sqrt{49/100} = 0.7$ cm.
+Suppose that we want to estimate the mean height of the adults in the introduction from 100 samples. With random labels, the number of women among the 100 changes from run to run, and a run with too many women probably gives too small an estimate. But we already know that half of the adults are women, so we can draw the heights of exactly 50 women and 50 men instead. The estimate is still correct on average, and its variance loses the part between the components (@exr-od-mixture): the standard error falls from $\sqrt{(49 + 42.25)/100} \approx 0.96$ cm to $\sqrt{49/100} = 0.7$ cm.
 
 This is called [*stratified sampling*](../variance-reduction/#sec-vr-stratified). As in [Estimating integrals](../estimating-integrals/#sec-int-compare), we reduce the variance by removing randomness that we do not need. It works for averages only: the 100 heights are no longer independent samples from the mixture, and to draw a single random adult we still need the label.
 :::
@@ -451,7 +451,7 @@ a. Suppose that every $c_i \ge 0$. Write $f$ as a mixture of $h_1, \ldots, h_m$.
 b. The function $6x - 6x^2$ is also a density on $[0, 1]$. What goes wrong if we use your formula from (a)?
 :::
 
-The density $6x - 6x^2$ needs a different experiment, which we will find in [Order statistics](#sec-od-order).
+The density $6x - 6x^2$ needs a different method, which we will find in [Order statistics](#sec-od-order).
 
 ::: {#rem-od-continuous .remark}
 ## Continuous labels
@@ -1034,7 +1034,7 @@ For other parameters, such as $\text{Beta}(0.3, 2.7)$, we would need to sample $
 ## Summary
 
 - In [Mixtures](#sec-od-mixture) we sampled in two steps, first a label and then its component. The variance of a mixture is the variance within the components plus the variance between them. A mixture of two components [can have a single bump](#sec-od-modes), and it is [not the distribution of a weighted sum](#sec-od-sum) of samples from the components.
-- In [Composition](#sec-od-composition) we chose the mixture ourselves, and sampled polynomial densities with nonnegative coefficients without solving any equation. The same density can have several exact samplers, which we compare by counting the uniforms they use.
+- In [Composition](#sec-od-composition) we chose the mixture ourselves, and sampled polynomial densities with nonnegative coefficients without solving any equation. The same density can have several exact samplers, and we choose the cheapest one, by counting the uniforms and the work that each needs.
 - In [The Beta distribution](#sec-od-beta) we turned to the distribution of the unknown bias of a coin. We saw that inverse transform sampling works for $\text{Beta}(a, 1)$, where it gives $U^{1/a}$, but for other positive integers $a$ and $b$ it usually asks us to solve a polynomial equation for every sample.
 - In [Order statistics](#sec-od-order) we found an experiment that samples it: the $a$-th smallest of $a + b - 1$ uniforms has the $\text{Beta}(a, b)$ distribution. The [gaps](#sec-od-spacings) between the sorted uniforms gave its mean with no integral. The sampler [costs](#sec-od-cost) $a + b - 1$ uniforms and a sort, and it only works for integer parameters.
 - In [Ratios of sums](#sec-od-gamma) we found a second experiment: a sum of exponentials is a Gamma random number, and the ratio $G_a/(G_a + G_b)$ has the $\text{Beta}(a, b)$ distribution. It needs no sorting, and with squared normals it also [works for half-integers](#sec-od-half). When $a + b$ is large we have to [add logarithms instead of multiplying uniforms](#rem-od-underflow), because the product is rounded to zero.
