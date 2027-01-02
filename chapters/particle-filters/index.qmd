@@ -9,15 +9,15 @@ execute:
 This chapter is being rewritten in a question-first format and is currently being reviewed.
 :::
 
-In the [last chapter](../stochastic-equations/) we simulated a random process that we could watch. In practice we often cannot watch it: all we have are measurements, which come with errors of their own. How do we find out where the process is?
+In the [last chapter](../kalman-filters/) we followed a hidden process through noisy measurements. For the random-walk model, in which an object takes a normal step every second and a sensor reports its position with a normal error, the Kalman filter gave us the distribution of the position exactly, as a mean and a variance that are updated by a few lines of arithmetic. At the end of that chapter we changed the sensor, and the exact computation broke down.
 
-For example, suppose that an object moves along a line, and let $X_t$ be its position in metres after $t$ seconds. It starts at $X_0 = 0$ and takes a random step every second, and after each step a sensor reports its position with a random error:
+For example, suppose that the object moves as before, $X_t = X_{t-1} + V_t$ with standard normal steps $V_t$, but that the sensor now measures the square of its position,
 $$
-X_t = X_{t-1} + V_t, \qquad Y_t = X_t + W_t.
+Y_t = \frac{X_t^2}{20} + W_t,
 $$
-Here $V_t$ and $W_t$ are independent standard normal random variables, so a typical step and a typical sensor error are both about a metre. After fifty readings $Y_1, \ldots, Y_{50}$, how well do we know where the object is *now*? The latest reading alone is off by about a metre. Averaging all fifty readings is not a good idea, because the old readings say where the object used to be. Is there a better way to combine them?
+with a standard normal error $W_t$. A reading of $y_t = 5$ says that the object is about $10$ meters from the origin, and it says nothing about the side. So what we know about the position is a distribution with two peaks, near $10$ and near $-10$. We saw in [A nonlinear sensor](../kalman-filters/#sec-kf-nonlinear) that no mean and variance can describe it, and that the extended and the ensemble Kalman filter, which update a mean and a covariance, cannot follow it. How do we compute with such a distribution, and how do we update it reading after reading?
 
-For this model the best guess can be computed exactly, and we will start with that computation. But if we change the model a little, for example if the sensor measures the square of the position, then the exact computation breaks down. In this chapter we build a Monte Carlo method that handles both models, the *particle filter*.
+In this chapter we build a Monte Carlo method that does this for any model of this kind, the *particle filter*. It represents the distribution by weighted samples. We will test it on the random-walk model, where the Kalman filter tells us the right answer, before we take it to the sensor above.
 
 
 ```{ojs}
@@ -110,11 +110,11 @@ A state-space model.
 
 :::
 
-The moving object of the introduction is the simplest example. We call it the *random-walk model*: the object starts at $X_0 = 0$, and for $t \ge 1$
+The simplest example is the [random-walk model](../kalman-filters/#sec-kf-filtering) of the last chapter: the object starts at $X_0 = 0$, and for $t \ge 1$
 $$
 X_t = X_{t-1} + V_t, \qquad Y_t = X_t + W_t,
 $$ {#eq-pf-walk}
-where the steps $V_t \sim \mathcal{N}(0, q)$ and the sensor errors $W_t \sim \mathcal{N}(0, r)$ are all independent. In the introduction we had $q = r = 1$.
+where the steps $V_t \sim \mathcal{N}(0, q)$ and the sensor errors $W_t \sim \mathcal{N}(0, r)$ are all independent.
 
 We would like to know the *filtering distribution*, which is the conditional distribution of the current state given every observation so far. We write its density as
 $$
@@ -159,71 +159,17 @@ So the old observations are never needed again, and filtering comes down to two 
 
 ## The Kalman filter {#sec-pf-kalman}
 
-For the random-walk model (@eq-pf-walk) we can. The reason is that the filtering distribution is normal at every step, and a normal distribution is described by just two numbers, its mean and its variance. The next exercise finds how these two numbers change when a new reading arrives.
+For the random-walk model (@eq-pf-walk) we can, and we did so in the [last chapter](../kalman-filters/#sec-kf-scalar). The filtering distribution is normal at every step, and a normal distribution is described by just two numbers, its mean and its variance. Recall how these two numbers change when a new reading arrives.
 
-::: {#exr-pf-kalman}
-## The Kalman filter
-In the random-walk model, $X_t = X_{t-1} + V_t$ and $Y_t = X_t + W_t$ with $V_t \sim \mathcal{N}(0, q)$ and $W_t \sim \mathcal{N}(0, r)$ all independent. Suppose that, given $y_{1:t-1}$, the state $X_{t-1}$ is $\mathcal{N}(m, P)$.
-
-a. *Predict.* Show that, given $y_{1:t-1}$, the state $X_t$ is $\mathcal{N}(m, P^-)$ with $P^- = P + q$.
-b. *Update.* Multiply the $\mathcal{N}(m, P^-)$ density by the likelihood $\exp\!\big(-(y_t - x)^2/2r\big)$ and complete the square in $x$, to show that given $y_{1:t}$ the state $X_t$ is normal with variance $P'$ and mean $m'$, where
+::: {#def-pf-kalman}
+## The Kalman filter for the random-walk model
+Suppose that, given $y_{1:t-1}$, the state $X_{t-1}$ is $\mathcal{N}(m, P)$. Then, given $y_{1:t}$, the state $X_t$ is $\mathcal{N}(m', P')$ with
 $$
-\frac{1}{P'} = \frac{1}{P^-} + \frac{1}{r}, \qquad m' = m + K\,(y_t - m), \qquad K = \frac{P^-}{P^- + r}.
+P^- = P + q, \qquad K = \frac{P^-}{P^- + r}, \qquad m' = m + K\,(y_t - m), \qquad P' = (1 - K)\,P^-.
 $$
 :::
 
-This recursion is the *Kalman filter* [@kalman1960]. The number $K$ is called the *Kalman gain*: the new mean moves from the old mean $m$ toward the reading $y_t$ by the fraction $K$ of the distance between them. Let us see what the formulas say.
-
-::: {#exr-pf-gain}
-## The Kalman gain
-Let $m'$, $P'$ and $K$ be the new mean, the new variance and the gain of @exr-pf-kalman (b), where $P^-$ is the variance of the prediction and $r$ is the variance of the sensor error.
-
-a. What is $m'$ in the limit $r \to 0$ of a perfect sensor? What is it in the limit $r \to \infty$ of a useless one?
-b. Show that $P' = K r = (1 - K)\,P^-$. Conclude that $P'$ is smaller than both $P^-$ and $r$.
-c. Which of the numbers $m'$, $P'$ and $K$ depend on the observations?
-:::
-
-So the variance $P'$ does not depend on the readings at all! This means that we can tell how accurate the filter will be before the sensor is even switched on, and so we can answer the question we started with.
-
-::: {#exr-pf-golden}
-## Where is the object now?
-Take $q = r = 1$ in the random-walk model, with $X_0 = 0$ known. Let $P_t$ be the variance of $X_t$ given $y_{1:t}$, so that $P_0 = 0$.
-
-a. Use @exr-pf-kalman to show that
-$$
-P_t = \frac{P_{t-1} + 1}{P_{t-1} + 2}.
-$$
-b. Compute $P_1, P_2, P_3$ and $P_4$ as fractions.
-c. Suppose that $P_t$ converges to a limit $P_\infty$. Find $P_\infty$ by solving $P = (P+1)/(P+2)$.
-d. After fifty readings, what is approximately the standard deviation of $X_{50}$ given all of them? Compare it with the standard deviation of the error of the last reading alone.
-:::
-
-The variances settle down after only a few readings, so fifty readings tell us hardly more about the present than five do.
-
-In (c) we had to suppose that the limit exists. To prove it, look again at the fractions in (b). Have you seen these numbers before?
-
-::: {#exr-pf-fibonacci}
-## A pattern in the fractions
-Let $P_t$ be the variances of @exr-pf-golden, so that $P_0 = 0$ and $P_t = (P_{t-1} + 1)/(P_{t-1} + 2)$. Let $F_0 = 0, F_1 = 1, F_2 = 1, F_3 = 2, \ldots$ be the Fibonacci numbers, with $F_{n+1} = F_n + F_{n-1}$.
-
-a. Show by induction that $P_t = F_{2t}/F_{2t+1}$.
-b. The ratios $F_{n+1}/F_n$ converge to the golden ratio $(1 + \sqrt 5)/2$. Use this to show that $P_t$ converges, and check that the limit is the $P_\infty$ you found in @exr-pf-golden (c).
-:::
-
-Once the variance has settled, so has the gain $K$, and the filter becomes very simple: $m_t = m_{t-1} + K\,(y_t - m_{t-1})$ with a constant $K$. What does it do with the old readings?
-
-::: {#exr-pf-forget}
-## The weight of an old reading
-Suppose the gain has settled to a constant $K$, so that the mean $m_t$ of the filter obeys
-$$
-m_t = (1 - K)\,m_{t-1} + K\,y_t.
-$$
-
-a. What weight does $m_t$ give to the reading $y_{t-k}$ from $k$ steps ago?
-b. Take $q = r = 1$, and find $K$ from @exr-pf-gain (b) and @exr-pf-golden (c). How many steps ago is the first reading whose weight is below $1\%$?
-:::
-
-So the filter is an average of the readings too, but one that forgets: the weight of a reading falls geometrically with its age. This is what the plain average of all fifty readings was missing. @fig-pf-kalman shows the filter at work.
+This recursion is the *Kalman filter* [@kalman1960]. We derived it in [Predict and update](../kalman-filters/#exr-kf-update): the predict step adds the variance $q$ of the step, and the update step multiplies the $\mathcal{N}(m, P^-)$ density of the prediction by the likelihood $\exp\!\big(-(y_t - x)^2/2r\big)$ and completes the square in $x$. We will use three more facts from that chapter. The variances do not depend on the readings. They [settle after a few readings](../kalman-filters/#exr-kf-steady) to a limit that we computed there for $q = r = 1$. And once the gain $K$ has settled, the mean of the filter is an average of the readings in which [the weight of a reading falls geometrically with its age](../kalman-filters/#exr-kf-memory): the filter forgets. @fig-pf-kalman shows the filter at work.
 
 :::: {#fig-pf-kalman}
 
@@ -262,7 +208,7 @@ The Kalman filter on the random-walk model with $q = r = 1$.
 
 ::::
 
-So is the filtering problem solved? Only for this model and others like it. The computation in @exr-pf-kalman worked because the dynamics were linear and the noise was normal, so that a normal density stayed normal under both predict and update. Suppose instead that the sensor measures the square of the position,
+So is the filtering problem solved? Only for this model and others like it. The computation behind @def-pf-kalman worked because the dynamics were linear and the noise was normal, so that a normal density stayed normal under both predict and update. Suppose instead that the sensor measures the square of the position, as in the introduction,
 $$
 Y_t = \frac{X_t^2}{20} + W_t.
 $$
@@ -1018,7 +964,7 @@ pfUrlSync = VM.ui.syncUrlParams({
 ## Watching the filter
 [The app](#pf-app) runs the bootstrap filter (@def-pf-bootstrap) for 50 steps on the random-walk model with step variance $q = 1$ and sensor variance $r$. *RMS to truth* is the typical distance from the particle mean to the true state, and *RMS to exact* is the typical distance from the particle mean to the mean of the Kalman filter.
 
-a. Leave $N = 500$, *Sensor error* $\sqrt r = 1$ and *Resample* on *When ESS < N/2*. Use @exr-pf-golden (d) to predict *RMS to truth*, and compare. How much does it change when you increase $N$ to 2000?
+a. Leave $N = 500$, *Sensor error* $\sqrt r = 1$ and *Resample* on *When ESS < N/2*. Use [the variance that the Kalman filter settles to](../kalman-filters/#exr-kf-steady) to predict *RMS to truth*, and compare. How much does it change when you increase $N$ to 2000?
 b. Open [the app](?pf_rs=never#pf-app) with *Resample* set to *Never*. What happens to the particles, to the effective sample size and to *RMS to exact*?
 c. Go back to *When ESS < N/2*. If the error of the filter falls like $N^{-1/2}$, what should be the ratio of *RMS to exact* at $N = 100$ to its value at $N = 2000$? Compare with the ratio in the app.
 :::
@@ -1045,7 +991,7 @@ $$
 $$
 :::
 
-This is proved in @crisan2002; see also @delmoral2004 and @chopin2020. In general the constant $C_t$ may grow with $t$. But for models that forget their past quickly enough, as the Kalman filter did in @exr-pf-forget, it can be bounded for all $t$ at once [@delmoral2004], so that the filter can run for as long as we like with a fixed number of particles. Compare this with the exponential growth of @exr-pf-collapse! @fig-pf-rate measures the error of the particle mean against the Kalman filter on the data of @fig-pf-kalman, with and without resampling, over 20 runs for each $N$. Here $\varphi(x) = x$ is not bounded, so the theorem does not apply directly, but the error of the bootstrap filter still falls at about the rate $N^{-1/2}$. Without resampling it falls much more slowly.
+This is proved in @crisan2002; see also @delmoral2004 and @chopin2020. In general the constant $C_t$ may grow with $t$. But for models that forget their past quickly enough, as the Kalman filter did in [The weight of an old reading](../kalman-filters/#exr-kf-memory), it can be bounded for all $t$ at once [@delmoral2004], so that the filter can run for as long as we like with a fixed number of particles. Compare this with the exponential growth of @exr-pf-collapse! @fig-pf-rate measures the error of the particle mean against the Kalman filter on the data of @fig-pf-kalman, with and without resampling, over 20 runs for each $N$. Here $\varphi(x) = x$ is not bounded, so the theorem does not apply directly, but the error of the bootstrap filter still falls at about the rate $N^{-1/2}$. Without resampling it falls much more slowly.
 
 ```{ojs}
 //| output: false
@@ -1228,7 +1174,7 @@ With this proposal [@doucet2000] the weight of particle $i$ is multiplied by $p(
 ## The optimal proposal for a random walk
 In the random-walk model, $X_t = X_{t-1} + V_t$ and $Y_t = X_t + W_t$ with $V_t \sim \mathcal{N}(0, q)$ and $W_t \sim \mathcal{N}(0, r)$. A particle sits at $X_{t-1} = x$, and the reading $y_t = y$ arrives.
 
-a. Use @exr-pf-kalman (b), with the $\mathcal{N}(x, q)$ distribution of $X_t$ given $X_{t-1} = x$ in place of the $\mathcal{N}(m, P^-)$ distribution, to show that the optimal proposal $q^\star$ (@def-pf-optimal) is normal with mean $\dfrac{r\,x + q\,y}{q + r}$ and variance $\dfrac{qr}{q + r}$.
+a. Use the update of @def-pf-kalman, with the $\mathcal{N}(x, q)$ distribution of $X_t$ given $X_{t-1} = x$ in place of the $\mathcal{N}(m, P^-)$ distribution, to show that the optimal proposal $q^\star$ (@def-pf-optimal) is normal with mean $\dfrac{r\,x + q\,y}{q + r}$ and variance $\dfrac{qr}{q + r}$.
 b. Where does the particle go when $r \to 0$?
 c. Show that the weight factor $p(y \mid x)$ is the $\mathcal{N}(x, q + r)$ density at $y$.
 :::
@@ -1311,19 +1257,19 @@ b. Take $\rho = 2/\sqrt 3$, the value for an observation exactly where the parti
 c. How many particles does it take to have an effective sample size of 100 after one observation at $d = 100$?
 :::
 
-So resampling removes the exponential cost in *time*, because it never lets more than a few factors accumulate. But it does nothing about the exponential cost in *dimension*, which is paid within a single step. In general, the number of particles a bootstrap filter needs grows exponentially with the number of independent observations that arrive at each step [@bengtsson2008]. So particle filters are a good choice for nonlinear models with a handful of state variables, while filtering in thousands of dimensions, as in weather forecasting, mostly relies on approximations of the Kalman filter.
+So resampling removes the exponential cost in *time*, because it never lets more than a few factors accumulate. But it does nothing about the exponential cost in *dimension*, which is paid within a single step. In general, the number of particles a bootstrap filter needs grows exponentially with the number of independent observations that arrive at each step [@bengtsson2008]. So particle filters are a good choice for nonlinear models with a handful of state variables, while filtering in thousands of dimensions, as in weather forecasting, mostly relies on approximations of the Kalman filter, such as the [ensemble Kalman filter](../kalman-filters/#sec-kf-ensemble).
 
 
 ## Summary
 
 - In [Filtering](#sec-pf-filtering) we set up the state-space model and saw that the filtering distribution is updated in two steps, predict and update, each of which is an integral.
-- In [The Kalman filter](#sec-pf-kalman) we computed both integrals exactly for the random-walk model. The variance of the best guess does not depend on the readings, and it settles to a limit after a few of them. With a nonlinear sensor the exact computation breaks down.
+- In [The Kalman filter](#sec-pf-kalman) we recalled the exact filter for the random-walk model, which the rest of the chapter uses as a test. With a nonlinear sensor the two integrals have no formula.
 - In [Importance sampling over paths](#sec-pf-sis) we weighted paths of the model by the likelihood of the readings, and measured a weighted sample by its [effective sample size](#sec-pf-ess) $1/\sum_i w_i^2$. Since the weights are [multiplied by a new factor](#sec-pf-degeneracy) at every step, the effective sample size falls geometrically in time.
 - In [Resampling](#sec-pf-resampling) we replaced the light particles by copies of the heavy ones. This adds noise to the present estimate, by Rao-Blackwellization run backwards, and it loses some of the particles even when the weights are equal. Systematic resampling keeps the number of offspring of each particle within one of its mean, and so loses none when the weights are equal.
 - In [The bootstrap filter](#sec-pf-bootstrap) we put move, reweight and resample together, tested the filter against the Kalman filter, stated the $N^{-1/2}$ rate as a theorem, and ran the filter on a [nonlinear model](#sec-pf-nonlinear) whose filtering distribution often has two peaks.
 - In [Where the bootstrap filter struggles](#sec-pf-limits) we saw that a precise sensor wastes particles unless the [proposal](#sec-pf-proposal) looks at the new reading, and that the cost of one observation grows like $\rho^d$ in [dimension](#sec-pf-dimension) $d$, which resampling does not change.
 
-This is the last chapter of these notes. The appendices, [Probability review](../probability-review/) and [The Rao-Blackwell theorem](../rao-blackwell/), collect the background that the chapters rely on.
+So far the goal of every simulation was to estimate something. The next chapter, [Stochastic optimization](../stochastic-optimization/), asks for the parameter that makes an expectation as small as possible.
 
 
 ## References
