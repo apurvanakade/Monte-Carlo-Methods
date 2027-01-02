@@ -285,8 +285,10 @@ export function sumImportance(rng, means, v, gamma, n) {
 // above the level, weighted by w. It stops when the level reaches gamma, or
 // after maxIterations. Then one more sample of n gives the estimate.
 //
-// steps[t] holds iteration t's sampling means v, scores, level and new means;
-// `final` holds the last sample's scores and the estimate.
+// steps[t] holds iteration t's sampling means v, scores, level and new means,
+// and `reached` says whether the level got to gamma. The other fields describe
+// the last sample: its sampling means v, its scores, and the estimate with its
+// stdError, hits and ess. `work` is the number of samples drawn in all.
 export function ceSum(rng, means, gamma, n, rho, options = {}) {
   const active = options.active ?? means.length
   const maxIterations = options.maxIterations ?? 40

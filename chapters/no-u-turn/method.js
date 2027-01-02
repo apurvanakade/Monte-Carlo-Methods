@@ -12,10 +12,13 @@
 //
 // The No-U-Turn Sampler here is the multinomial variant: the trajectory is
 // built by the doubling procedure of Hoffman & Gelman (2014), and the next
-// state is drawn from the whole trajectory with probabilities proportional
-// to exp(-H) (Betancourt 2017), instead of uniformly from the states under a
-// slice variable as in the original paper. The draw is exact multinomial
-// sampling, done while the tree is built.
+// state is chosen with the weights exp(-H) (Betancourt 2017), instead of
+// uniformly from the states under a slice variable as in the original paper.
+// The choice is made while the tree is built: by an exact draw inside each
+// new half, and by default by a Metropolis step between the trajectory so far
+// and the new half, which favors the new half. With options.select = "exact"
+// that step too is an exact draw, so the next state is a draw from the whole
+// trajectory with probabilities proportional to exp(-H).
 //
 // Imported by the page's OJS cells and by method.test.js. Functions of
 // numbers and a random source `rng` (a function returning uniforms on
@@ -598,10 +601,11 @@ export function potentialGrid(target, xRange, yRange, n) {
 }
 
 // What one recorded transition looks like once its first `shown` doublings
-// have been made: the states kept so far in time order (`path`), split into
-// those of earlier doublings (`older`) and of the newest one (`newest`), and
-// the states of a last doubling that was thrown away (`discarded`). Each is
-// a pair of coordinate arrays {xs, ys}.
+// have been made: every state built so far in time order (`path`), split into
+// those of earlier doublings (`older`), those of the newest one (`newest`),
+// and those of a last doubling that was thrown away (`discarded`). Each is a
+// pair of coordinate arrays {xs, ys}. `states` counts the states in `path`,
+// the discarded ones included.
 export function transitionView(step, shown) {
   const byTime = [...step.leaves].sort((a, b) => a.k - b.k)
   const path = {xs: [], ys: []}, older = {xs: [], ys: []}, newest = {xs: [], ys: []}, discarded = {xs: [], ys: []}
