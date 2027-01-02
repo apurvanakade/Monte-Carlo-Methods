@@ -4,14 +4,14 @@
  * Authors: Apurva Nakade
  */
 
-// The methods behind chapters/other-distributions/index.qmd: samplers that
-// run the random experiment a distribution comes from, instead of inverting
-// its CDF. Beta variables as order statistics of uniforms and as ratios of
-// gamma variables, mixtures of normals, and the composition method for a
-// polynomial density. Imported by the page's OJS cells and by method.test.js.
-// Pure functions of numbers and a random source `rng` (a function returning
-// uniforms on [0, 1), e.g. from VM.sampling.seededRandom); the library is
-// read only as globalThis.VM; no DOM, no OJS.
+// The methods behind chapters/mixtures-poisson/index.qmd: samplers that run
+// the random experiment a distribution comes from, instead of inverting its
+// CDF. Mixtures of normals, the composition method for a polynomial density,
+// and Poisson counts from exponential gaps, with Knuth's product. Imported by
+// the page's OJS cells and by method.test.js. Pure functions of numbers and a
+// random source `rng` (a function returning uniforms on [0, 1), e.g. from
+// VM.sampling.seededRandom); the library is read only as globalThis.VM; no
+// DOM, no OJS.
 
 // A uniform on (0, 1]: 1 - rng(), so that its logarithm is finite.
 function positiveUniform(rng) {
@@ -22,112 +22,6 @@ function positiveUniform(rng) {
 function standardNormal(rng) {
   const radius = Math.sqrt(-2 * Math.log(positiveUniform(rng)))
   return radius * Math.cos(2 * Math.PI * rng())
-}
-
-// ---------------------------------------------------------------------------
-// The Beta distribution
-
-// The mean a / (a + b) and variance a b / ((a + b)^2 (a + b + 1)) of Beta(a, b).
-export function betaMoments(a, b) {
-  const mean = a / (a + b)
-  const variance = a * b / ((a + b) * (a + b) * (a + b + 1))
-  return {mean, variance, sd: Math.sqrt(variance)}
-}
-
-// The CDF of Beta(a, b) for integers a, b as a binomial tail: with
-// n = a + b - 1, the probability that at least a of n uniforms are below x.
-export function betaCdfBinomial(x, a, b) {
-  const VM = globalThis.VM
-  const n = a + b - 1
-  let sum = 0
-  for (let i = a; i <= n; i++) sum += VM.distributions.binomialPmf(i, n, x)
-  return sum
-}
-
-// One experiment: n = a + b - 1 uniforms, sorted. Its a-th smallest,
-// sorted[a - 1], is a Beta(a, b) sample (a, b positive integers).
-export function sortedUniforms(rng, n) {
-  const us = []
-  for (let i = 0; i < n; i++) us.push(rng())
-  us.sort((x, y) => x - y)
-  return us
-}
-
-// `count` Beta(a, b) samples by order statistics, for positive integers a, b:
-// each is the a-th smallest of a + b - 1 fresh uniforms. `first` is the first
-// experiment's uniforms, sorted, for drawing.
-export function orderStatisticSamples(rng, a, b, count) {
-  const n = a + b - 1
-  const samples = []
-  let first = []
-  for (let i = 0; i < count; i++) {
-    const us = sortedUniforms(rng, n)
-    if (i === 0) first = us
-    samples.push(us[a - 1])
-  }
-  return {samples, first, uniformsPerSample: n}
-}
-
-// One Beta(a, b) sample as a ratio of gamma variables, for positive integers
-// a, b, from a + b uniforms: G_a / (G_a + G_b) with G_a = -ln(U_1 ... U_a).
-// Computed twice from the same uniforms:
-//   product: ln(U_1 ... U_a) / ln(U_1 ... U_{a+b}), two logarithms. The long
-//            product underflows to 0 once a + b is in the hundreds, and the
-//            ratio is then 0 (or NaN when the short product is 0 too);
-//   logSum:  the same ratio with each logarithm taken before adding, a + b
-//            logarithms, which cannot underflow.
-export function gammaRatioPair(rng, a, b) {
-  let product = 1
-  let logSum = 0
-  for (let i = 0; i < a; i++) {
-    const u = positiveUniform(rng)
-    product *= u
-    logSum += Math.log(u)
-  }
-  const topProduct = product
-  const topLogSum = logSum
-  for (let i = 0; i < b; i++) {
-    const u = positiveUniform(rng)
-    product *= u
-    logSum += Math.log(u)
-  }
-  return {product: Math.log(topProduct) / Math.log(product), logSum: topLogSum / logSum}
-}
-
-// `count` gamma-ratio samples of Beta(a, b) by both formulas of
-// gammaRatioPair. `broken` counts the product-formula samples that are 0 or
-// not a number, which a Beta variable never is.
-export function gammaRatioSamples(rng, a, b, count) {
-  const product = [], logSum = []
-  let broken = 0
-  for (let i = 0; i < count; i++) {
-    const pair = gammaRatioPair(rng, a, b)
-    product.push(pair.product)
-    logSum.push(pair.logSum)
-    if (!(pair.product > 0)) broken++
-  }
-  return {product, logSum, broken, uniformsPerSample: a + b}
-}
-
-// `count` Beta(a, b) samples for half-integer parameters a = twoA / 2 and
-// b = twoB / 2: G_a / (G_a + G_b), where G_a is a sum of twoA independent
-// Z^2 / 2, Z standard normal, each of which is Gamma(1/2).
-export function halfIntegerBetaSamples(rng, twoA, twoB, count) {
-  const samples = []
-  for (let i = 0; i < count; i++) {
-    let top = 0
-    for (let j = 0; j < twoA; j++) {
-      const z = standardNormal(rng)
-      top += z * z / 2
-    }
-    let rest = 0
-    for (let j = 0; j < twoB; j++) {
-      const z = standardNormal(rng)
-      rest += z * z / 2
-    }
-    samples.push(top / (top + rest))
-  }
-  return samples
 }
 
 // ---------------------------------------------------------------------------
@@ -252,6 +146,120 @@ export function compositionSample(rng, coeffs, count) {
     labels.push(label)
   }
   return {xs, labels, uniforms}
+}
+
+// ---------------------------------------------------------------------------
+// Poisson counts
+
+// A Poisson(rate) count as the number of arrivals in [0, 1] when the gaps
+// between arrivals are independent Exponential(rate), each -ln(U) / rate with
+// U uniform on (0, 1]. Returns the count, the arrival times, and the number
+// of uniforms used (count + 1).
+export function poissonByGaps(rng, rate) {
+  const times = []
+  let time = 0
+  let uniforms = 0
+  for (;;) {
+    time += -Math.log(1 - rng()) / rate
+    uniforms++
+    if (time > 1) return {count: times.length, times, uniforms}
+    times.push(time)
+  }
+}
+
+// Knuth's version of the same sampler: multiply uniforms until the product
+// drops to exp(-rate) or below, with no logarithm in the loop. For rate above
+// about 745, exp(-rate) is 0 in double precision, and the loop then runs
+// until the product itself underflows: the count returned is wrong.
+export function poissonKnuth(rng, rate) {
+  const limit = Math.exp(-rate)
+  let product = 1
+  let uniforms = 0
+  for (;;) {
+    product *= 1 - rng()
+    uniforms++
+    if (product <= limit) return {count: uniforms - 1, uniforms}
+  }
+}
+
+// Poisson(rate) by the inverse transform, from one uniform u: walk up the
+// CDF, using P(N = k + 1) = P(N = k) * rate / (k + 1).
+export function poissonInversion(u, rate) {
+  let k = 0
+  let mass = Math.exp(-rate)
+  let cumulative = mass
+  while (cumulative < u) {
+    k++
+    mass *= rate / k
+    cumulative += mass
+    // Past the bulk the masses fall below rounding, and the sum can stall
+    // just under u.
+    if (mass === 0 && k > rate) break
+  }
+  return k
+}
+
+// One long stream of arrivals with exponential gaps, for the app: the arrival
+// times up to time `end` (a whole number), and counts[m], the number of
+// arrivals in [m, m + 1). Gaps run across the whole numbers; since they are
+// memoryless, the counts are still independent Poisson(rate) samples.
+export function poissonStream(rng, rate, end) {
+  const times = [], counts = []
+  for (let m = 0; m < end; m++) counts.push(0)
+  let time = -Math.log(1 - rng()) / rate
+  while (time < end) {
+    times.push(time)
+    counts[Math.floor(time)]++
+    time += -Math.log(1 - rng()) / rate
+  }
+  return {times, counts}
+}
+
+// The mean, variance (dividing by n), fraction of zeros and largest of a
+// list of counts.
+export function countSummary(counts) {
+  const n = counts.length
+  let sum = 0, sumSquares = 0, zeros = 0, max = 0
+  for (const c of counts) {
+    sum += c
+    sumSquares += c * c
+    if (c === 0) zeros++
+    max = Math.max(max, c)
+  }
+  const mean = sum / n
+  return {n, mean, variance: sumSquares / n - mean * mean, zeroFraction: zeros / n, max}
+}
+
+// The fraction of `counts` equal to each k = 0, ..., max.
+export function countFrequencies(counts, max) {
+  const frequencies = []
+  for (let k = 0; k <= max; k++) frequencies.push(0)
+  for (const c of counts) {
+    if (c <= max) frequencies[c] += 1 / counts.length
+  }
+  return frequencies
+}
+
+// The mean of `samples` counts from Knuth's sampler at each rate, with the
+// 10% and 90% quantiles of the counts (lo, hi).
+export function knuthMeans(rng, rates, samples) {
+  const points = []
+  for (const rate of rates) {
+    const counts = []
+    let sum = 0
+    for (let i = 0; i < samples; i++) {
+      const count = poissonKnuth(rng, rate).count
+      counts.push(count)
+      sum += count
+    }
+    counts.sort((a, b) => a - b)
+    points.push({
+      rate, mean: sum / samples,
+      lo: counts[Math.floor(0.1 * (samples - 1))],
+      hi: counts[Math.ceil(0.9 * (samples - 1))]
+    })
+  }
+  return points
 }
 
 // ---------------------------------------------------------------------------

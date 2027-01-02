@@ -6,8 +6,8 @@ Instructions for writing or redoing a chapter of these notes. Read this whole fi
 
 - `chapters/estimating-pi/index.qmd` is the reference. Read it in full before starting, and match its tone, structure and density.
 - `chapters/estimating-integrals/` is the first chapter rewritten toward it, and the source of the procedure below.
-- `chapters/random-numbers/`, `chapters/discrete-distributions/`, `chapters/inverse-transform/` and `chapters/rao-blackwell/` are also rewritten and reviewed.
-- Rewritten and under review, each marked by an "Under construction" callout under its title: `probability-review`, `rejection-sampling`, `other-distributions`, `variance-reduction`, `importance-sampling`, `bootstrap-method`, `stochastic-equations`, `markov-chains`, `metropolis-hastings`, `gibbs-sampling`, `ising-model`, `particle-filters`. Treat them as new-style; a review changes them in place, and the callout comes off once a page is reviewed. In `other-distributions` the callout sits above "The Beta distribution": the sections before it are reviewed.
+- `chapters/random-numbers/`, `chapters/discrete-distributions/`, `chapters/inverse-transform/`, `chapters/mixtures-poisson/` and `chapters/rao-blackwell/` are also rewritten and reviewed.
+- Rewritten and under review, each marked by an "Under construction" callout under its title: `probability-review`, `beta-distribution`, `rejection-sampling`, `variance-reduction`, `importance-sampling`, `bootstrap-method`, `stochastic-equations`, `markov-chains`, `metropolis-hastings`, `gibbs-sampling`, `ising-model`, `particle-filters`. Treat them as new-style; a review changes them in place, and the callout comes off once a page is reviewed.
 - Not rewritten: the short introduction pages (`introduction`, `estimation-overview`, `sampling-overview`) and every page in `drafts/`.
 
 ## Readers
@@ -52,11 +52,11 @@ Instructions for writing or redoing a chapter of these notes. Read this whole fi
 
 - Open from the previous chapter: what we can do now, what we still can't, and the question this raises. Then one concrete example with a number in it, set up slowly with its formula displayed. Don't answer the question there, and don't list impressive numbers.
   - Take the example from the chapter's first main topic (the height of a random adult, for a chapter that opens with mixtures). An example that belongs to a later section goes there.
-  - Come back to it: an exercise in the section that can settle it returns to the opening example with its numbers (`@exr-od-heights`).
+  - Come back to it: an exercise in the section that can settle it returns to the opening example with its numbers (`@exr-mp-heights`).
 - State the chapter's governing principle, if it has one, in one sentence in a `callout-important`, where it is first used: the introduction, or the section that introduces the chapter's new method when earlier sections come before it.
 - Follow with one short sentence or paragraph on what is to come, not a full preview of the sections: no list, no "First, … Second, …".
 - Each section sets up a model, poses exercises, and shows the results in an app or figure.
-- The topic a course is most likely to teach from the chapter comes first, and the specialized ones follow. `chapters/other-distributions/` opens with mixtures; the Beta distribution and order statistics come after.
+- The topic a course is most likely to teach from the chapter comes first, and the specialized ones follow. `chapters/mixtures-poisson/` opens with mixtures; Poisson counts come after.
 - A section uses nothing from a later one, and leans on an earlier one only where it has to, so that a course can skip sections. Composition, for example, uses the densities $i x^{i-1}$ directly, not as Beta distributions. A principle or callout sits where it is first used.
 - The text before an app says what it does, in two or three sentences. It doesn't explain what the app's readouts mean.
 - Short asides go in a `.remark` block (`::: {#rem-… .remark}`), kept to a few sentences. A side topic that nothing later builds on is a remark, not a section, or is left out.

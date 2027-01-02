@@ -10,8 +10,7 @@ import { loadVM } from '../../scripts/load-vm.mjs'
 import {
   openUniform, triangularPdf, triangularCdf, triangularQuantile, distributions, inverseTransformSample,
   sampleSummary, histogram, discreteQuantile, geometricQuantile, geometricQuantileSearch, mixedCdf, mixedQuantile,
-  truncatedQuantile, normalQuantileNewton, boxMuller, boxMullerSample, poissonByGaps, poissonKnuth,
-  poissonInversion, poissonStream, countSummary, countFrequencies, knuthMeans
+  truncatedQuantile, normalQuantileNewton, boxMuller, boxMullerSample
 } from './method.js'
 
 const VM = loadVM()
@@ -239,98 +238,4 @@ test('boxMuller: two independent standard normals', () => {
   assert.ok(Math.abs(syy / n - 1) < 0.018)
   assert.ok(Math.abs(sxy / n) < 0.013)
   assert.ok(Math.abs(below / n - VM.distributions.normalCdf(1)) < 0.005)
-})
-
-test('poissonByGaps: mean and variance are the rate, and a count of N uses N + 1 uniforms', () => {
-  for (const rate of [0.5, 4, 20]) {
-    const n = 20000
-    const rng = seeded(1)
-    const runs = [], counts = []
-    for (let i = 0; i < n; i++) {
-      runs.push(poissonByGaps(rng, rate))
-      counts.push(runs[i].count)
-    }
-    const stats = countSummary(counts)
-    // The mean of n Poisson counts has standard error sqrt(rate / n); the
-    // sample variance's is about rate * sqrt(2 / n) plus a kurtosis term.
-    assert.ok(Math.abs(stats.mean - rate) < 4 * Math.sqrt(rate / n), `mean at rate ${rate}`)
-    assert.ok(Math.abs(stats.variance - rate) < 0.06 * rate + 0.03, `variance at rate ${rate}`)
-    // P(N = 0) = exp(-rate), a proportion with standard error below 0.5 / sqrt(n).
-    assert.ok(Math.abs(stats.zeroFraction - Math.exp(-rate)) < 2 / Math.sqrt(n), `zeros at rate ${rate}`)
-    for (const run of runs) {
-      // Each run draws one uniform per arrival and one for the gap past 1.
-      assert.equal(run.uniforms, run.count + 1)
-      // Its arrival times are increasing and in (0, 1].
-      assert.equal(run.times.length, run.count)
-      for (let j = 0; j < run.times.length; j++) {
-        assert.ok(run.times[j] <= 1)
-        if (j > 0) assert.ok(run.times[j] > run.times[j - 1])
-      }
-    }
-  }
-})
-
-test('poissonStream: the counts per unit of time are independent Poisson samples', () => {
-  for (const rate of [0.5, 4]) {
-    const n = 20000
-    const stream = poissonStream(seeded(2), rate, n)
-    const stats = countSummary(stream.counts)
-    // The same bounds as for poissonByGaps: the gaps are memoryless, so it
-    // does not matter that a unit of time starts in the middle of one.
-    assert.ok(Math.abs(stats.mean - rate) < 4 * Math.sqrt(rate / n), `mean at rate ${rate}`)
-    assert.ok(Math.abs(stats.variance - rate) < 0.06 * rate + 0.03, `variance at rate ${rate}`)
-    assert.ok(Math.abs(stats.zeroFraction - Math.exp(-rate)) < 2 / Math.sqrt(n), `zeros at rate ${rate}`)
-    // Neighboring counts are uncorrelated: a sample correlation of
-    // independent pairs has standard error 1 / sqrt(n).
-    let products = 0
-    for (let m = 1; m < n; m++) products += (stream.counts[m] - stats.mean) * (stream.counts[m - 1] - stats.mean)
-    assert.ok(Math.abs(products / (n - 1) / stats.variance) < 4 / Math.sqrt(n), `correlation at rate ${rate}`)
-    // Every arrival is counted once.
-    let total = 0
-    for (const c of stream.counts) total += c
-    assert.equal(total, stream.times.length)
-  }
-})
-
-test('poissonKnuth: the same counts as adding up the gaps, from the same uniforms', () => {
-  // S_n <= 1 exactly when U_1 ... U_n >= exp(-rate), so the two samplers
-  // agree draw for draw (up to a rounding tie, which this seed never hits).
-  const a = seeded(3), b = seeded(3)
-  for (let i = 0; i < 20000; i++) {
-    const gaps = poissonByGaps(a, 4)
-    const knuth = poissonKnuth(b, 4)
-    assert.equal(knuth.count, gaps.count)
-    assert.equal(knuth.uniforms, gaps.uniforms)
-  }
-})
-
-test('poissonInversion: the frequencies match the Poisson probabilities', () => {
-  const rng = seeded(4)
-  const n = 50000
-  const counts = []
-  for (let i = 0; i < n; i++) counts.push(poissonInversion(openUniform(rng), 4))
-  const frequencies = countFrequencies(counts, 12)
-  for (let k = 0; k <= 12; k++) {
-    // A proportion's standard error is at most sqrt(p / n).
-    const p = VM.distributions.poissonPmf(k, 4)
-    assert.ok(Math.abs(frequencies[k] - p) < 4 * Math.sqrt(p / n) + 1e-4, `k = ${k}`)
-  }
-  // The smallest u gives 0, and the median of Poisson(4) is 4.
-  assert.equal(poissonInversion(0.01, 4), 0)
-  assert.equal(poissonInversion(0.5, 4), 4)
-})
-
-test('knuthMeans: right below the underflow, stuck near 745 above it', () => {
-  // exp(-rate) is 0 in double precision for rate > 745.2, and the loop then
-  // stops only when the product of uniforms underflows, after about 745
-  // factors (-ln of the smallest double is 744.4), whatever the rate.
-  assert.equal(Math.exp(-746), 0)
-  const points = knuthMeans(seeded(11), [200, 600, 1000, 1500], 40)
-  // Below: the mean of 40 Poisson(rate) counts, standard error sqrt(rate / 40).
-  assert.ok(Math.abs(points[0].mean - 200) < 4 * Math.sqrt(200 / 40))
-  assert.ok(Math.abs(points[1].mean - 600) < 4 * Math.sqrt(600 / 40))
-  // Above: about 745 at both rates, far below the true means.
-  assert.ok(Math.abs(points[2].mean - 745) < 20)
-  assert.ok(Math.abs(points[3].mean - 745) < 20)
-  for (const p of points) assert.ok(p.lo <= p.mean && p.mean <= p.hi)
 })
