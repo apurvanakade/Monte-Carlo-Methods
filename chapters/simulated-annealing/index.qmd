@@ -45,7 +45,7 @@ chartColors = VM.plotting.colors(vmTheme)
 
 // The methods themselves live in method.js, where method.test.js checks
 // them against theory.
-import {boltzmann, logSchedule, threeStates, successCurve, fixedSuccessCurve, simulatedSuccess,
+import {logSchedule, threeStates, successCurve, fixedSuccessCurve, simulatedSuccess,
   geometricFailures, simulatedGeometricFailures, bestFixedFailures,
   randomCities, distanceMatrix, greedyStudy, annealTour, budgetStudy,
   allTourLengths, tourDistribution, tourLandscape, logCounts, tourProblem} from "./method.js"
@@ -278,7 +278,7 @@ b. A 2-opt move would lengthen a tour by $\Delta = 0.1$. With what probability i
 c. Which algorithm does the chain become as $T \to 0$? And as $T \to \infty$?
 :::
 
-For tours, we propose a neighbor chosen uniformly among the $n(n-3)/2$ neighbors of the current tour. By @exr-sa-neighbors (c) this proposal is symmetric, and part (b) of the same exercise says that a step of the chain costs four distances.
+For tours, we propose a neighbor chosen uniformly among the $n(n-3)/2$ neighbors of the current tour. Every tour has the same number of neighbors, and by @exr-sa-neighbors (c) the move from $y$ back to $x$ is one of the moves from $y$, so this proposal is symmetric. Part (b) of the same exercise says that a step of the chain costs four distances.
 
 ::: {#def-sa-metropolis}
 ## The Metropolis chain at temperature $T$
@@ -428,7 +428,7 @@ c. Evaluate $m_1$ at $T = 1$, $0.25$ and $0.1$.
 The exponent is the height of the barrier above the local minimum, $f(2) - f(1) = 1$, divided by the temperature. We will call this height the *depth* of the local minimum.
 
 ::: {.callout-important title="A cold chain escapes slowly"}
-At temperature $T$, the Metropolis chain needs a number of steps proportional to $e^{d/T}$ to leave a local minimum of depth $d$.
+The number of steps that the Metropolis chain needs to leave a local minimum of depth $d$ grows like $e^{d/T}$ as the temperature $T$ falls.
 :::
 
 This is the bad news about a cold chain. The good news is its stationary distribution.
@@ -534,7 +534,7 @@ c. For which values of $c$ does the chain stay in state 1 forever with a positiv
 d. Take $c = \tfrac12$. Euler's product formula $\dfrac{\sin \pi z}{\pi z} = \prod_{m=1}^{\infty}\left(1 - \dfrac{z^2}{m^2}\right)$ gives the limit of the product in (a) in closed form. Evaluate it.
 :::
 
-So on the three states the constant $c$ must be at least $1$, the depth of the local minimum. A theorem of Hajek says that this is the answer in general. To state it we need the depth of a state in a general landscape. Let $Q(x, y)$ be the probability of proposing $y$ from $x$. A *path* is a sequence of states in which each state can be proposed from the one before it.
+So on the three states a constant $c$ below $1$, the depth of the local minimum, is too small: the chain may never leave state 1. A theorem of Hajek says that the depth is exactly the threshold, and not only for three states. To state it we need the depth of a state in a general landscape. Let $Q(x, y)$ be the probability of proposing $y$ from $x$. A *path* is a sequence of states in which each state can be proposed from the one before it.
 
 ::: {#def-sa-depth}
 ## Depth
@@ -619,7 +619,7 @@ c. Suppose that for $c > 1$ the chain keeps up with the cooling, so that its dis
 d. Which of the four constants gives the smallest probability of failure after $10^5$ steps? Is it the smallest one that @thm-sa-hajek allows?
 :::
 
-So the logarithmic schedule does converge, but the probability of failure falls only like a small power of the number of steps. The next exercise shows how much worse this gets when the temperature has to be low compared with $d^*$.
+So the logarithmic schedule does converge, but the probability of failure falls only like a small power of the number of steps. How long it takes to reach a given temperature depends on the ratio of $d^*$ to that temperature.
 
 ::: {#exr-sa-log-slow}
 ## A guarantee is not a recipe
@@ -627,7 +627,8 @@ The logarithmic schedule is $T_k = c/\ln(k+1)$.
 
 a. How many steps does it take to reach the temperature $T$?
 b. On the three states, take $c = d^* = 1$. How many steps does it take to reach $T = 0.1$? And $T = 0.05$?
-c. We do not know $d^*$ for the tours of 30 cities. Suppose that it is $0.5$, and that we want to reach $T = 0.01$ with $c = d^*$. How many steps is that? How long do they take at $10^9$ steps per second?
+c. For the 9 cities of @fig-sa-boltzmann, $d^*$ is in the readout under @fig-sa-log. With $c = d^*$, how many steps does it take to reach $T = 0.015$?
+d. We do not know $d^*$ for the tours of 30 cities. Suppose that it is $0.5$, and that we want to reach $T = 0.01$ with $c = d^*$. How many steps is that? How long do they take at $10^9$ steps per second?
 :::
 
 ### Geometric cooling {#sec-sa-geometric}
@@ -720,11 +721,11 @@ d. By what factor does the probability of failure of the geometric schedule exce
 Only schedules as slow as $c/\ln(k+1)$ with $c \ge d^*$ are certain to find the global minima, and they need a number of steps that grows exponentially in $d^*/T$ to reach a temperature $T$. Faster schedules can fail, with a probability that we can lower by cooling more slowly.
 :::
 
-On three states, a single well-chosen temperature does even a little better than cooling. But to choose it we need the depth of the local minimum and the number of steps in advance, and a landscape with many local minima of different depths has no single good temperature. A cooling schedule passes through all of them.
+On three states, a single well-chosen temperature does even a little better than cooling. But to choose it we need the depth of the local minimum and the number of steps in advance. And in a landscape with many local minima of different depths, a temperature that suits one barrier is too hot or too cold for another, while a cooling schedule passes through all of them.
 
 ## Annealing a tour {#sec-sa-tsp}
 
-Let us go back to the 30 cities. A tour has 405 neighbors, so one step hardly changes what the chain can see. We therefore hold the temperature for a *stage* of 100 proposals before we lower it: stage $j = 0, 1, 2, \ldots$ runs at the temperature
+Let us go back to the 30 cities. A tour has 405 neighbors, so the chain needs many proposals at each temperature before it has tried a good part of its moves. We therefore hold the temperature for a *stage* of 100 proposals before we lower it: stage $j = 0, 1, 2, \ldots$ runs at the temperature
 $$
 T_j = T_0\,\alpha^j .
 $$
@@ -982,7 +983,7 @@ c. Does @thm-sa-hajek say anything about the run in the app?
 
 ### Annealing against starting again {#sec-sa-budget}
 
-In @exr-sa-restarts we met a much simpler way to escape from a local minimum: start greedy search again from a new random tour, and keep the best tour found. Which of the two methods makes the better use of a given amount of work? We count the work in changes of length computed, one for each proposal of the annealing chain and one for each neighbor that greedy search examines. @fig-sa-budget gives both methods the same work, and plots the length of the shortest tour they find, divided by the shortest length found in the whole experiment. Ratios above $1.5$ are cut off. Annealing cools geometrically from $T_0 = 1/\sqrt n$ to $0.02/\sqrt n$ over the work it is given, because the distances between nearby cities shrink like $1/\sqrt n$ when $n$ cities share the unit square.
+In @exr-sa-restarts we met a much simpler way to escape from a local minimum: start greedy search again from a new random tour, and keep the best tour found. Which of the two methods makes the better use of a given amount of work? We count the work in changes of length computed, one for each proposal of the annealing chain and one for each neighbor that greedy search examines. @fig-sa-budget gives both methods the same work, and plots the length of the shortest tour they find, divided by the shortest length found in the whole experiment. Each line is the mean of 10 runs, and its band holds the middle 80% of them. Ratios above $1.5$ are cut off. Annealing cools geometrically from $T_0 = 1/\sqrt n$ to $0.02/\sqrt n$ over the work it is given, because the distances between nearby cities shrink like $1/\sqrt n$ when $n$ cities share the unit square.
 
 <div class="ojs-panel ojs-grid">
 
@@ -1042,7 +1043,7 @@ saBudget = {
     marks.push(Plot.areaY(method.rows, {x: "n", y1: "lo", y2: "hi", fill, clip: true}))
     marks.push(Plot.line(method.rows, {x: "n", y: "mean", stroke: method.color, strokeWidth: 2, clip: true}))
     marks.push(Plot.dot(method.rows, {x: "n", y: "mean", r: 3, fill: method.color, clip: true}))
-    key.push({label: `${method.label}: mean of 10 runs, with the middle 80%`, marks: [
+    key.push({label: method.label, marks: [
       {mark: "area", fill},
       {mark: "line", stroke: method.color, strokeWidth: 2}
     ]})
@@ -1101,7 +1102,7 @@ b. The starting tour has length $13.92$. Open [the app](?sa_t0=0.58&sa_stage=50#
 c. Below which temperature is a move that lengthens the tour by $0.0054$ accepted with probability less than $1\%$? With $T_0 = 0.2$ and $\alpha = 0.98$, at which stage does the schedule reach this temperature? Does the tour in the app still change after this stage?
 :::
 
-Finally, the chain visits many states, and the last one need not be the best of them, as you saw in @exr-sa-app (b). Remembering the best state visited so far costs one comparison per accepted move, so every implementation returns that state and not the last one.
+Finally, the chain visits many states, and the last one need not be the best of them, as you saw in @exr-sa-app (b). Remembering the best state visited so far costs one comparison per accepted move, so we return that state and not the last one.
 
 ::: {#rem-sa-name .remark}
 ## Where the name comes from

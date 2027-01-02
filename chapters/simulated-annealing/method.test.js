@@ -17,7 +17,7 @@ import {
   randomCities, distanceMatrix, tourLength, randomTour, neighborCount, validPair,
   twoOptDelta, reverseSegment, randomPair, twoOptDescent, greedyStudy,
   annealTour, annealBest, restartBest, budgetStudy, uphillMoves,
-  allTourLengths, tourDistribution, tourLandscape
+  allTourLengths, tourDistribution, tourLandscape, logCounts, tourProblem
 } from './method.js'
 
 const VM = loadVM()
@@ -526,4 +526,48 @@ test('uphillMoves: agrees with a count over all 405 neighbors', () => {
   const p = count / 405
   close(sampled.fraction, p, 4 * Math.sqrt(p * (1 - p) / 40000), 'fraction uphill')
   close(sampled.mean, sum / count, 0.02, 'mean uphill change')
+})
+
+// ---------------------------------------------------------------------------
+// Helpers for the page
+// ---------------------------------------------------------------------------
+
+test('logCounts: increasing whole numbers from 1 to max', () => {
+  const counts = logCounts(100000, 12)
+  assert.equal(counts[0], 1)
+  assert.equal(counts[counts.length - 1], 100000)
+  for (let i = 1; i < counts.length; i++) {
+    assert.ok(Number.isInteger(counts[i]) && counts[i] > counts[i - 1])
+  }
+})
+
+test('tourProblem: the numbers the page quotes for the app\'s first problem', () => {
+  const n = 30
+  const problem = tourProblem(n, VM.sampling.seededRandom(1))
+  // The same cities as the figures, which draw them from the same seed.
+  assert.deepEqual(problem.cities, randomCities(n, VM.sampling.seededRandom(1)))
+  close(problem.startLength, 13.92, 0.005, 'starting tour')
+  close(problem.greedyLength, 4.8625, 1e-4, 'greedy search from the start')
+  close(problem.greedyLength, tourLength(problem.dist, n, problem.greedyTour), 1e-10, 'greedy tour')
+  // The uphill moves of the starting tour, and the cheapest move out of the
+  // greedy tour, as quoted in the exercise on choosing temperatures.
+  let uphill = 0, sum = 0, cheapest = Infinity
+  for (let i = 0; i < n - 2; i++) {
+    for (let j = i + 2; j < n; j++) {
+      if (!validPair(n, i, j)) continue
+      const delta = twoOptDelta(problem.dist, n, problem.start, i, j)
+      if (delta > 0) {
+        uphill++
+        sum += delta
+      }
+      cheapest = Math.min(cheapest, twoOptDelta(problem.dist, n, problem.greedyTour, i, j))
+    }
+  }
+  assert.equal(uphill, 254)
+  close(sum / uphill, 0.40, 0.005, 'mean uphill move')
+  close(cheapest, 0.0054, 5e-5, 'cheapest move out of the greedy tour')
+  // The default run of the app: annealing ends below greedy search.
+  const run = annealTour(problem.dist, n, problem.start, {T0: 0.2, alpha: 0.98, stages: 300, stageLength: 100}, VM.sampling.seededRandom(2))
+  close(run.bestLength, 4.7864, 1e-4, 'default run')
+  assert.ok(run.bestLength < problem.greedyLength)
 })
