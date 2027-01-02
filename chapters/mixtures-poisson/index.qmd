@@ -1,0 +1,904 @@
+---
+title: "Mixtures and Poisson Counts"
+
+execute:
+  echo: false
+---
+
+In the [last chapter](../inverse-transform/) we turned a uniform number $U$ into a sample from a distribution with CDF $F$, by computing $F^{-1}(U)$. When $F^{-1}$ has a formula this is all we need, and for the normal distribution we could still compute it numerically. What else can we do when the CDF is hard to invert?
+
+For example, suppose that in some population half of the adults are women and half are men, and that the heights, in centimeters, are normally distributed within each group:
+$$
+\text{women} \sim N(164, 7^2), \qquad \text{men} \sim N(177, 7^2).
+$$
+We know how to sample each of these two distributions. But what about the height of an adult chosen at random from the whole population? To use inverse transform sampling we would first have to find the CDF $F$ of this height, which involves both groups, and then solve $F(x) = U$ numerically for every sample.
+
+But there is a much easier way, which is to imitate how the adult is chosen. We flip a fair coin to decide between the two groups, and then draw a height from the normal distribution of that group. We never need to know $F$.
+
+In this chapter we use this idea twice: first to sample mixtures of several distributions, like the heights above, and then to sample the Poisson distribution, by counting arrivals.
+
+
+```{ojs}
+//| output: false
+// VM is the mathviz library, loaded on every page by the mathviz extension.
+VM = window.VM
+
+// vmTheme re-runs every cell that bakes a palette color into a trace when
+// the reader toggles dark mode; chartColors is that palette.
+vmTheme = Generators.observe(notify => VM.plotting.onThemeChange(notify))
+chartColors = VM.plotting.colors(vmTheme)
+
+// The samplers themselves live in method.js, where method.test.js checks them
+// against theory.
+import {twoNormalMixtureSample, twoNormalCurves, compositionSample, stackedHistogram, sampleMoments,
+  poissonStream, countSummary, knuthMeans} from "./method.js"
+```
+
+```{ojs}
+//| output: false
+// The static figures are Observable Plot charts with a key under them. These
+// functions read chartColors, so every figure built with them redraws on a
+// dark-mode toggle.
+
+// A histogram of samples under the curves they should follow. `hist` is
+// stackedHistogram's output; part k of each bar is filled with the palette
+// color tokens[k]. `curves` are {label, points: [{x, y}], color, dash}. The
+// axes are xDomain and yDomain; anything outside is clipped. `labels` name
+// the histogram's parts in the key.
+function mpHistogramFigure({hist, tokens, labels, curves, xDomain, yDomain, title, height = 300}) {
+  const marks = []
+  const key = []
+  const base = new Array(hist.centers.length).fill(0)
+  for (let k = 0; k < hist.parts.length; k++) {
+    const color = chartColors[tokens[k]]
+    const fill = VM.plotting.alpha(color, 0.35)
+    const rows = []
+    for (let i = 0; i < hist.centers.length; i++) {
+      const top = base[i] + hist.parts[k][i]
+      if (top > base[i]) rows.push({x1: hist.edges[i], x2: hist.edges[i + 1], y1: base[i], y2: top})
+      base[i] = top
+    }
+    marks.push(Plot.rect(rows, {x1: "x1", x2: "x2", y1: "y1", y2: "y2", fill, stroke: color, strokeWidth: 0.75, clip: true}))
+    key.push({label: labels[k], marks: [
+      {mark: "area", fill},
+      {mark: "line", stroke: color, strokeWidth: 0.75}
+    ]})
+  }
+  for (const curve of curves) {
+    marks.push(Plot.line(curve.points, {x: "x", y: "y", stroke: curve.color, strokeWidth: 2, strokeDasharray: curve.dash, clip: true}))
+    key.push({label: curve.label, stroke: curve.color, strokeWidth: 2, strokeDasharray: curve.dash})
+  }
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height, marginLeft: 40, marginBottom: 40,
+    x: {domain: xDomain, label: "x", labelAnchor: "center"},
+    y: {domain: yDomain, label: "density"},
+    marks
+  }))
+  return VM.ui.staticFigure(chart, {key, title})
+}
+
+// The points {x, y} of f at steps + 1 evenly spaced x in [lo, hi].
+function mpCurve(f, lo, hi, steps = 400) {
+  const points = []
+  for (let i = 0; i <= steps; i++) {
+    const x = lo + (hi - lo) * i / steps
+    points.push({x, y: f(x)})
+  }
+  return points
+}
+```
+
+
+## Mixtures {#sec-mp-mixture}
+
+We sampled the height of a random adult in two steps: first we chose a group at random, and then we drew a height from the distribution of that group. Nothing in these two steps depends on there being two groups, or on the distributions being normal.
+
+::: {#def-mp-mixture}
+## Mixture
+Let $f_1, \ldots, f_m$ be densities, called the *components*, and let $w_1, \ldots, w_m \ge 0$ be *weights* with $w_1 + \cdots + w_m = 1$. Generate a random number $X$ in two steps:
+
+1. Choose one of the components at random, the $i$-th one with probability $w_i$. Let $I$ be the number of the chosen component, called the *label* of $X$, so that $P(I = i) = w_i$.
+2. Draw $X$ from the chosen component: if $I = i$, draw $X$ from the density $f_i$.
+
+The distribution of $X$ is called the *mixture* of $f_1, \ldots, f_m$ with weights $w_1, \ldots, w_m$.
+:::
+
+For the heights there are $m = 2$ components, the densities of $N(164, 7^2)$ and $N(177, 7^2)$, with weights $w_1 = w_2 = \tfrac12$, and the label says whether the adult is a woman or a man.
+
+The definition already tells us how to sample a mixture: we draw the label as in [Discrete distributions](../discrete-distributions/), and then sample its component by any method that works for it. What we have to work out is which distribution comes out.
+
+::: {#exr-mp-mixture}
+## Density, mean and variance of a mixture
+Let $X$ be drawn from the mixture of the densities $f_1, \ldots, f_m$ with weights $w_1, \ldots, w_m$, and let $I$ be its label (@def-mp-mixture). Suppose that the component $f_i$ has mean $\mu_i$ and variance $\sigma_i^2$.
+
+a. Use the law of total probability to show that $X$ has density $f(x) = \sum_i w_i f_i(x)$.
+b. What is $\mathbb{E}[X \mid I]$? Use it to find $\mu = \mathbb{E}[X]$.
+c. Use the [law of total variance](../probability-review/#exr-pr-total-variance), conditioning on $I$, to show that
+$$
+\text{Var}(X) = \sum_{i} w_i\,\sigma_i^2 + \sum_{i} w_i\,(\mu_i - \mu)^2.
+$$
+:::
+
+So the variance of a mixture has two parts. The first sum is the average variance *within* a component. The second is the variance of the component means, that is, the variance *between* the components.
+
+Let us try this on a mixture of two normal distributions, $N(-\tfrac d2, 1)$ with weight $w$ and $N(\tfrac d2, 1)$ with weight $1 - w$, so that $d$ is the distance between the two means. The app below draws 5000 samples from this mixture and colors each one by its label.
+
+
+```{ojs}
+//| output: false
+mixN = 5000
+mixDefaultSeed = 1
+mixDefaultW = 0.7
+mixDefaultD = 4
+// The histogram and the curve cover [-6, 6]: the means are at most 3 from 0.
+mixRange = 6
+
+mixTraceItems = [
+  {label: "From component 1", color: chartColors.fn},
+  {label: "From component 2", color: chartColors.warn},
+  {label: "Mixture density", color: chartColors.ink}
+]
+```
+
+
+<div class="vm-app" id="mixture-app">
+
+<div class="ojs-panel">
+
+```{ojs}
+// Draws a fresh sample. The first draw (on page load) uses the seed in the
+// URL, so a shared link reproduces the same samples.
+viewof mixRedraw = {
+  const button = Inputs.button("Draw new samples", {value: 0, reduce: v => v + 1})
+  button.classList.add("ojs-end")
+  return button
+}
+```
+
+</div>
+
+
+```{ojs}
+//| output: false
+mixSeed = {
+  if (mixRedraw === 0) return VM.ui.urlParam("mix_seed", mixDefaultSeed)
+  return Math.floor(Math.random() * 1e9)
+}
+```
+
+```{ojs}
+//| output: false
+// The mixN samples with their labels. Moving w or d keeps the seed, and
+// each sample keeps its three uniforms: a new w only relabels points, and a
+// new d only shifts them.
+mixSample = twoNormalMixtureSample(VM.sampling.seededRandom(mixSeed), mixW, mixD, mixN)
+```
+
+```{ojs}
+//| output: false
+mixStats = {
+  let first = 0
+  for (let i = 0; i < mixN; i++) {
+    if (mixSample.labels[i] === 0) first++
+  }
+  return {first, ...sampleMoments(mixSample.xs, mixN)}
+}
+```
+
+```{ojs}
+//| output: false
+mixPlot = VM.plotting.persistentPlot({height: "420px"})
+```
+
+```{ojs}
+//| output: false
+mixShow = new Set(mixTraces)
+```
+
+
+<div class="ojs-chart-block">
+
+```{ojs}
+{
+  const hist = stackedHistogram(mixSample.xs, mixSample.labels, mixN, 2, -mixRange, mixRange, 48)
+  const curves = twoNormalCurves(mixW, mixD, -mixRange, mixRange, 400)
+
+  const bar = (part, name, color) => ({x: hist.centers, y: hist.parts[part], width: hist.width, type: "bar", name, showlegend: false,
+    marker: {color: VM.plotting.alpha(color, 0.4), line: {color, width: 1}}, hoverinfo: "skip"})
+  const data = []
+  if (mixShow.has("From component 1")) data.push(bar(0, "From component 1", chartColors.fn))
+  if (mixShow.has("From component 2")) data.push(bar(1, "From component 2", chartColors.warn))
+  if (mixShow.has("Mixture density")) {
+    data.push({x: curves.xs, y: curves.mixture, type: "scatter", mode: "lines", name: "Mixture density", showlegend: false,
+      line: {color: chartColors.ink, width: 2.5}, hoverinfo: "skip"})
+  }
+
+  return mixPlot(data, {
+    xaxis: {range: [-mixRange, mixRange], zeroline: false, title: "x"},
+    yaxis: {rangemode: "tozero", title: "density"},
+    barmode: "stack",
+    bargap: 0,
+    hovermode: false,
+    uirevision: "static",
+    autosize: true
+  })
+}
+```
+
+```{ojs}
+viewof mixTraces = {
+  const labels = []
+  for (const item of mixTraceItems) labels.push(item.label)
+  return VM.ui.legendOverlay(mixTraceItems, {value: labels, corner: "top-right"})
+}
+```
+
+<div class="ojs-chart-controls ojs-grid">
+
+```{ojs}
+viewof mixW = {
+  let initial = Number(VM.ui.urlParam("mix_w", mixDefaultW))
+  if (!(initial >= 0 && initial <= 1)) initial = mixDefaultW
+  const slider = Inputs.range([0, 1], {step: 0.05, value: initial, label: "Weight w of component 1"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+```{ojs}
+viewof mixD = {
+  let initial = Number(VM.ui.urlParam("mix_d", mixDefaultD))
+  if (!(initial >= 0 && initial <= mixRange)) initial = mixDefaultD
+  const slider = Inputs.range([0, mixRange], {step: 0.1, value: initial, label: "Distance d between the means"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+</div>
+
+```{ojs}
+VM.ui.statRow([
+  {label: "From component 1", value: mixStats.first.toLocaleString(), title: "the number of the 5000 samples whose label is 1"},
+  {label: "Sample mean", value: mixStats.mean.toFixed(3), title: "the mean of the 5000 samples"},
+  {label: "Sample variance", value: mixStats.variance.toFixed(3), title: "the variance of the 5000 samples, dividing by 5000 − 1"}
+])
+```
+
+</div>
+
+</div>
+
+
+```{ojs}
+//| output: false
+mixUrlSync = VM.ui.syncUrlParams({
+  mix_seed: [mixSeed, mixDefaultSeed],
+  mix_w: [mixW, mixDefaultW],
+  mix_d: [mixD, mixDefaultD]
+})
+```
+
+::: {#exr-mp-two-normals}
+## Two normal components
+Let $X$ be drawn from the mixture of $N(-\tfrac d2, 1)$ and $N(\tfrac d2, 1)$ with weights $w$ and $1 - w$ (@def-mp-mixture).
+
+a. Use @exr-mp-mixture to show that $X$ has mean $(1 - 2w)\,\tfrac d2$ and variance $1 + w(1-w)\,d^2$.
+b. Evaluate both for $w = 0.7$ and $d = 4$. Set [the app](?mix_w=0.7&mix_d=4#mixture-app) to these values, and compare *Sample mean* and *Sample variance* with your answers.
+c. How many of the $5000$ samples do you expect from the first component? What is the standard deviation of this number?
+:::
+
+::: {#rem-mp-stratified .remark}
+## Do we have to draw the label?
+Suppose that we want to estimate the mean height of the adults in the introduction from 100 samples. With random labels, the number of women among the 100 changes from run to run, and a run with too many women probably gives too small an estimate. But we already know that half of the adults are women, so we can draw the heights of exactly 50 women and 50 men instead. The estimate is still correct on average, and its variance loses the part between the components (@exr-mp-mixture): the standard error falls from $\sqrt{(49 + 42.25)/100} \approx 0.96$ cm to $\sqrt{49/100} = 0.7$ cm.
+
+This is called [*stratified sampling*](../variance-reduction/#sec-vr-stratified). As in [Estimating integrals](../estimating-integrals/#sec-int-compare), we reduce the variance by removing randomness that we do not need. It works for averages only: the 100 heights are no longer independent samples from the mixture, and to draw a single random adult we still need the label.
+:::
+
+### One bump or two? {#sec-mp-modes}
+
+A mixture of two components is often pictured with two bumps, one for each component. For the heights of the introduction, this would be one bump for the women and one for the men. Is this picture right?
+
+::: {#exr-mp-modes}
+## One bump or two?
+Let $\varphi(x) = \frac{1}{\sqrt{2\pi}}e^{-x^2/2}$ be the standard normal density, and let
+$$
+f(x) = \tfrac12\,\varphi\big(x + \tfrac d2\big) + \tfrac12\,\varphi\big(x - \tfrac d2\big)
+$$
+be the density of the mixture of $N(-\tfrac d2, 1)$ and $N(\tfrac d2, 1)$ with equal weights, where $d \ge 0$ is the distance between the two means.
+
+a. Show that $f'(0) = 0$ for every $d$.
+b. Show that $\varphi''(x) = (x^2 - 1)\,\varphi(x)$, and use it to compute $f''(0)$. For which $d$ does $f$ have a local *minimum* at $0$, and so two bumps?
+c. In [the app](?mix_w=0.5&mix_d=1#mixture-app), set $w = 0.5$ and move $d$ slowly from $1$ to $3$. At which $d$ do you first see a dip in the density? Compare with (b).
+d. Now set $w = 0.9$ and $d = 3$. How many bumps does the density have?
+:::
+
+::: {#exr-mp-heights}
+## Do the heights have two bumps?
+In @exr-mp-modes (b) you found how far apart the means have to be for two bumps, when both standard deviations are 1. How far apart do they have to be when both are $\sigma$? Does the density of the heights, an equal mixture of $N(164, 7^2)$ and $N(177, 7^2)$, have one bump or two?
+:::
+
+### Mixture or weighted sum? {#sec-mp-sum}
+
+The density of a mixture is the weighted sum $f = \sum_i w_i f_i$ of the densities of its components. So it is tempting to sample a mixture of two components by drawing $X_1$ from $f_1$ and $X_2$ from $f_2$, and returning the weighted sum $w X_1 + (1 - w) X_2$. Does this work?
+
+::: {#exr-mp-sum}
+## Averaging the samples
+Let $X_1 \sim N(-\tfrac d2, 1)$ and $X_2 \sim N(\tfrac d2, 1)$ be independent, let $0 < w < 1$, and let $Y = w X_1 + (1 - w) X_2$. Recall that a sum of independent normal random numbers is normal.
+
+a. Find the distribution of $Y$.
+b. Let $X$ be drawn from the mixture of $N(-\tfrac d2, 1)$ and $N(\tfrac d2, 1)$ with weights $w$ and $1 - w$ (@def-mp-mixture). Its mean is $(1-2w)\,\tfrac d2$ and its variance is $1 + w(1-w)\,d^2$. Compare them with the mean and the variance of $Y$, and evaluate all four for $w = 0.7$ and $d = 4$.
+c. Suppose that we use $Y$ as a sampler for the mixture, and test it by comparing its sample mean with the exact mean of the mixture. Does the test show that something is wrong? What if we compare the variances instead?
+:::
+
+So adding densities is not the same as adding random numbers! @fig-mp-sum shows how different the two distributions are.
+
+```{ojs}
+//| output: false
+sumCurves = twoNormalCurves(0.7, 4, -6, 6, 480)
+```
+
+:::: {#fig-mp-sum}
+
+```{ojs}
+{
+  const mixture = [], weightedSum = []
+  for (let i = 0; i < sumCurves.xs.length; i++) {
+    mixture.push({x: sumCurves.xs[i], y: sumCurves.mixture[i]})
+    weightedSum.push({x: sumCurves.xs[i], y: sumCurves.weightedSum[i]})
+  }
+  const fill = VM.plotting.alpha(chartColors.fn, 0.15)
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: 280, marginLeft: 40, marginBottom: 40,
+    x: {domain: [-6, 6], label: "x", labelAnchor: "center"},
+    y: {domain: [0, 0.56], label: "density"},
+    marks: [
+      Plot.areaY(mixture, {x: "x", y: "y", fill}),
+      Plot.line(mixture, {x: "x", y: "y", stroke: chartColors.fn, strokeWidth: 2}),
+      Plot.line(weightedSum, {x: "x", y: "y", stroke: chartColors.alt, strokeWidth: 2, strokeDasharray: "6,4"})
+    ]
+  }))
+  return VM.ui.staticFigure(chart, {key: [
+    {label: "Mixture of X₁ and X₂", marks: [
+      {mark: "area", fill},
+      {mark: "line", stroke: chartColors.fn, strokeWidth: 2}
+    ]},
+    {label: "Weighted sum 0.7 X₁ + 0.3 X₂", stroke: chartColors.alt, strokeWidth: 2, strokeDasharray: "6,4"}
+  ]})
+}
+```
+
+A mixture and a weighted sum of $X_1 \sim N(-2, 1)$ and $X_2 \sim N(2, 1)$, with weights $0.7$ and $0.3$.
+
+::::
+
+
+## Composition {#sec-mp-composition}
+
+So far we were given the components and the weights of a mixture. But we can also turn this around: we start from a density $f$ that we want to sample, and look for a way of writing it as a mixture of components that are easy to sample. This is called the *composition method*. Take for example
+$$
+f(x) = \tfrac13\big(1 + 2x + 3x^2\big), \qquad 0 \le x \le 1.
+$$
+
+Which components could we use here? Recall from the last chapter that the largest of $i$ independent uniforms has the same distribution as [the $i$-th root of a single uniform](../inverse-transform/#prp-it-max). Its CDF is $x^i$ on $[0, 1]$, and so its density is
+$$
+h_i(x) = i\,x^{i-1}, \qquad 0 \le x \le 1.
+$$
+
+::: {#exr-mp-composition}
+## A polynomial density
+Let $f(x) = \tfrac13(1 + 2x + 3x^2)$ on $[0, 1]$.
+
+a. Which equation would inverse transform sampling have to solve for every sample?
+b. For a positive integer $i$, let $h_i(x) = i\,x^{i-1}$ on $[0, 1]$. Write $f$ as a mixture of the densities $h_1$, $h_2$ and $h_3$ (@def-mp-mixture). What are the weights?
+c. The density $h_i$ is the density of the largest of $i$ independent uniform random numbers, and also of $U^{1/i}$ for a single uniform $U$. Use each of these to write a sampler for $f$. How many uniforms does each sampler use on average, counting the one for the label?
+:::
+
+So we have two samplers for $f$, and both are exact. Which one should we use?
+
+::: {.callout-important title="Choose the cheaper sampler"}
+If two samplers are both exact, their samples are equally good, and we choose the one that costs less. To compare the costs, count how many uniform random numbers each sampler needs for one sample, and how much work it does with them.
+:::
+
+@fig-mp-composition shows samples of $f$, each colored by the component it was drawn from. Can we sample every polynomial density on $[0, 1]$ in this way?
+
+```{ojs}
+//| output: false
+compCount = 5000
+// f(x) = (1 + 2x + 3x²) / 3, as its coefficients of 1, x and x².
+compCoefficients = [1 / 3, 2 / 3, 1]
+compSample = compositionSample(VM.sampling.seededRandom(8), compCoefficients, compCount)
+```
+
+:::: {#fig-mp-composition}
+
+```{ojs}
+mpHistogramFigure({
+  hist: stackedHistogram(compSample.xs, compSample.labels, compCount, 3, 0, 1, 40),
+  tokens: ["fn", "ok", "warn"], labels: ["One uniform", "Largest of 2", "Largest of 3"],
+  curves: [{label: "f(x)", color: chartColors.ink, points: mpCurve(x => (1 + 2 * x + 3 * x * x) / 3, 0, 1)}],
+  xDomain: [0, 1], yDomain: [0, 2.3]
+})
+```
+
+5000 samples of $f(x) = \frac13(1 + 2x + 3x^2)$ by composition.
+
+::::
+
+::: {#exr-mp-composition-general}
+## Other polynomial densities
+Let $f(x) = \sum_{i=1}^m c_i\,x^{i-1}$ be a density on $[0, 1]$. For a positive integer $i$, let $h_i(x) = i\,x^{i-1}$ on $[0, 1]$, which is the density of the largest of $i$ independent uniforms.
+
+a. Suppose that every $c_i \ge 0$. Write $f$ as a mixture of $h_1, \ldots, h_m$. What are the weights, and why do they add up to 1?
+b. The function $6x - 6x^2$ is also a density on $[0, 1]$. What goes wrong if we use your formula from (a)?
+:::
+
+The density $6x - 6x^2$ needs a different method, which we will find in [the next chapter](../beta-distribution/#sec-beta-order).
+
+::: {#rem-mp-continuous .remark}
+## Continuous labels
+The label of a mixture does not have to be discrete. For example, first draw a number $P$ uniformly from $[0, 1]$, then flip a coin that shows heads with probability $P$ ten times, and count the heads. The count is drawn from a mixture of binomial distributions, one for every value of $P$. Drawing one variable given the value of another is also the idea behind [Gibbs sampling](../gibbs-sampling/).
+:::
+
+
+## Poisson counts from exponential gaps {#sec-mp-poisson}
+
+A mixture comes with its own experiment: the definition says how to produce a sample, and we only had to carry it out. Some distributions that are not mixtures come from an experiment too. A well-known example is the *Poisson distribution*, which for a parameter $\lambda > 0$ has
+$$
+P(N = n) = \frac{e^{-\lambda}\lambda^n}{n!}, \qquad n = 0, 1, 2, \ldots,
+$$
+and models the number of events in a unit of time, such as arrivals at a counter or decays of a radioactive sample, when events occur at an average rate of $\lambda$ per unit time. Its mean and its variance are both $\lambda$.
+
+We already have one sampler for it, the [linear search](../discrete-distributions/#exr-disc-poisson) of Discrete distributions, which computes each probability from the one before it. But the description above suggests another one: let the events arrive, and count them.
+
+Suppose that events arrive one after another, and that the *gaps* between them are independent exponential random variables with rate $\lambda$,
+$$
+X_1, X_2, X_3, \ldots
+$$
+The $n$-th event then arrives at time
+$$
+S_n = X_1 + \cdots + X_n.
+$$
+How many events arrive up to time 1? This number is
+$$
+N = \max\{n : S_n \le 1\},
+$$
+with $N = 0$ if the first event arrives after time 1. The next exercise shows that $N$ has the Poisson distribution.
+
+::: {#exr-mp-arrivals}
+## Counting arrivals
+Let $X_1, X_2, \ldots$ be independent exponential random variables with rate $\lambda$, let $S_n = X_1 + \cdots + X_n$, and let $N = \max\{n : S_n \le 1\}$, with $N = 0$ if $X_1 > 1$.
+
+a. Explain why $\{N \ge n\} = \{S_n \le 1\}$ for $n \ge 1$, and conclude that $P(N = n) = P(S_n \le 1) - P(S_{n+1} \le 1)$.
+b. Show by induction on $n$ that $S_n$ has density
+$$
+f_n(t) = \frac{\lambda^n t^{n-1}e^{-\lambda t}}{(n-1)!}, \qquad t \ge 0.
+$$
+For the induction step, $S_{n+1} = S_n + X_{n+1}$ is a sum of independent random variables, so $f_{n+1}(t) = \int_0^t f_n(s)\,\lambda e^{-\lambda(t-s)}\,ds$.
+c. Integrate $\int_0^1 f_{n+1}(t)\,dt$ by parts, once, to show that
+$$
+P(S_{n+1} \le 1) = P(S_n \le 1) - \frac{e^{-\lambda}\lambda^n}{n!}.
+$$
+d. Conclude that $N$ has the Poisson distribution with parameter $\lambda$. Check the case $n = 0$ separately.
+:::
+
+Part (b) is a fact about sums of exponentials that we will need again in [the next chapter](../beta-distribution/#sec-beta-ratio).
+
+::: {#prp-mp-erlang}
+## A sum of exponentials
+Let $X_1, \ldots, X_n$ be independent exponential random variables with rate $\lambda$. Then $X_1 + \cdots + X_n$ has density
+$$
+\frac{\lambda^n t^{n-1}e^{-\lambda t}}{(n-1)!}, \qquad t \ge 0.
+$$
+:::
+
+So to sample a Poisson distribution, we add up exponential gaps $X_i = -\frac1\lambda\ln U_i$ until they pass 1, and count the arrivals before that.
+
+In the app below, customers arrive at a counter, and the gaps between them are exponential with rate $\lambda = 4$ per minute. Click *Play* and let them come. Every time a minute ends, the number of customers in that minute is added to the bar chart. How many customers come in a minute? No two minutes are alike, but the bars settle on the Poisson distribution.
+
+
+```{ojs}
+//| output: false
+poisRate = 4
+// The stream of customers stops after this many minutes.
+poisEnd = 2000
+poisDefaultSeed = 1
+poisDefaultSpeed = 1
+
+// For each speed: how many minutes pass per second, and how many minutes the
+// picture shows. A fast stream is seen from further away, so that it still
+// moves calmly across the picture.
+poisSpeeds = new Map([
+  [1, {label: "1×", minutesPerSecond: 0.5, shown: 6, dot: 6}],
+  [5, {label: "5×", minutesPerSecond: 2.5, shown: 12, dot: 4.5}],
+  [30, {label: "30×", minutesPerSecond: 15, shown: 40, dot: 2.5}]
+])
+
+poisTraceItems = [
+  {label: "Observed", color: VM.plotting.alpha(chartColors.fn, 0.45)},
+  {label: "Expected (Poisson)", color: chartColors.alt}
+]
+```
+
+
+```{=html}
+<style>
+/* The Poisson app: its two buttons side by side, and a Speed menu no wider
+   than it needs to be. */
+#pois-app .pois-buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+#pois-app .pois-buttons form { flex: 0 0 auto; width: auto; margin: 0; }
+#pois-app .pois-speed, #pois-app .pois-speed select { width: 6rem; min-width: 0; }
+</style>
+```
+
+<div class="vm-app" id="pois-app">
+
+<div class="ojs-panel ojs-row">
+
+```{ojs}
+// poisState: {seed, time, playing}, with the time in minutes.
+viewof poisState = {
+  const root = document.createElement("div")
+  root.className = "pois-buttons"
+  const speedView = viewof poisSpeed
+  const playButton = Inputs.button("Play")
+  const resetButton = Inputs.button("Start over")
+
+  let state = {seed: VM.ui.urlParam("pois_seed", poisDefaultSeed), time: 0, playing: false}
+  root.value = state
+
+  function update(changes) {
+    state = {...state, ...changes}
+    root.value = state
+    const button = playButton.querySelector("button")
+    button.textContent = state.playing ? "Pause" : "Play"
+    // At the end of the stream, only "Start over" has something to do.
+    button.disabled = state.time >= poisEnd
+    root.dispatchEvent(new Event("input"))
+  }
+
+  let frame = 0
+  let last = 0
+  function step(now) {
+    // A tab that was in the background does not jump ahead.
+    const seconds = Math.min(0.1, Math.max(0, now - last) / 1000)
+    last = now
+    const time = Math.min(poisEnd, state.time + seconds * poisSpeeds.get(speedView.value).minutesPerSecond)
+    update({time, playing: time < poisEnd})
+    if (state.playing) frame = requestAnimationFrame(step)
+  }
+
+  // The buttons' own events stop here: only `update` changes the value.
+  playButton.addEventListener("input", event => {
+    event.stopPropagation()
+    cancelAnimationFrame(frame)
+    if (state.playing) return update({playing: false})
+    last = performance.now()
+    update({playing: true})
+    frame = requestAnimationFrame(step)
+  })
+  resetButton.addEventListener("input", event => {
+    event.stopPropagation()
+    cancelAnimationFrame(frame)
+    update({seed: Math.floor(Math.random() * 1e9), time: 0, playing: false})
+  })
+
+  root.append(playButton, resetButton)
+  invalidation.then(() => cancelAnimationFrame(frame))
+  return root
+}
+```
+
+```{ojs}
+viewof poisSpeed = {
+  let initial = Number(VM.ui.urlParam("pois_speed", poisDefaultSpeed))
+  if (!poisSpeeds.has(initial)) initial = poisDefaultSpeed
+  const select = Inputs.select([...poisSpeeds.keys()], {value: initial, label: "Speed", format: key => poisSpeeds.get(key).label})
+  select.classList.add("ojs-end", "pois-speed")
+  return select
+}
+```
+
+</div>
+
+
+```{ojs}
+//| output: false
+// poisCounted: {seed, minutes}, the number of whole minutes that have passed.
+// It changes only when a minute ends, so that the bar chart is not redrawn on
+// every frame of the animation.
+poisCounted = Generators.observe(notify => {
+  const view = viewof poisState
+  let last = null
+  function check() {
+    const seed = view.value.seed
+    const minutes = Math.floor(view.value.time)
+    if (last !== null && last.seed === seed && last.minutes === minutes) return
+    last = {seed, minutes}
+    notify(last)
+  }
+  check()
+  view.addEventListener("input", check)
+  return () => view.removeEventListener("input", check)
+})
+```
+
+```{ojs}
+//| output: false
+poisSeed = poisCounted.seed
+```
+
+```{ojs}
+//| output: false
+// The whole stream, sampled in advance: the arrival times, and the number of
+// customers in each minute.
+poisStream = poissonStream(VM.sampling.seededRandom(poisSeed), poisRate, poisEnd)
+```
+
+```{ojs}
+//| output: false
+poisPlot = VM.plotting.persistentPlot({height: "340px"})
+```
+
+```{ojs}
+//| output: false
+poisShow = new Set(poisTraces)
+```
+
+
+<div data-vm-modebar="off">
+
+```{ojs}
+// The stream: a dot for each customer, and above each minute the number of
+// customers in it. The current minute is shaded, and still counting.
+{
+  const {time} = poisState
+  const {shown, dot} = poisSpeeds.get(poisSpeed)
+  const close = shown <= 12
+  const from = Math.max(0, time - (shown - 1))
+  const to = from + shown
+  const current = Math.floor(time)
+
+  const before = [], during = []
+  let inCurrent = 0
+  for (const t of poisStream.times) {
+    if (t > time) break
+    if (t >= current) inCurrent++
+    if (t < from) continue
+    if (t >= current) during.push({x: t, y: 0})
+    else before.push({x: t, y: 0})
+  }
+
+  // The ends of the minutes, and the counts where there is room for them.
+  const ends = [], ticks = [], counts = []
+  for (let m = Math.ceil(from); m <= to; m++) {
+    ends.push(m)
+    if (close || m % 5 === 0) ticks.push(m)
+  }
+  for (let m = Math.ceil(from); m < current; m++) counts.push({x: m + 0.5, y: 1, label: String(poisStream.counts[m])})
+
+  const marks = [
+    Plot.rect([0], {x1: current, x2: Math.min(to, current + 1), y1: -1, y2: 1.6, fill: VM.plotting.alpha(chartColors.warn, 0.12)}),
+    Plot.ruleX(ends, {y1: -1, y2: 1.6, stroke: chartColors.muted, strokeWidth: 1, strokeOpacity: close ? 0.8 : 0.3}),
+    Plot.link([0], {x1: from, x2: to, y1: 0, y2: 0, stroke: chartColors.muted, strokeWidth: 1.5}),
+    Plot.dot(before, {x: "x", y: "y", r: dot, fill: chartColors.fn}),
+    Plot.dot(during, {x: "x", y: "y", r: dot, fill: chartColors.warn}),
+    Plot.ruleX([time], {y1: -1, y2: 1.6, stroke: chartColors.warn, strokeWidth: 2})
+  ]
+  if (close) {
+    marks.push(Plot.text(counts, {x: "x", y: "y", text: "label", fill: chartColors.fn, fontSize: 17, fontWeight: 600}))
+    marks.push(Plot.text([{x: current + 0.5, y: 1, label: String(inCurrent)}],
+      {x: "x", y: "y", text: "label", fill: chartColors.warn, fontSize: 17, fontWeight: 600}))
+  }
+
+  return Plot.plot(VM.plotting.plotOptions({
+    // The side margins are those of the bar chart below.
+    width, height: 130, marginTop: 8, marginBottom: 36, marginLeft: 56, marginRight: 12,
+    grid: false,
+    x: {domain: [from, to], label: "time (minutes)", labelAnchor: "center", labelArrow: "none", ticks, tickFormat: d => String(d)},
+    y: {domain: [-1, 1.6], axis: null},
+    marks
+  }))
+}
+```
+
+</div>
+
+<div class="ojs-chart-block">
+
+```{ojs}
+{
+  const minutes = poisCounted.minutes
+  // P(N > 13) is about 0.0001 at rate 4.
+  const maxCount = 13
+  const ks = [], bars = [], expected = [], barColors = []
+  for (let k = 0; k <= maxCount; k++) {
+    ks.push(k)
+    bars.push(0)
+    expected.push(minutes * VM.distributions.poissonPmf(k, poisRate))
+    barColors.push(VM.plotting.alpha(chartColors.fn, 0.35))
+  }
+  for (let m = 0; m < minutes; m++) {
+    const count = poisStream.counts[m]
+    if (count <= maxCount) bars[count]++
+  }
+  // At the slowest speed, the bar that the last minute went into stands out.
+  if (poisSpeed === 1 && minutes > 0 && poisStream.counts[minutes - 1] <= maxCount) {
+    barColors[poisStream.counts[minutes - 1]] = VM.plotting.alpha(chartColors.warn, 0.5)
+  }
+
+  // The height of the chart goes up in a few large steps, so that it stays
+  // still from one minute to the next.
+  let tallest = 0
+  for (let k = 0; k <= maxCount; k++) tallest = Math.max(tallest, bars[k], expected[k])
+  let top = 5
+  for (const height of [10, 25, 50, 100, 250, 500]) {
+    if (tallest > 0.95 * top) top = height
+  }
+
+  const data = []
+  if (poisShow.has("Observed")) {
+    data.push({x: ks, y: bars, type: "bar", width: 0.7, name: "Observed", showlegend: false,
+      marker: {color: barColors, line: {color: chartColors.fn, width: 1}}, hoverinfo: "skip"})
+  }
+  if (poisShow.has("Expected (Poisson)") && minutes > 0) {
+    data.push({x: ks, y: expected, type: "scatter", mode: "markers", name: "Expected (Poisson)", showlegend: false,
+      marker: {color: chartColors.alt, size: 7}, hoverinfo: "skip"})
+  }
+
+  return poisPlot(data, {
+    xaxis: {range: [-0.6, maxCount + 0.6], dtick: 1, zeroline: false, showgrid: false, title: "customers in a minute"},
+    yaxis: {range: [0, top], zeroline: false, title: "number of minutes", automargin: false},
+    margin: {l: 56, r: 12},
+    hovermode: false,
+    autosize: true
+  })
+}
+```
+
+```{ojs}
+viewof poisTraces = {
+  const labels = []
+  for (const item of poisTraceItems) labels.push(item.label)
+  return VM.ui.legendOverlay(poisTraceItems, {value: labels, corner: "top-right"})
+}
+```
+
+```{ojs}
+{
+  const minutes = poisCounted.minutes
+  let mean = "–", variance = "–", zeros = "–"
+  if (minutes > 0) {
+    const stats = countSummary(poisStream.counts.slice(0, minutes))
+    mean = stats.mean.toFixed(3)
+    variance = stats.variance.toFixed(3)
+    zeros = stats.zeroFraction.toFixed(4)
+  }
+  return VM.ui.statRow([
+    {label: "Minutes", value: minutes.toLocaleString()},
+    {label: "Mean count", value: mean},
+    {label: "Variance of counts", value: variance},
+    {label: "No customers", value: zeros, title: "the fraction of the minutes with no customer"}
+  ])
+}
+```
+
+</div>
+
+</div>
+
+
+```{ojs}
+//| output: false
+poisUrlSync = VM.ui.syncUrlParams({
+  pois_speed: [poisSpeed, poisDefaultSpeed],
+  pois_seed: [poisSeed, poisDefaultSeed]
+})
+```
+
+
+The app never starts again from time 0: a new minute usually begins in the middle of a gap. But by the [memoryless property](../inverse-transform/#exr-it-memoryless) of the exponential distribution, the rest of that gap is again exponential with rate $\lambda$. So every minute gives a new independent sample of $N$.
+
+::: {#exr-mp-poisson-app}
+## Counts and uniforms
+We sample $N$, the number of arrivals up to time 1, by drawing exponential gaps with rate $\lambda$ one at a time until their sum exceeds 1.
+
+a. For $\lambda = 4$, what are the mean and the variance of $N$? What is the probability of no arrival at all?
+b. How many uniforms does one sample of $N$ use, in terms of $N$? How many on average?
+:::
+
+### Knuth's product {#sec-mp-knuth}
+
+Each sample above costs $N + 1$ logarithms, one for each gap. Knuth [@knuth1997] noticed that they can all be avoided. Write each gap as $X_i = -\frac1\lambda \ln U_i$, and translate the event $\{S_n \le 1\}$ back to the uniforms.
+
+::: {#exr-mp-knuth}
+## Knuth's product
+Let $U_1, U_2, \ldots$ be independent uniforms on $(0, 1)$, let $X_i = -\frac1\lambda\ln U_i$ be exponential gaps with rate $\lambda$, and let $S_n = X_1 + \cdots + X_n$.
+
+a. Show that
+$$
+S_n \le 1 \quad\Longleftrightarrow\quad U_1 U_2 \cdots U_n \ge e^{-\lambda}.
+$$
+Take care with the direction of the inequality at each step.
+b. Use (a) to write an algorithm for $N = \max\{n : S_n \le 1\}$ that multiplies uniforms and never takes a logarithm.
+c. How many multiplications does your algorithm make on average? How many times does it evaluate the exponential function?
+:::
+
+So multiplying uniforms is cheaper than adding up the gaps. Is it also safe? In [Discrete distributions](../discrete-distributions/#exr-disc-underflow) the search for a binomial sample started from $q^n$, which the computer rounds to zero when $n$ is large, and the search then failed without any warning. Knuth's algorithm starts from $e^{-\lambda}$. In standard double precision the smallest positive number is about $4.9 \times 10^{-324} = e^{-744.4}$, and anything smaller is rounded to zero.
+
+::: {#exr-mp-underflow}
+## Knuth's product for large $\lambda$
+Knuth's algorithm computes $L = e^{-\lambda}$, multiplies uniforms $U_1 U_2 \cdots$ until the product is at most $L$, and returns the number of factors minus one. Positive numbers below about $e^{-744.4}$ are rounded to zero.
+
+a. Suppose that $\lambda$ is so large that $L$ is rounded to zero. When does the loop stop? Roughly what does the algorithm return, whatever $\lambda$ is? Use that $-\ln(U_1\cdots U_n)$ is a sum of $n$ exponential random variables with rate 1.
+b. Does adding up the exponential gaps, as in the app, have the same problem? Does the [linear search](../discrete-distributions/#exr-disc-poisson) of Discrete distributions, which starts from $P(0) = e^{-\lambda}$?
+:::
+
+@fig-mp-knuth shows the counts that Knuth's product returns as $\lambda$ grows. They should follow the dashed line.
+
+
+```{ojs}
+//| output: false
+// Knuth's sampler at rates 50, 100, ..., 1500, 40 counts at each.
+mpKnuth = {
+  const rates = []
+  for (let rate = 50; rate <= 1500; rate += 50) rates.push(rate)
+  return knuthMeans(VM.sampling.seededRandom(11), rates, 40)
+}
+```
+
+::::: {#fig-mp-knuth}
+
+```{ojs}
+{
+  const bandColor = VM.plotting.alpha(chartColors.fn, 0.2)
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height: 320, marginLeft: 50, marginBottom: 40,
+    x: {domain: [0, 1500], label: "λ", labelAnchor: "center"},
+    y: {domain: [0, 1500], label: "returned count"},
+    marks: [
+      Plot.line([{x: 0, y: 0}, {x: 1500, y: 1500}], {x: "x", y: "y", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4"}),
+      Plot.areaY(mpKnuth, {x: "rate", y1: "lo", y2: "hi", fill: bandColor}),
+      Plot.line(mpKnuth, {x: "rate", y: "mean", stroke: chartColors.fn, strokeWidth: 2}),
+      Plot.dot(mpKnuth, {x: "rate", y: "mean", fill: chartColors.fn, r: 2.5})
+    ]
+  }))
+  return VM.ui.staticFigure([chart], {key: [
+    {label: "Mean of 40 counts", marks: [
+      {mark: "line", stroke: chartColors.fn, strokeWidth: 2},
+      {mark: "dot", fill: chartColors.fn, r: 2.5}
+    ]},
+    {label: "Middle 80% of counts", mark: "area", fill: bandColor},
+    {label: "True mean λ", stroke: chartColors.ink, strokeWidth: 1.5, strokeDasharray: "6,4"}
+  ]})
+}
+```
+
+Counts returned by Knuth's product in double precision.
+
+:::::
+
+Adding up the gaps is slower, but it works for every $\lambda$, because it never computes $e^{-\lambda}$.
+
+The search, the gaps and the product all slow down as $\lambda$ grows. For large $\lambda$ there are faster methods, built on [rejection sampling](../rejection-sampling/); see Devroye's book [@devroye1986].
+
+::: {#rem-mp-binomial .remark}
+## The binomial approximation
+The Poisson distribution is also the limit of the binomial distribution with $n$ trials and success probability $\lambda/n$, as $n \to \infty$. So simulating $n$ trials for a large $n$ gives approximate Poisson samples. But this takes $n$ uniforms for each sample, while the exact samplers above need at most $\lambda + 1$ on average.
+:::
+
+
+
+## Summary
+
+- In [Mixtures](#sec-mp-mixture) we sampled in two steps, first a label and then its component. The variance of a mixture is the variance within the components plus the variance between them. A mixture of two components [can have a single bump](#sec-mp-modes), and it is [not the distribution of a weighted sum](#sec-mp-sum) of samples from the components.
+- In [Composition](#sec-mp-composition) we chose the mixture ourselves, and sampled polynomial densities with nonnegative coefficients without solving any equation. The same density can have several exact samplers, and we choose the cheapest one, by counting the uniforms and the work that each needs.
+- In [Poisson counts from exponential gaps](#sec-mp-poisson) we let events arrive with exponential gaps and counted them to get a Poisson sample. We replaced the logarithms by [Knuth's product](#sec-mp-knuth), and saw the product return a wrong answer without warning once $e^{-\lambda}$ is rounded to zero.
+
+Both methods of this chapter run an experiment that ends in the distribution we want. The next chapter, [The Beta distribution](../beta-distribution/), looks for such an experiment for a distribution that is not defined by one.
+
+
+## References
+
+::: {#refs}
+:::

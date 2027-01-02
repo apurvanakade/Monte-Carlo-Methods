@@ -8,7 +8,7 @@
 // sampling (X = F^{-1}(U)) for a few continuous distributions, the generalized
 // inverse for a CDF with jumps and flat stretches, sampling from a slice of a
 // distribution, the normal quantile by Newton's method, the Box-Muller
-// transform, and three Poisson samplers. Imported by the page's OJS cells and
+// transform. Imported by the page's OJS cells and
 // by method.test.js. Pure functions of numbers and a random source `rng` (a
 // function returning uniforms on [0, 1), e.g. from VM.sampling.seededRandom);
 // no DOM, no OJS. The normal CDF, quantile and density come from the library,
@@ -217,115 +217,4 @@ export function boxMullerSample(rng, n) {
     ys.push(y)
   }
   return {u1s, u2s, xs, ys}
-}
-
-// A Poisson(rate) count as the number of arrivals in [0, 1] when the gaps
-// between arrivals are independent Exponential(rate), each -ln(U) / rate with
-// U uniform on (0, 1]. Returns the count, the arrival times, and the number
-// of uniforms used (count + 1).
-export function poissonByGaps(rng, rate) {
-  const times = []
-  let time = 0
-  let uniforms = 0
-  for (;;) {
-    time += -Math.log(1 - rng()) / rate
-    uniforms++
-    if (time > 1) return {count: times.length, times, uniforms}
-    times.push(time)
-  }
-}
-
-// Knuth's version of the same sampler: multiply uniforms until the product
-// drops to exp(-rate) or below, with no logarithm in the loop. For rate above
-// about 745, exp(-rate) is 0 in double precision, and the loop then runs
-// until the product itself underflows: the count returned is wrong.
-export function poissonKnuth(rng, rate) {
-  const limit = Math.exp(-rate)
-  let product = 1
-  let uniforms = 0
-  for (;;) {
-    product *= 1 - rng()
-    uniforms++
-    if (product <= limit) return {count: uniforms - 1, uniforms}
-  }
-}
-
-// Poisson(rate) by the inverse transform, from one uniform u: walk up the
-// CDF, using P(N = k + 1) = P(N = k) * rate / (k + 1).
-export function poissonInversion(u, rate) {
-  let k = 0
-  let mass = Math.exp(-rate)
-  let cumulative = mass
-  while (cumulative < u) {
-    k++
-    mass *= rate / k
-    cumulative += mass
-    // Past the bulk the masses fall below rounding, and the sum can stall
-    // just under u.
-    if (mass === 0 && k > rate) break
-  }
-  return k
-}
-
-// One long stream of arrivals with exponential gaps, for the app: the arrival
-// times up to time `end` (a whole number), and counts[m], the number of
-// arrivals in [m, m + 1). Gaps run across the whole numbers; since they are
-// memoryless, the counts are still independent Poisson(rate) samples.
-export function poissonStream(rng, rate, end) {
-  const times = [], counts = []
-  for (let m = 0; m < end; m++) counts.push(0)
-  let time = -Math.log(1 - rng()) / rate
-  while (time < end) {
-    times.push(time)
-    counts[Math.floor(time)]++
-    time += -Math.log(1 - rng()) / rate
-  }
-  return {times, counts}
-}
-
-// The mean, variance (dividing by n), fraction of zeros and largest of a
-// list of counts.
-export function countSummary(counts) {
-  const n = counts.length
-  let sum = 0, sumSquares = 0, zeros = 0, max = 0
-  for (const c of counts) {
-    sum += c
-    sumSquares += c * c
-    if (c === 0) zeros++
-    max = Math.max(max, c)
-  }
-  const mean = sum / n
-  return {n, mean, variance: sumSquares / n - mean * mean, zeroFraction: zeros / n, max}
-}
-
-// The fraction of `counts` equal to each k = 0, ..., max.
-export function countFrequencies(counts, max) {
-  const frequencies = []
-  for (let k = 0; k <= max; k++) frequencies.push(0)
-  for (const c of counts) {
-    if (c <= max) frequencies[c] += 1 / counts.length
-  }
-  return frequencies
-}
-
-// The mean of `samples` counts from Knuth's sampler at each rate, with the
-// 10% and 90% quantiles of the counts (lo, hi).
-export function knuthMeans(rng, rates, samples) {
-  const points = []
-  for (const rate of rates) {
-    const counts = []
-    let sum = 0
-    for (let i = 0; i < samples; i++) {
-      const count = poissonKnuth(rng, rate).count
-      counts.push(count)
-      sum += count
-    }
-    counts.sort((a, b) => a - b)
-    points.push({
-      rate, mean: sum / samples,
-      lo: counts[Math.floor(0.1 * (samples - 1))],
-      hi: counts[Math.ceil(0.9 * (samples - 1))]
-    })
-  }
-  return points
 }

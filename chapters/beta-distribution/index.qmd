@@ -1,0 +1,685 @@
+---
+title: "The Beta Distribution"
+
+execute:
+  echo: false
+---
+
+::: {.callout-warning title="Under construction"}
+This chapter is being rewritten in a question-first format and is currently being reviewed.
+:::
+
+In the [last chapter](../mixtures-poisson/) we sampled a mixture and a Poisson count by running the experiment that produces them. Each of these distributions came with its experiment. But what if all we are given is a density?
+
+Suppose that a coin has an unknown bias, the probability of heads, about which we know nothing in advance: every value in $[0, 1]$ is equally likely. We flip the coin 9 times and see 2 heads. What we now know about the bias is described by the density
+$$
+f(x) = 360\,x^2(1-x)^7, \qquad 0 \le x \le 1.
+$$
+Here $x^2(1-x)^7$ is proportional to the probability that a coin with bias $x$ shows 2 heads and 7 tails, and the constant $360$ makes the area under $f$ equal to 1. To simulate anything that depends on the bias of this coin, such as the number of heads in its next ten flips, we need samples from $f$. [Composition](../mixtures-poisson/#sec-mp-composition) does not help, because some of the coefficients of this polynomial are negative.
+
+In this chapter we look for an experiment that ends in this density.
+
+
+```{ojs}
+//| output: false
+// VM is the mathviz library, loaded on every page by the mathviz extension.
+VM = window.VM
+
+// vmTheme re-runs every cell that bakes a palette color into a trace when
+// the reader toggles dark mode; chartColors is that palette.
+vmTheme = Generators.observe(notify => VM.plotting.onThemeChange(notify))
+chartColors = VM.plotting.colors(vmTheme)
+
+// The samplers themselves live in method.js, where method.test.js checks them
+// against theory.
+import {betaMoments, orderStatisticSamples, halfIntegerBetaSamples, stackedHistogram, sampleMoments} from "./method.js"
+```
+
+```{ojs}
+//| output: false
+// The static figures are Observable Plot charts with a key under them. These
+// functions read chartColors, so every figure built with them redraws on a
+// dark-mode toggle.
+
+// A histogram of samples under the curves they should follow. `hist` is
+// stackedHistogram's output; part k of each bar is filled with the palette
+// color tokens[k]. `curves` are {label, points: [{x, y}], color, dash}. The
+// axes are xDomain and yDomain; anything outside is clipped. `labels` name
+// the histogram's parts in the key.
+function betaHistogramFigure({hist, tokens, labels, curves, xDomain, yDomain, title, height = 300}) {
+  const marks = []
+  const key = []
+  const base = new Array(hist.centers.length).fill(0)
+  for (let k = 0; k < hist.parts.length; k++) {
+    const color = chartColors[tokens[k]]
+    const fill = VM.plotting.alpha(color, 0.35)
+    const rows = []
+    for (let i = 0; i < hist.centers.length; i++) {
+      const top = base[i] + hist.parts[k][i]
+      if (top > base[i]) rows.push({x1: hist.edges[i], x2: hist.edges[i + 1], y1: base[i], y2: top})
+      base[i] = top
+    }
+    marks.push(Plot.rect(rows, {x1: "x1", x2: "x2", y1: "y1", y2: "y2", fill, stroke: color, strokeWidth: 0.75, clip: true}))
+    key.push({label: labels[k], marks: [
+      {mark: "area", fill},
+      {mark: "line", stroke: color, strokeWidth: 0.75}
+    ]})
+  }
+  for (const curve of curves) {
+    marks.push(Plot.line(curve.points, {x: "x", y: "y", stroke: curve.color, strokeWidth: 2, strokeDasharray: curve.dash, clip: true}))
+    key.push({label: curve.label, stroke: curve.color, strokeWidth: 2, strokeDasharray: curve.dash})
+  }
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width, height, marginLeft: 40, marginBottom: 40,
+    x: {domain: xDomain, label: "x", labelAnchor: "center"},
+    y: {domain: yDomain, label: "density"},
+    marks
+  }))
+  return VM.ui.staticFigure(chart, {key, title})
+}
+
+// The points {x, y} of f at steps + 1 evenly spaced x in [lo, hi].
+function betaCurve(f, lo, hi, steps = 400) {
+  const points = []
+  for (let i = 0; i <= steps; i++) {
+    const x = lo + (hi - lo) * i / steps
+    points.push({x, y: f(x)})
+  }
+  return points
+}
+
+// A slider's value once it has paused for 300 ms: for a figure that
+// re-simulates on every change, too much for every tick of a drag.
+function betaPaused(input) {
+  return Generators.observe(notify => {
+    let timer = null
+    const onInput = () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => notify(input.value), 300)
+    }
+    notify(input.value)
+    input.addEventListener("input", onInput)
+    return () => {
+      clearTimeout(timer)
+      input.removeEventListener("input", onInput)
+    }
+  })
+}
+```
+
+
+
+## Inverting the CDF {#sec-beta-invert}
+
+The density $f$ of the bias belongs to a well-known family of distributions on the interval $[0, 1]$.
+
+::: {#def-beta-density}
+## The Beta distribution
+For $a > 0$ and $b > 0$, the $\text{Beta}(a, b)$ distribution has density
+$$
+f(x) = \frac{\Gamma(a+b)}{\Gamma(a)\,\Gamma(b)}\; x^{a-1}(1-x)^{b-1}, \qquad 0 \le x \le 1,
+$$
+where $\Gamma(a) = \int_0^\infty t^{a-1}e^{-t}\,dt$ is the gamma function.
+:::
+
+For a positive integer $n$ we have $\Gamma(n) = (n-1)!$, so for positive integers $a$ and $b$ the density is
+$$
+f(x) = \frac{(a+b-1)!}{(a-1)!\,(b-1)!}\; x^{a-1}(1-x)^{b-1}.
+$$
+So the bias of our coin has the $\text{Beta}(3, 8)$ distribution, with the constant $10!/(2!\,7!) = 360$. In general, if we know nothing about the bias of a coin in advance and then see $h$ heads and $t$ tails, what we know about its bias is described by $\text{Beta}(h + 1, t + 1)$.
+
+Let us first see how far inverse transform sampling gets us.
+
+::: {#exr-beta-invert}
+## Can we invert the CDF?
+Let $X$ have the $\text{Beta}(a, b)$ distribution (@def-beta-density), with CDF $F(x) = P(X \le x)$.
+
+a. Take $b = 1$. Compute $F$ and $F^{-1}$, and write a sampler for $\text{Beta}(a, 1)$ that uses one uniform random number $U$.
+b. Take $a = b = 2$. Compute $F$. Which equation would you have to solve for every sample?
+c. For positive integers $a$ and $b$, the CDF $F$ is a polynomial. What is its degree? What is it for $\text{Beta}(3, 8)$?
+:::
+
+So $\text{Beta}(a, 1)$ is easy to sample, as $U^{1/a}$, but in general we have to solve a polynomial equation for every sample. We could do this numerically, as we did for the [normal distribution](../inverse-transform/#sec-it-newton), at the price of running a root-finder every time. Can we avoid solving equations altogether?
+
+
+## Order statistics {#sec-beta-order}
+
+Let us start with a simple experiment: draw $n$ uniform random numbers, and keep the largest. We have already met this experiment in [Composition](../mixtures-poisson/#sec-mp-composition), where the largest of $n$ uniforms was one of our components.
+
+::: {#exr-beta-max}
+## The largest and the smallest
+Let $U_1, \ldots, U_n$ be independent uniform random numbers on $[0, 1]$.
+
+a. The density of $\max(U_1, \ldots, U_n)$ is $n\,x^{n-1}$ on $[0, 1]$. Which Beta distribution (@def-beta-density) is this?
+b. Find the CDF and the density of $\min(U_1, \ldots, U_n)$. Which Beta distribution is this?
+:::
+
+So the largest and the smallest of $n$ uniforms both have a Beta distribution. What about the numbers between the smallest and the largest?
+
+::: {#def-beta-order}
+## Order statistics
+Let $U_1, \ldots, U_n$ be random numbers. Sorting them in increasing order gives
+$$
+U_{(1)} \le U_{(2)} \le \cdots \le U_{(n)}.
+$$
+The $k$-th smallest, $U_{(k)}$, is called the $k$-th *order statistic*.
+:::
+
+So $U_{(1)}$ is the smallest, $U_{(n)}$ is the largest, and for odd $n$ the one in the middle is the median. The largest is at most $x$ when *all* $n$ numbers are at most $x$. For the $k$-th smallest we have to count how many of them are.
+
+::: {#exr-beta-kth}
+## The CDF of the $k$-th smallest
+Let $U_1, \ldots, U_n$ be independent uniform random numbers on $[0, 1]$, and let $U_{(k)}$ be the $k$-th smallest of them (@def-beta-order). Fix $0 \le x \le 1$, and let $N_x$ be the number of the $U_i$ that are at most $x$.
+
+a. What is the distribution of $N_x$?
+b. Express the event $\{U_{(k)} \le x\}$ in terms of $N_x$, and conclude that
+$$
+P(U_{(k)} \le x) = \sum_{i=k}^{n} \binom{n}{i}\, x^i (1-x)^{n-i}.
+$$
+:::
+
+To recognize this distribution we need its density, which is the derivative of the sum. Each term of the sum gives two terms by the product rule, and most of them cancel.
+
+::: {#exr-beta-kth-density}
+## The density of the $k$-th smallest
+Let $F(x) = \sum_{i=k}^{n} \binom{n}{i}\, x^i (1-x)^{n-i}$ be the CDF of the $k$-th smallest of $n$ independent uniforms (@exr-beta-kth), and let
+$$
+t_i = n\binom{n-1}{i}\, x^{i}(1-x)^{n-1-i} \quad (0 \le i \le n-1), \qquad t_n = 0.
+$$
+
+a. Use the identities $i\binom{n}{i} = n\binom{n-1}{i-1}$ and $(n-i)\binom{n}{i} = n\binom{n-1}{i}$ to show that the derivative of the $i$-th term of $F$ is $t_{i-1} - t_i$.
+b. Add up the derivatives to find the density of $U_{(k)}$. Which Beta distribution is this?
+c. Which $n$ and $k$ give $\text{Beta}(3, 8)$, the distribution of the bias of a coin that showed 2 heads in 9 flips?
+:::
+
+The exercise above proves the following proposition.
+
+::: {#prp-beta-order}
+## Order statistics are Beta distributed
+The $k$-th smallest of $n$ independent uniforms on $[0, 1]$ has the $\text{Beta}(k,\, n - k + 1)$ distribution. So for positive integers $a$ and $b$, the $a$-th smallest of $a + b - 1$ independent uniforms is a sample from $\text{Beta}(a, b)$.
+:::
+
+Notice how this matches the density $x^{a-1}(1-x)^{b-1}$: if the $a$-th smallest uniform is at $x$, then $a - 1$ of the uniforms are below $x$ and $b - 1$ are above it. So we can sample the bias of our coin by drawing ten uniforms, sorting them and returning the third smallest, without solving any equation! And the density $6x - 6x^2$ of [the last chapter](../mixtures-poisson/#exr-mp-composition-general), which we could not sample by composition, is $\text{Beta}(2, 2)$, the distribution of the median of three uniforms.
+
+The app below runs this experiment $N$ times. The strip along the bottom shows the $a + b - 1$ uniforms of the first experiment, with the $a$-th smallest highlighted. The histogram collects the $a$-th smallest from all $N$ experiments.
+
+
+```{ojs}
+//| output: false
+ordMaxN = 5000
+ordMaxParameter = 10
+ordDefaultSeed = 1
+ordDefaultN = 1000
+ordDefaultA = 3
+ordDefaultB = 8
+
+ordTraceItems = [
+  {label: "Histogram of samples", color: chartColors.fn},
+  {label: "Beta(a, b) density", color: chartColors.ink},
+  {label: "One experiment's uniforms", color: chartColors.muted},
+  {label: "Its a-th smallest", color: chartColors.alt}
+]
+```
+
+
+<div class="vm-app" id="order-app">
+
+<div class="ojs-panel">
+
+```{ojs}
+// Runs the experiments again. The first run (on page load) uses the seed in
+// the URL, so a shared link reproduces the same samples.
+viewof ordRedraw = {
+  const button = Inputs.button("Draw new samples", {value: 0, reduce: v => v + 1})
+  button.classList.add("ojs-end")
+  return button
+}
+```
+
+</div>
+
+
+```{ojs}
+//| output: false
+ordSeed = {
+  if (ordRedraw === 0) return VM.ui.urlParam("ord_seed", ordDefaultSeed)
+  return Math.floor(Math.random() * 1e9)
+}
+```
+
+```{ojs}
+//| output: false
+// All ordMaxN experiments, run once per seed and pair (a, b). The N slider
+// only chooses how many of them the histogram shows.
+ordSamples = orderStatisticSamples(VM.sampling.seededRandom(ordSeed), ordA, ordB, ordMaxN)
+```
+
+```{ojs}
+//| output: false
+ordStats = sampleMoments(ordSamples.samples, ordN)
+```
+
+```{ojs}
+//| output: false
+ordPlot = VM.plotting.persistentPlot({height: "440px"})
+```
+
+```{ojs}
+//| output: false
+ordShow = new Set(ordTraces)
+```
+
+
+<div class="ojs-chart-block">
+
+```{ojs}
+{
+  const hist = stackedHistogram(ordSamples.samples, null, ordN, 1, 0, 1, 40)
+  const curve = VM.distributions.sampleCurve(x => VM.distributions.betaPdf(x, ordA, ordB), 0, 1, {n: 401})
+
+  // The first experiment's uniforms on a strip under the histogram (the
+  // second y axis), with the a-th smallest apart from the others.
+  const first = ordSamples.first
+  const otherX = [], otherY = []
+  for (let i = 0; i < first.length; i++) {
+    if (i !== ordA - 1) {
+      otherX.push(first[i])
+      otherY.push(0)
+    }
+  }
+
+  const data = []
+  if (ordShow.has("Histogram of samples")) {
+    data.push({x: hist.centers, y: hist.parts[0], width: hist.width, type: "bar", name: "Histogram of samples", showlegend: false,
+      marker: {color: VM.plotting.alpha(chartColors.fn, 0.35), line: {color: chartColors.fn, width: 1}}, hoverinfo: "skip"})
+  }
+  if (ordShow.has("Beta(a, b) density")) {
+    data.push({x: curve.xs, y: curve.ys, type: "scatter", mode: "lines", name: "Beta(a, b) density", showlegend: false,
+      line: {color: chartColors.ink, width: 2.5}, hoverinfo: "skip"})
+  }
+  data.push({x: [0, 1], y: [0, 0], yaxis: "y2", type: "scatter", mode: "lines", showlegend: false,
+    line: {color: chartColors.muted, width: 1}, hoverinfo: "skip"})
+  if (ordShow.has("One experiment's uniforms")) {
+    data.push({x: otherX, y: otherY, yaxis: "y2", type: "scatter", mode: "markers", name: "One experiment's uniforms", showlegend: false,
+      marker: {color: chartColors.muted, size: 9}, hoverinfo: "skip"})
+  }
+  if (ordShow.has("Its a-th smallest")) {
+    data.push({x: [first[ordA - 1]], y: [0], yaxis: "y2", type: "scatter", mode: "markers", name: "Its a-th smallest", showlegend: false,
+      marker: {color: chartColors.alt, size: 14, line: {color: chartColors.halo, width: 1.5}}, hoverinfo: "skip"})
+  }
+
+  return ordPlot(data, {
+    xaxis: {range: [-0.02, 1.02], zeroline: false, title: "x", anchor: "y2"},
+    yaxis: {domain: [0.22, 1], rangemode: "tozero", title: "density"},
+    yaxis2: {domain: [0, 0.12], range: [-1, 1], visible: false, fixedrange: true},
+    bargap: 0,
+    hovermode: false,
+    // New parameters reset any zoom; a new sample keeps it.
+    uirevision: ordA + ":" + ordB,
+    autosize: true
+  })
+}
+```
+
+```{ojs}
+viewof ordTraces = {
+  const labels = []
+  for (const item of ordTraceItems) labels.push(item.label)
+  return VM.ui.legendOverlay(ordTraceItems, {value: labels, corner: "top-right"})
+}
+```
+
+<div class="ojs-chart-controls ojs-grid">
+
+```{ojs}
+viewof ordA = {
+  const initial = Math.min(ordMaxParameter, Math.max(1, Math.round(VM.ui.urlParam("ord_a", ordDefaultA))))
+  const slider = Inputs.range([1, ordMaxParameter], {step: 1, value: initial, label: "a"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+```{ojs}
+viewof ordB = {
+  const initial = Math.min(ordMaxParameter, Math.max(1, Math.round(VM.ui.urlParam("ord_b", ordDefaultB))))
+  const slider = Inputs.range([1, ordMaxParameter], {step: 1, value: initial, label: "b"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+```{ojs}
+viewof ordN = {
+  const initial = Math.min(ordMaxN, Math.max(10, Math.round(VM.ui.urlParam("ord_n", ordDefaultN))))
+  const slider = Inputs.range([10, ordMaxN], {step: 10, value: initial, label: "Samples N"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+</div>
+
+```{ojs}
+VM.ui.statRow([
+  {label: "Highlighted value", value: ordSamples.first[ordA - 1].toFixed(4), title: "the a-th smallest uniform of the experiment on the strip: the first of the N samples"},
+  {label: "Sample mean", value: ordStats.mean.toFixed(4), title: "the mean of the N samples"},
+  {label: "Sample variance", value: ordStats.variance.toFixed(4), title: "the variance of the N samples, dividing by N − 1"}
+])
+```
+
+</div>
+
+</div>
+
+
+```{ojs}
+//| output: false
+ordUrlSync = VM.ui.syncUrlParams({
+  ord_seed: [ordSeed, ordDefaultSeed],
+  ord_a: [ordA, ordDefaultA],
+  ord_b: [ordB, ordDefaultB],
+  ord_n: [ordN, ordDefaultN]
+})
+```
+
+
+::: {#exr-beta-mirror}
+## Counting from the other end
+Let $X$ be the $a$-th smallest of $a + b - 1$ independent uniforms on $[0, 1]$, so that $X$ has the $\text{Beta}(a, b)$ distribution (@prp-beta-order).
+
+a. If $U$ is uniform on $[0, 1]$, then so is $1 - U$. Use this to show that $1 - X$ has the $\text{Beta}(b, a)$ distribution.
+b. Set [the app](?ord_a=3&ord_b=8&ord_n=5000#order-app) to $a = 3$, $b = 8$ and $N = 5000$, and write down *Sample mean* and *Sample variance*. Use (a) to predict roughly what they will be for $a = 8$ and $b = 3$. Then move the sliders to check your prediction.
+:::
+
+### Moments without integrals {#sec-beta-spacings}
+
+What is the mean of a Beta distribution? We could integrate $x$ against the density. But for positive integers $a$ and $b$ the experiment gives the answer with no integral at all, if we look at the *gaps* between the sorted numbers instead of the numbers themselves.
+
+::: {#exr-beta-spacings}
+## The gaps between the uniforms
+Let $U_{(1)} \le \cdots \le U_{(n)}$ be $n$ independent uniform random numbers on $[0, 1]$, sorted. They cut the interval into $n + 1$ gaps
+$$
+G_1 = U_{(1)}, \qquad G_j = U_{(j)} - U_{(j-1)} \;\; (2 \le j \le n), \qquad G_{n+1} = 1 - U_{(n)}.
+$$
+
+a. Place $n + 1$ independent uniform points on a circle of circumference 1, and cut the circle open at the first point, as in @fig-beta-circle. Explain why the other $n$ points become $n$ independent uniform numbers on $[0, 1]$, and why the $n + 1$ arcs between neighboring points all have the same distribution.
+b. Use (a) to find $\mathbb{E}[G_j]$ for every $j$, and then $\mathbb{E}[U_{(k)}]$.
+c. By @prp-beta-order, $\text{Beta}(a, b)$ is the distribution of $U_{(a)}$ for $n = a + b - 1$. What is its mean?
+d. A coin came up heads 2 times in 9 flips, and its bias has the $\text{Beta}(3, 8)$ distribution. Is the mean of the bias equal to the observed fraction of heads? Set [the app](?ord_a=3&ord_b=8&ord_n=5000#order-app) to $a = 3$, $b = 8$ and $N = 5000$, and compare *Sample mean* with your answer.
+:::
+
+::: {#fig-beta-circle}
+
+```{ojs}
+{
+  // Six points on a circle, and below it the circle cut open at the first
+  // point and laid out as [0, 1]. Coordinates are pixels, with y upward, and
+  // the interval is as long as the circle is around, so the arcs and the gaps
+  // have the same lengths. Positions run clockwise from the first point.
+  const positions = [0, 0.13, 0.31, 0.46, 0.72, 0.87, 1]
+  const subscripts = "₁₂₃₄₅₆"
+  const w = Math.min(width, 480)
+  const left = 20, length = w - 2 * left
+  const radius = length / (2 * Math.PI)
+  const lineY = 28
+  const centerX = w / 2, centerY = lineY + 46 + radius
+  const h = centerY + radius + 36
+
+  const onCircle = (t, r) => ({x: centerX + r * Math.sin(2 * Math.PI * t), y: centerY + r * Math.cos(2 * Math.PI * t)})
+  const circle = []
+  for (let i = 0; i <= 120; i++) circle.push(onCircle(i / 120, radius))
+
+  const points = []
+  const gapLabels = []
+  for (let k = 0; k < positions.length - 1; k++) {
+    if (k > 0) points.push(onCircle(positions[k], radius), {x: left + length * positions[k], y: lineY})
+    const middle = (positions[k] + positions[k + 1]) / 2
+    const inside = onCircle(middle, radius - 17)
+    const label = "G" + subscripts[k]
+    gapLabels.push({x: inside.x, y: inside.y, label}, {x: left + length * middle, y: lineY + 15, label})
+  }
+  // The first point, which becomes both ends of the interval.
+  const first = onCircle(0, radius)
+  const firstPoints = [first, {x: left, y: lineY}, {x: left + length, y: lineY}]
+  const ends = [{x: left, y: lineY, label: "0"}, {x: left + length, y: lineY, label: "1"}]
+
+  const chart = Plot.plot(VM.plotting.plotOptions({
+    width: w, height: h, marginTop: 0, marginBottom: 0, marginLeft: 0, marginRight: 0,
+    grid: false,
+    x: {domain: [0, w], axis: null},
+    y: {domain: [0, h], axis: null},
+    marks: [
+      Plot.line(circle, {x: "x", y: "y", stroke: chartColors.ink, strokeWidth: 1.5}),
+      Plot.link([first], {x1: "x", y1: first.y - 10, x2: "x", y2: first.y + 12, stroke: chartColors.warn, strokeWidth: 2}),
+      Plot.link([{x1: left, x2: left + length}], {x1: "x1", y1: lineY, x2: "x2", y2: lineY, stroke: chartColors.ink, strokeWidth: 1.5}),
+      Plot.dot(points, {x: "x", y: "y", r: 5, fill: chartColors.fn}),
+      Plot.dot(firstPoints, {x: "x", y: "y", r: 5, fill: chartColors.warn}),
+      Plot.text(gapLabels, {x: "x", y: "y", text: "label", fill: chartColors.ink, fontSize: 13}),
+      Plot.text(ends, {x: "x", y: "y", text: "label", dy: 18, fill: chartColors.ink, fontSize: 13}),
+      Plot.text([first], {x: "x", y: "y", text: () => "cut here", dy: -22, fill: chartColors.ink, fontSize: 13})
+    ]
+  }))
+  return VM.ui.staticFigure(chart, {})
+}
+```
+
+Six points on a circle, cut open at the first one.
+
+:::
+
+### What does it cost? {#sec-beta-cost}
+
+We have an exact sampler for $\text{Beta}(a, b)$ when $a$ and $b$ are positive integers. What does it cost when $a$ and $b$ are large?
+
+::: {#exr-beta-cost}
+## The cost of sorting
+Suppose we sample $\text{Beta}(a, b)$, for positive integers $a$ and $b$, as the $a$-th smallest of $a + b - 1$ uniform random numbers.
+
+a. A coin comes up heads 299 times in 1098 flips, so what we know about its bias is described by $\text{Beta}(300, 800)$. How many uniforms does one sample of the bias cost?
+b. Sorting $n$ numbers takes about $n\log_2 n$ comparisons. About how many is that in (a)?
+c. We want to sample $\text{Beta}(2.5, 1)$. Can we use order statistics? Can we use inverse transform sampling?
+:::
+
+So the more often we flip the coin, the more it costs to sample its bias. There are faster ways to find the $a$-th smallest number than sorting the whole list, but we still have to draw and compare all $a + b - 1$ uniforms. And the method only works when $a$ and $b$ are integers.
+
+
+## Ratios of sums {#sec-beta-ratio}
+
+Is there another experiment that ends in a Beta distribution, one that needs no sorting and also works for other values of $a$ and $b$? There is, and it starts from the exponential distribution. Recall from [Inverse transform sampling](../inverse-transform/#sec-it-functions) that if $U$ is uniform on $(0, 1)$ then $E = -\ln U$ has the exponential distribution with rate 1, whose density is $e^{-x}$ for $x > 0$. This is the first member of another family.
+
+::: {#def-beta-gamma}
+## The Gamma distribution
+For $a > 0$, the $\text{Gamma}(a)$ distribution has density
+$$
+g_a(x) = \frac{x^{a-1}e^{-x}}{\Gamma(a)}, \qquad x > 0.
+$$
+:::
+
+So $\text{Gamma}(1)$ is the exponential distribution with rate 1. We get the next members of the family by adding up independent exponential random numbers, as we did with the gaps between arrivals in the [last chapter](../mixtures-poisson/#sec-mp-poisson).
+
+::: {#exr-beta-erlang}
+## Sums of exponentials
+Let $E_1, E_2, \ldots$ be independent exponential random numbers with rate 1, and let $S_k = E_1 + \cdots + E_k$. By the proposition on [a sum of exponentials](../mixtures-poisson/#prp-mp-erlang), the sum of $k$ independent exponentials with rate $\lambda$ has density $\dfrac{\lambda^k x^{k-1}e^{-\lambda x}}{(k-1)!}$ for $x > 0$.
+
+a. Show that $S_k$ has the $\text{Gamma}(k)$ distribution (@def-beta-gamma).
+b. Write each $E_i$ as $-\ln U_i$, where $U_1, U_2, \ldots$ are independent uniforms on $(0, 1)$. Write $S_k$ in terms of $U_1, \ldots, U_k$ using a single logarithm.
+:::
+
+So for a positive integer $k$ we can sample $\text{Gamma}(k)$ with $k$ uniforms and one logarithm, as
+$$
+S_k = -\ln(U_1 U_2 \cdots U_k).
+$$
+Now for the experiment itself: we take two independent Gamma random numbers, and ask what fraction of their sum the first one makes up.
+
+::: {#exr-beta-ratio}
+## The gamma ratio
+Let $a > 0$ and $b > 0$ be real numbers, not necessarily integers. Let $G_a$ and $G_b$ be independent random numbers with the $\text{Gamma}(a)$ and $\text{Gamma}(b)$ distributions (@def-beta-gamma), and let
+$$
+X = \frac{G_a}{G_a + G_b} \qquad\text{and}\qquad S = G_a + G_b.
+$$
+
+a. Write down the joint density of $(G_a, G_b)$.
+b. The pair $(G_a, G_b)$ is recovered from $(X, S)$ by $G_a = XS$ and $G_b = (1 - X)S$. Show that the Jacobian determinant of the map $(x, s) \mapsto (xs, (1-x)s)$ is $s$.
+c. Use the change of variables formula to show that the joint density of $(X, S)$ is
+$$
+\frac{1}{\Gamma(a)\,\Gamma(b)}\; x^{a-1}(1-x)^{b-1} \cdot s^{a+b-1}e^{-s}, \qquad 0 < x < 1, \; s > 0.
+$$
+d. The joint density is a function of $x$ times a function of $s$. Conclude that $X$ and $S$ are independent, and identify the distribution of each.
+:::
+
+This proves the following proposition.
+
+::: {#prp-beta-ratio}
+## The gamma ratio
+Let $G_a$ and $G_b$ be independent with the $\text{Gamma}(a)$ and $\text{Gamma}(b)$ distributions, where $a, b > 0$. Then
+$$
+\frac{G_a}{G_a + G_b} \sim \text{Beta}(a, b) \qquad\text{and}\qquad G_a + G_b \sim \text{Gamma}(a + b),
+$$
+and the two are independent.
+:::
+
+The same computation explains the constant in the density of the Beta distribution, which we stated in @def-beta-density without a proof.
+
+::: {#exr-beta-constant}
+## The constant of the Beta distribution
+For $a, b > 0$, the joint density of $X$ and $S$ in @exr-beta-ratio (c) integrates to 1 over $0 < x < 1$ and $s > 0$. Use this, and the definition $\Gamma(a + b) = \int_0^\infty s^{a+b-1}e^{-s}\,ds$, to show that
+$$
+\int_0^1 x^{a-1}(1-x)^{b-1}\,dx = \frac{\Gamma(a)\,\Gamma(b)}{\Gamma(a+b)}.
+$$
+:::
+
+For positive integers $a$ and $b$ we can sample both Gamma distributions by @exr-beta-erlang, and this gives a second sampler for the Beta distribution,
+$$
+X = \frac{\ln(U_1 \cdots U_a)}{\ln(U_1 \cdots U_a\, U_{a+1} \cdots U_{a+b})}.
+$$
+Let us count the uniforms again. This sampler uses $a + b$ of them, one more than order statistics, and two logarithms. But it makes no comparisons at all!
+
+::: {#rem-beta-underflow .remark}
+## Add the logarithms when $a + b$ is large
+A product of $n$ uniforms is typically about $e^{-n}$. So for large $a + b$ this sampler fails in the same way as [Knuth's product](../mixtures-poisson/#exr-mp-underflow): in double precision the product in the denominator is rounded to $0$, and the computer returns $X = 0$ without any warning. In practice we compute $-\ln(U_1 \cdots U_n)$ as the sum $-\ln U_1 - \cdots - \ln U_n$. This takes $a + b$ logarithms instead of two, but it works for all positive integers $a$ and $b$.
+:::
+
+::: {#rem-beta-related .remark}
+## How the two samplers are related
+Let $S_1 < S_2 < \cdots < S_{n+1}$ be the partial sums of $n + 1$ independent exponential random numbers with rate 1. Then the ratios $S_1/S_{n+1}, \ldots, S_n/S_{n+1}$ have the same joint distribution as $n$ independent uniforms, sorted [@devroye1986]. So the gamma ratio $S_k/S_{n+1}$ has the distribution of the $k$-th smallest of $n$ uniforms, and the gaps of @exr-beta-spacings are distributed like $n + 1$ exponentials, each divided by their sum.
+:::
+
+### Beyond integers {#sec-beta-half}
+
+In @prp-beta-ratio the numbers $a$ and $b$ do not have to be integers. So we can sample $\text{Beta}(a, b)$ for every $a$ and $b$ for which we can sample the two Gamma distributions. Which Gamma distributions can we sample, besides those of the integers? The normal distribution gives us some more.
+
+::: {#exr-beta-half}
+## The square of a normal
+Let $Z$ be a standard normal random number, with density $\frac{1}{\sqrt{2\pi}}e^{-z^2/2}$.
+
+a. Show that $Z^2/2$ has density $\dfrac{x^{-1/2}e^{-x}}{\sqrt{\pi}}$ for $x > 0$.
+b. Compare with @def-beta-gamma. Which Gamma distribution is this? What is $\Gamma(\tfrac12)$?
+c. Use @prp-beta-ratio to sample $\text{Gamma}(k/2)$, for a positive integer $k$, from independent standard normal random numbers.
+:::
+
+So with sums of squared normals we can sample $\text{Beta}(a, b)$ whenever $2a$ and $2b$ are integers. In the simplest case, $a = b = \frac12$, we do not even need the normals.
+
+::: {#exr-beta-arcsine}
+## One angle is enough
+Let $Z_1$ and $Z_2$ be independent standard normal random numbers, and let
+$$
+X = \frac{Z_1^2}{Z_1^2 + Z_2^2}.
+$$
+
+a. Use @exr-beta-half and @prp-beta-ratio to show that $X$ has the $\text{Beta}(\tfrac12, \tfrac12)$ distribution.
+b. Write $(Z_1, Z_2) = (R\cos\Theta, R\sin\Theta)$ in polar coordinates. As in the [Box–Muller transform](../inverse-transform/#exr-it-boxmuller), the angle $\Theta$ is uniform on $[0, 2\pi)$. Use this to write a sampler for $\text{Beta}(\tfrac12, \tfrac12)$ that uses one uniform random number and no normal ones.
+c. The CDF of $X$ is $F(x) = \frac{2}{\pi}\arcsin\sqrt{x}$ on $[0, 1]$. Find a second sampler by inverse transform sampling.
+:::
+
+Because of this CDF, $\text{Beta}(\tfrac12, \tfrac12)$ is known as the *arcsine distribution*.
+
+@fig-beta-ratio samples $\text{Beta}(a, b)$ with sums of squared normals. Move the sliders to change $a$ and $b$ in steps of $\frac12$, and compare the histogram with the density.
+
+<div class="ojs-panel ojs-grid">
+
+```{ojs}
+viewof ratioA = {
+  const slider = Inputs.range([0.5, 5], {step: 0.5, value: 0.5, label: "a"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+```{ojs}
+viewof ratioB = {
+  const slider = Inputs.range([0.5, 5], {step: 0.5, value: 0.5, label: "b"})
+  slider.classList.add("ojs-fill")
+  return slider
+}
+```
+
+</div>
+
+```{ojs}
+//| output: false
+ratioAPaused = betaPaused(viewof ratioA)
+ratioBPaused = betaPaused(viewof ratioB)
+ratioCount = 5000
+```
+
+```{ojs}
+//| output: false
+// Fixed seed, so the same parameters always draw the same picture.
+ratioSamples = halfIntegerBetaSamples(VM.sampling.seededRandom(7), Math.round(2 * ratioAPaused), Math.round(2 * ratioBPaused), ratioCount)
+```
+
+:::: {#fig-beta-ratio}
+
+<div class="ojs-chart-block ojs-svg-block">
+
+```{ojs}
+{
+  const a = ratioAPaused, b = ratioBPaused
+  // The density is unbounded at an end when a or b is below 1, so the curve
+  // stops just short of the ends and the fixed frame clips it.
+  return betaHistogramFigure({
+    hist: stackedHistogram(ratioSamples, null, ratioCount, 1, 0, 1, 40),
+    tokens: ["fn"], labels: ["Gamma ratio, 5000 samples"],
+    curves: [{label: "Beta(a, b) density", color: chartColors.ink, points: betaCurve(x => VM.distributions.betaPdf(x, a, b), 0.002, 0.998, 500)}],
+    xDomain: [0, 1], yDomain: [0, 4],
+    title: `Beta(${a}, ${b})`
+  })
+}
+```
+
+```{ojs}
+{
+  const exact = betaMoments(ratioAPaused, ratioBPaused)
+  const sample = sampleMoments(ratioSamples, ratioCount)
+  return VM.ui.statRow([
+    {label: "Sample mean", value: sample.mean.toFixed(4)},
+    {label: "a / (a + b)", value: exact.mean.toFixed(4), title: "the mean of Beta(a, b)"},
+    {label: "Sample variance", value: sample.variance.toFixed(4)},
+    {label: "Exact variance", value: exact.variance.toFixed(4), title: "ab / ((a + b)² (a + b + 1))"}
+  ])
+}
+```
+
+</div>
+
+Gamma-ratio samples of $\text{Beta}(a, b)$ for half-integer $a$ and $b$.
+
+::::
+
+For other parameters, such as $\text{Beta}(0.3, 2.7)$, we would need to sample $\text{Gamma}(0.3)$, and none of our experiments ends there. Many more distributions come with an experiment of their own, and Devroye's book [@devroye1986] is an encyclopedia of them. In the end we will need a method that asks for nothing except the density, and this is the subject of the [next chapter](../rejection-sampling/).
+
+
+## Summary
+
+- In [Inverting the CDF](#sec-beta-invert) we met the Beta distribution, which describes the unknown bias of a coin. We saw that inverse transform sampling works for $\text{Beta}(a, 1)$, where it gives $U^{1/a}$, but for other positive integers $a$ and $b$ it usually asks us to solve a polynomial equation for every sample.
+- In [Order statistics](#sec-beta-order) we found an experiment that samples it: the $a$-th smallest of $a + b - 1$ uniforms has the $\text{Beta}(a, b)$ distribution. The [gaps](#sec-beta-spacings) between the sorted uniforms gave its mean with no integral. The sampler [costs](#sec-beta-cost) $a + b - 1$ uniforms and a sort, and it only works for integer parameters.
+- In [Ratios of sums](#sec-beta-ratio) we found a second experiment: a sum of exponentials is a Gamma random number, and the ratio $G_a/(G_a + G_b)$ has the $\text{Beta}(a, b)$ distribution. It needs no sorting, and with squared normals it also [works for half-integers](#sec-beta-half). When $a + b$ is large we have to [add logarithms instead of multiplying uniforms](#rem-beta-underflow), because the product is rounded to zero.
+
+Every sampler in this chapter relied on an experiment that ends in the distribution we want. The next chapter, [Rejection sampling](../rejection-sampling/), is about a method that needs only the density.
+
+
+## References
+
+::: {#refs}
+:::
