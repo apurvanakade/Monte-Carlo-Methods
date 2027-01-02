@@ -5,8 +5,9 @@
  */
 
 // The methods behind chapters/variance-reduction/index.qmd: antithetic
-// variates and control variates for an integral over [0, 1], and common random
-// numbers for a difference (two queues, a finite-difference derivative).
+// variates, control variates and stratified sampling for an integral over
+// [0, 1], and common random numbers for a difference (two queues, a
+// finite-difference derivative).
 // Imported by the page's OJS cells and by method.test.js.
 // Functions of numbers and a random source `rng` (a function returning
 // uniforms on [0, 1), e.g. from VM.sampling.seededRandom); the library is read
@@ -249,6 +250,44 @@ export function estimatorErrors(rng, integrand, beta, counts, runs) {
     }
   }
   return {crude: errorSummary(counts, crude), control: errorSummary(counts, control), antithetic: errorSummary(counts, antithetic)}
+}
+
+// ---------------------------------------------------------------------------
+// Stratified sampling
+// ---------------------------------------------------------------------------
+
+// The variance of the stratified estimator, the sum of w_i^2 sigma_i^2 / n_i:
+// stratum i has probability weights[i], standard deviation sds[i] and
+// counts[i] independent samples.
+export function stratifiedVariance(weights, sds, counts) {
+  let variance = 0
+  for (let i = 0; i < weights.length; i++) variance += (weights[i] * sds[i]) ** 2 / counts[i]
+  return variance
+}
+
+// The stratified estimate of the integral of f over [0, 1]: `strata` equal
+// intervals with perStratum independent uniform points in each, so that every
+// point has the same weight.
+export function stratifiedEstimate(rng, f, strata, perStratum = 1) {
+  let sum = 0
+  for (let i = 0; i < strata; i++) {
+    for (let j = 0; j < perStratum; j++) sum += f((i + rng()) / strata)
+  }
+  return sum / (strata * perStratum)
+}
+
+// The errors of the stratified estimator with n equal intervals and one point
+// in each, for each n in counts, over `runs` independent runs: a list of
+// {n, error, lo, hi} as in estimatorErrors. The intervals change with n, so
+// every n draws its own points.
+export function stratifiedErrors(rng, integrand, counts, runs) {
+  const errors = []
+  for (const n of counts) {
+    const atN = []
+    for (let run = 0; run < runs; run++) atN.push(Math.abs(stratifiedEstimate(rng, integrand.f, n) - integrand.exact))
+    errors.push(atN)
+  }
+  return errorSummary(counts, errors)
 }
 
 // ---------------------------------------------------------------------------

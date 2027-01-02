@@ -12,7 +12,7 @@ import assert from 'node:assert/strict'
 import { loadVM } from '../../scripts/load-vm.mjs'
 import {
   integrands, integrandMoments, antitheticSample, antitheticEstimate, controls, controlSample, controlEstimate, estimatedBetaBias,
-  checkpoints, estimatorErrors, queueWaitingTimes, drawMany, queueStudy, expMean, derivativeTheory, derivativeErrors
+  checkpoints, estimatorErrors, stratifiedVariance, stratifiedEstimate, stratifiedErrors, queueWaitingTimes, drawMany, queueStudy, expMean, derivativeTheory, derivativeErrors
 } from './method.js'
 
 const VM = loadVM()
@@ -166,6 +166,84 @@ test('estimatorErrors: three N^(-1/2) rates whose constants are in the predicted
   close(e.crude[last].error / Math.sqrt(m.variance / 10000), 1, 0.15, 'crude RMS')
   close(e.antithetic[last].error / Math.sqrt(2 * m.evenVariance / 10000), 1, 0.15, 'antithetic RMS')
   close(e.control[last].error / Math.sqrt((m.variance - 12 * m.controlCov ** 2) / 10000), 1, 0.15, 'control RMS')
+})
+
+test('stratifiedVariance: the heights and the insurance claims of the exercises', () => {
+  // Heights: N(164, 7^2) and N(177, 7^2), half each, 100 samples. Random
+  // labels add the variance between the groups, (13/2)^2 = 42.25.
+  const heights = counts => Math.sqrt(stratifiedVariance([0.5, 0.5], [7, 7], counts))
+  const randomLabels = Math.sqrt((49 + 42.25) / 100)
+  close(randomLabels, 0.955, 5e-4, 'random labels')
+  close(heights([50, 50]), 0.7, 1e-12, '50 and 50')
+  // 12.25 (1/10 + 1/90) = 1.361: an uneven split can lose to random labels.
+  close(heights([10, 90]), 1.167, 5e-4, '10 and 90')
+  assert.ok(heights([10, 90]) > randomLabels)
+
+  // Claims: weights 0.9 and 0.1, standard deviations 1 and 10, N = 1000.
+  // Proportional: (0.9 * 1 + 0.1 * 100) / 1000 = 0.0109.
+  const claims = counts => stratifiedVariance([0.9, 0.1], [1, 10], counts)
+  close(claims([900, 100]), 0.0109, 1e-12, 'proportional')
+  // Best: n_i proportional to w_i sigma_i, 0.9 : 1, with variance
+  // (0.9 + 1)^2 / 1000, and the nearest whole split beats every other one.
+  const best = claims([474, 526])
+  close(best, 1.9 ** 2 / 1000, 1e-8, 'best')
+  for (let n = 1; n < 1000; n++) assert.ok(claims([n, 1000 - n]) >= best, `split ${n}`)
+})
+
+// The exact variance of stratifiedEstimate for e^x: on an interval [a, a + h]
+// the variance of e^X is e^(2a) ((e^(2h) - 1)/(2h) - ((e^h - 1)/h)^2).
+function expStratifiedVariance(strata, perStratum) {
+  const h = 1 / strata
+  const unit = Math.expm1(2 * h) / (2 * h) - (Math.expm1(h) / h) ** 2
+  const weights = [], sds = [], counts = []
+  for (let i = 0; i < strata; i++) {
+    weights.push(h)
+    sds.push(Math.exp(i * h) * Math.sqrt(unit))
+    counts.push(perStratum)
+  }
+  return stratifiedVariance(weights, sds, counts)
+}
+
+test('stratified e^x: one point per interval has standard error about 0.516 N^(-3/2)', () => {
+  // One stratum is crude Monte Carlo.
+  close(expStratifiedVariance(1, 10), integrandMoments(integrands.exp.f).variance / 10, 1e-12, 'one stratum')
+  // Each interval of width 1/N has variance about f'^2 / (12 N^2), so the
+  // estimator has variance about C / N^3 with C = (e^2 - 1)/24, the integral
+  // of f'^2 over 12.
+  const C = (E * E - 1) / 24
+  close(Math.sqrt(C), 0.516, 5e-4, 'constant')
+  close(expStratifiedVariance(100, 1) * 100 ** 3 / C, 1, 1e-3, 'one per interval')
+  // Two points in each of N/2 intervals: four times the variance.
+  close(expStratifiedVariance(50, 2) * 100 ** 3 / C, 4, 4e-3, 'two per interval')
+  // The fewest points with standard error at most 0.001, from
+  // N^(3/2) >= 516.
+  assert.ok(Math.sqrt(expStratifiedVariance(65, 1)) <= 0.001)
+  assert.ok(Math.sqrt(expStratifiedVariance(64, 1)) > 0.001)
+})
+
+test('stratifiedEstimate: unbiased, with the exact variance', () => {
+  const rng = VM.sampling.seededRandom(7)
+  for (const [strata, perStratum] of [[2, 5], [10, 1], [5, 2]]) {
+    const runs = 4000
+    let sum = 0, squares = 0
+    for (let run = 0; run < runs; run++) {
+      const error = stratifiedEstimate(rng, integrands.exp.f, strata, perStratum) - integrands.exp.exact
+      sum += error
+      squares += error * error
+    }
+    const variance = expStratifiedVariance(strata, perStratum)
+    close(sum / runs, 0, 4 * Math.sqrt(variance / runs), `bias ${strata} x ${perStratum}`)
+    // 4000 runs give a variance to about sqrt(2 / 4000) = 2.2%; allow 4 times that.
+    close(squares / runs / variance, 1, 0.09, `variance ${strata} x ${perStratum}`)
+  }
+})
+
+test('stratifiedErrors: the N^(-3/2) rate of the page\'s figure', () => {
+  const counts = checkpoints(10000)
+  const points = stratifiedErrors(VM.sampling.seededRandom(52), integrands.exp, counts, 200)
+  close(fittedOrder(points), 1.5, 0.05, 'order')
+  // 200 runs give each RMS error to about 5%; allow 20%.
+  for (const p of points) close(p.error / Math.sqrt(expStratifiedVariance(p.n, 1)), 1, 0.2, `RMS at ${p.n}`)
 })
 
 test('queueWaitingTimes: Lindley recursion on a hand-worked example', () => {
