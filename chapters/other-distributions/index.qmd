@@ -143,14 +143,13 @@ $$
 
 So the variance of a mixture has two parts. The first sum is the average variance *within* a component. The second is the variance of the component means, that is, the variance *between* the components.
 
-Let us try this on a mixture of two normal distributions, $N(-\tfrac d2, 1)$ with weight $w$ and $N(\tfrac d2, 1)$ with weight $1 - w$, so that $d$ is the distance between the two means. The app below draws $N$ samples from this mixture and colors each one by its label.
+Let us try this on a mixture of two normal distributions, $N(-\tfrac d2, 1)$ with weight $w$ and $N(\tfrac d2, 1)$ with weight $1 - w$, so that $d$ is the distance between the two means. The app below draws 5000 samples from this mixture and colors each one by its label.
 
 
 ```{ojs}
 //| output: false
-mixMaxN = 5000
+mixN = 5000
 mixDefaultSeed = 1
-mixDefaultN = 1000
 mixDefaultW = 0.7
 mixDefaultD = 4
 // The histogram and the curve cover [-6, 6]: the means are at most 3 from 0.
@@ -191,10 +190,10 @@ mixSeed = {
 
 ```{ojs}
 //| output: false
-// All mixMaxN samples with their labels. Moving w or d keeps the seed, and
+// The mixN samples with their labels. Moving w or d keeps the seed, and
 // each sample keeps its three uniforms: a new w only relabels points, and a
 // new d only shifts them.
-mixSample = twoNormalMixtureSample(VM.sampling.seededRandom(mixSeed), mixW, mixD, mixMaxN)
+mixSample = twoNormalMixtureSample(VM.sampling.seededRandom(mixSeed), mixW, mixD, mixN)
 ```
 
 ```{ojs}
@@ -278,22 +277,13 @@ viewof mixD = {
 }
 ```
 
-```{ojs}
-viewof mixN = {
-  const initial = Math.min(mixMaxN, Math.max(10, Math.round(VM.ui.urlParam("mix_n", mixDefaultN))))
-  const slider = Inputs.range([10, mixMaxN], {step: 10, value: initial, label: "Samples N"})
-  slider.classList.add("ojs-fill")
-  return slider
-}
-```
-
 </div>
 
 ```{ojs}
 VM.ui.statRow([
-  {label: "From component 1", value: mixStats.first.toLocaleString(), title: "the number of the N samples whose label is 1"},
-  {label: "Sample mean", value: mixStats.mean.toFixed(3), title: "the mean of the N samples"},
-  {label: "Sample variance", value: mixStats.variance.toFixed(3), title: "the variance of the N samples, dividing by N − 1"}
+  {label: "From component 1", value: mixStats.first.toLocaleString(), title: "the number of the 5000 samples whose label is 1"},
+  {label: "Sample mean", value: mixStats.mean.toFixed(3), title: "the mean of the 5000 samples"},
+  {label: "Sample variance", value: mixStats.variance.toFixed(3), title: "the variance of the 5000 samples, dividing by 5000 − 1"}
 ])
 ```
 
@@ -307,8 +297,7 @@ VM.ui.statRow([
 mixUrlSync = VM.ui.syncUrlParams({
   mix_seed: [mixSeed, mixDefaultSeed],
   mix_w: [mixW, mixDefaultW],
-  mix_d: [mixD, mixDefaultD],
-  mix_n: [mixN, mixDefaultN]
+  mix_d: [mixD, mixDefaultD]
 })
 ```
 
@@ -317,7 +306,7 @@ mixUrlSync = VM.ui.syncUrlParams({
 Let $X$ be drawn from the mixture of $N(-\tfrac d2, 1)$ and $N(\tfrac d2, 1)$ with weights $w$ and $1 - w$ (@def-od-mixture).
 
 a. Use @exr-od-mixture to show that $X$ has mean $(1 - 2w)\,\tfrac d2$ and variance $1 + w(1-w)\,d^2$.
-b. Evaluate both for $w = 0.7$ and $d = 4$. Set [the app](?mix_w=0.7&mix_d=4&mix_n=5000#mixture-app) to these values and $N = 5000$, and compare *Sample mean* and *Sample variance* with your answers.
+b. Evaluate both for $w = 0.7$ and $d = 4$. Set [the app](?mix_w=0.7&mix_d=4#mixture-app) to these values, and compare *Sample mean* and *Sample variance* with your answers.
 c. How many of the $5000$ samples do you expect from the first component? What is the standard deviation of this number? Compare with *From component 1* in the app, and click *Draw new samples* a few times.
 :::
 
@@ -340,7 +329,7 @@ be the density of the mixture of $N(-\tfrac d2, 1)$ and $N(\tfrac d2, 1)$ with e
 
 a. Show that $f'(0) = 0$ for every $d$.
 b. Show that $\varphi''(x) = (x^2 - 1)\,\varphi(x)$, and use it to compute $f''(0)$. For which $d$ does $f$ have a local *minimum* at $0$, and so two bumps?
-c. In [the app](?mix_w=0.5&mix_d=1&mix_n=5000#mixture-app), set $w = 0.5$ and move $d$ slowly from $1$ to $3$. At which $d$ do you first see a dip in the density? Compare with (b).
+c. In [the app](?mix_w=0.5&mix_d=1#mixture-app), set $w = 0.5$ and move $d$ slowly from $1$ to $3$. At which $d$ do you first see a dip in the density? Compare with (b).
 d. Now set $w = 0.9$ and $d = 3$. How many bumps does the density have?
 :::
 
