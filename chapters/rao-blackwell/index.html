@@ -1,0 +1,2016 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.11.9">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+
+<title>The Rao-Blackwell theorem – Monte Carlo Methods Lecture Notes</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: 1.5em;}
+div.column{flex: auto;}
+@media screen {
+div.columns{gap: min(4vw, 1.5em);}
+div.column{overflow-x: auto;}
+}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+/* CSS for citations */
+div.csl-bib-body { }
+div.csl-entry {
+  clear: both;
+}
+.hanging-indent div.csl-entry {
+  margin-left:2em;
+  text-indent:-2em;
+}
+div.csl-left-margin {
+  min-width:2em;
+  float:left;
+}
+div.csl-right-inline {
+  margin-left:2em;
+  padding-left:1em;
+}
+div.csl-indent {
+  margin-left: 2em;
+}</style>
+
+
+<script src="../../site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="../../site_libs/quarto-nav/headroom.min.js"></script>
+<script src="../../site_libs/clipboard/clipboard.min.js"></script>
+<script src="../../site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="../../site_libs/quarto-search/fuse.min.js"></script>
+<script src="../../site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="../../">
+<link href="../../chapters/probability-review/index.html" rel="prev">
+<script src="../../site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="../../site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="../../site_libs/quarto-html/scrollable-regions/scrollable-regions.js" type="module"></script>
+<script src="../../site_libs/quarto-html/popper.min.js"></script>
+<script src="../../site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="../../site_libs/quarto-html/anchor.min.js"></script>
+<link href="../../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../../site_libs/quarto-html/quarto-syntax-highlighting-ab96d8af648005465c74c225fb44d324.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="../../site_libs/quarto-html/quarto-syntax-highlighting-dark-08e743b8a00363a0142a1433e4fed0e3.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<link href="../../site_libs/quarto-html/quarto-syntax-highlighting-ab96d8af648005465c74c225fb44d324.css" rel="stylesheet" class="quarto-color-scheme-extra" id="quarto-text-highlighting-styles">
+<script src="../../site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="../../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../../site_libs/bootstrap/bootstrap-cd3fd8206bddc213e6eb7edbb7da1e40.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../../site_libs/bootstrap/bootstrap-dark-f9f2528b25126a46438e2a827dae9c8a.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../../site_libs/bootstrap/bootstrap-cd3fd8206bddc213e6eb7edbb7da1e40.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light">
+<meta name="referrer" content="same-origin">
+<script defer="" src="https://cdn.jsdelivr.net/npm/mathjs@15.2.0/lib/browser/math.js"></script>
+<script defer="" src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<script src="../../site_libs/quarto-contrib/mathviz-1.27.2/mathviz.min.js" defer=""></script>
+<link href="../../site_libs/quarto-contrib/mathviz-1.27.2/mathviz.min.css" rel="stylesheet">
+<meta name="mathviz:sidebar-default" content="closed">
+<meta name="mathviz:sidebar-pin-key" content="mcm-sidebar-pinned">
+<script src="../../site_libs/quarto-contrib/mathviz-sidebar-rail-1.27.2/sidebar-rail.js"></script>
+<link href="../../site_libs/quarto-contrib/mathviz-sidebar-rail-1.27.2/sidebar-rail.css" rel="stylesheet">
+<style>:root{--vm-rail-body-width:680px;--vm-rail-margin-width:250px;--vm-rail-gutter:1.5em}</style>
+<script src="../../site_libs/quarto-contrib/mathviz-sidebar-search-1.27.2/sidebar-search.js"></script>
+<link href="../../site_libs/quarto-contrib/mathviz-sidebar-search-1.27.2/sidebar-search.css" rel="stylesheet">
+<script src="../../site_libs/quarto-contrib/mathviz-smooth-scroll-1.27.2/smooth-scroll.js"></script>
+<link href="../../site_libs/quarto-contrib/mathviz-smooth-scroll-1.27.2/smooth-scroll.css" rel="stylesheet">
+<link href="../../site_libs/quarto-contrib/mathviz-quiet-toc-1.27.2/quiet-toc.css" rel="stylesheet">
+<script src="../../site_libs/quarto-contrib/mathviz-embed-1.27.2/embed.js"></script>
+<link href="../../site_libs/quarto-contrib/mathviz-embed-1.27.2/embed.css" rel="stylesheet">
+<script src="../../site_libs/quarto-contrib/mathviz-chrome-site-1.27.2/site.js"></script>
+<meta name="mathviz:share-site-url" content="https://montecarlomethods.com">
+<script src="../../site_libs/quarto-contrib/mathviz-share-1.27.2/share.js"></script>
+<link href="../../site_libs/quarto-contrib/mathviz-share-1.27.2/share.css" rel="stylesheet">
+<script src="../../site_libs/quarto-contrib/mathviz-link-preview-1.27.2/link-preview.js"></script>
+<link href="../../site_libs/quarto-contrib/mathviz-link-preview-1.27.2/link-preview.css" rel="stylesheet">
+<link href="../../site_libs/quarto-contrib/mathviz-fonts-1.27.2/fonts.css" rel="stylesheet">
+<script id="quarto-search-options" type="application/json">{
+  "location": "navbar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "end",
+  "type": "overlay",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "show-item-context": false,
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+<script type="module" src="../../site_libs/quarto-ojs/quarto-ojs-runtime.js"></script>
+<link href="../../site_libs/quarto-ojs/quarto-ojs.css" rel="stylesheet">
+
+  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
+  <script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-chtml.js" type="text/javascript"></script>
+
+<script type="text/javascript">
+const typesetMath = (el) => {
+  if (window.MathJax) {
+    // MathJax Typeset
+    window.MathJax.typeset([el]);
+  } else if (window.katex) {
+    // KaTeX Render
+    var mathElements = el.getElementsByClassName("math");
+    var macros = [];
+    for (var i = 0; i < mathElements.length; i++) {
+      var texText = mathElements[i].firstChild;
+      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
+        window.katex.render(texText.data, mathElements[i], {
+          displayMode: mathElements[i].classList.contains('display'),
+          throwOnError: false,
+          macros: macros,
+          fleqn: false
+        });
+      }
+    }
+  }
+}
+window.Quarto = {
+  typesetMath
+};
+</script>
+
+<link rel="stylesheet" href="../../_chrome/exercises.css">
+<link rel="stylesheet" href="../../_chrome/callouts.css">
+<link rel="stylesheet" href="../../_chrome/title-block.css">
+<meta property="og:title" content="The Rao-Blackwell theorem – Monte Carlo Methods Lecture Notes">
+<meta property="og:description" content="">
+<meta property="og:site_name" content="Monte Carlo Methods Lecture Notes">
+</head>
+
+<body class="nav-sidebar floating nav-fixed quarto-light"><a id="quarto-skip-link" class="visually-hidden-focusable" href="#quarto-document-content">Skip to main content</a><script id="quarto-html-before-body" type="application/javascript">
+    const toggleBodyColorMode = (bsSheetEl) => {
+      const mode = bsSheetEl.getAttribute("data-mode");
+      const bodyEl = window.document.querySelector("body");
+      if (mode === "dark") {
+        bodyEl.classList.add("quarto-dark");
+        bodyEl.classList.remove("quarto-light");
+      } else {
+        bodyEl.classList.add("quarto-light");
+        bodyEl.classList.remove("quarto-dark");
+      }
+    }
+    const toggleBodyColorPrimary = () => {
+      const bsSheetEl = window.document.querySelector("link#quarto-bootstrap:not([rel=disabled-stylesheet])");
+      if (bsSheetEl) {
+        toggleBodyColorMode(bsSheetEl);
+      }
+    }
+    const setColorSchemeToggle = (alternate) => {
+      const toggles = window.document.querySelectorAll('.quarto-color-scheme-toggle');
+      for (let i=0; i < toggles.length; i++) {
+        const toggle = toggles[i];
+        if (toggle) {
+          toggle.setAttribute("aria-checked", alternate ? "true" : "false");
+          if (alternate) {
+            toggle.classList.add("alternate");
+          } else {
+            toggle.classList.remove("alternate");
+          }
+        }
+      }
+    };
+    const toggleColorMode = (alternate) => {
+      // Switch the stylesheets
+      const primaryStylesheets = window.document.querySelectorAll('link.quarto-color-scheme:not(.quarto-color-alternate)');
+      const alternateStylesheets = window.document.querySelectorAll('link.quarto-color-scheme.quarto-color-alternate');
+      manageTransitions('#quarto-margin-sidebar .nav-link', false);
+      if (alternate) {
+        // note: dark is layered on light, we don't disable primary!
+        enableStylesheet(alternateStylesheets);
+        for (const sheetNode of alternateStylesheets) {
+          if (sheetNode.id === "quarto-bootstrap") {
+            toggleBodyColorMode(sheetNode);
+          }
+        }
+      } else {
+        disableStylesheet(alternateStylesheets);
+        enableStylesheet(primaryStylesheets)
+        toggleBodyColorPrimary();
+      }
+      manageTransitions('#quarto-margin-sidebar .nav-link', true);
+      // Switch the toggles
+      setColorSchemeToggle(alternate)
+    }
+    // Hack to workaround the fact that safari doesn't
+    // properly recolor the scrollbar when toggling (#1455).
+    // Not run on load: stylesheets are set before first paint there, and
+    // scrolling would undo the scroll to a URL fragment (#14973).
+    // The one pixel nudge keeps the reader where they were.
+    const refreshSafariScrollbar = () => {
+      if (navigator.userAgent.indexOf('Safari') > 0 && navigator.userAgent.indexOf('Chrome') == -1) {
+        manageTransitions("body", false);
+        const scrollY = window.scrollY;
+        window.scrollTo(0, scrollY > 0 ? scrollY - 1 : 1);
+        setTimeout(() => {
+          window.scrollTo(0, scrollY);
+          manageTransitions("body", true);
+        }, 40);
+      }
+    }
+    const disableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        stylesheet.rel = 'disabled-stylesheet';
+      }
+    }
+    const enableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        if(stylesheet.rel !== 'stylesheet') { // for Chrome, which will still FOUC without this check
+          stylesheet.rel = 'stylesheet';
+        }
+      }
+    }
+    const manageTransitions = (selector, allowTransitions) => {
+      const els = window.document.querySelectorAll(selector);
+      for (let i=0; i < els.length; i++) {
+        const el = els[i];
+        if (allowTransitions) {
+          el.classList.remove('notransition');
+        } else {
+          el.classList.add('notransition');
+        }
+      }
+    }
+    const isFileUrl = () => {
+      return window.location.protocol === 'file:';
+    }
+    const hasAlternateSentinel = () => {
+      let styleSentinel = getColorSchemeSentinel();
+      if (styleSentinel !== null) {
+        return styleSentinel === "alternate";
+      } else {
+        return false;
+      }
+    }
+    const setStyleSentinel = (alternate) => {
+      const value = alternate ? "alternate" : "default";
+      if (!isFileUrl()) {
+        window.localStorage.setItem("quarto-color-scheme", value);
+      } else {
+        localAlternateSentinel = value;
+      }
+    }
+    const getColorSchemeSentinel = () => {
+      if (!isFileUrl()) {
+        const storageValue = window.localStorage.getItem("quarto-color-scheme");
+        return storageValue != null ? storageValue : localAlternateSentinel;
+      } else {
+        return localAlternateSentinel;
+      }
+    }
+    const toggleGiscusIfUsed = (isAlternate, darkModeDefault) => {
+      const baseTheme = document.querySelector('#giscus-base-theme')?.value ?? 'light';
+      const alternateTheme = document.querySelector('#giscus-alt-theme')?.value ?? 'dark';
+      let newTheme = '';
+      if(authorPrefersDark) {
+        newTheme = isAlternate ? baseTheme : alternateTheme;
+      } else {
+        newTheme = isAlternate ? alternateTheme : baseTheme;
+      }
+      const changeGiscusTheme = () => {
+        // From: https://github.com/giscus/giscus/issues/336
+        const sendMessage = (message) => {
+          const iframe = document.querySelector('iframe.giscus-frame');
+          if (!iframe) return;
+          iframe.contentWindow.postMessage({ giscus: message }, 'https://giscus.app');
+        }
+        sendMessage({
+          setConfig: {
+            theme: newTheme
+          }
+        });
+      }
+      const isGiscussLoaded = window.document.querySelector('iframe.giscus-frame') !== null;
+      if (isGiscussLoaded) {
+        changeGiscusTheme();
+      }
+    };
+    const authorPrefersDark = false;
+    const darkModeDefault = authorPrefersDark;
+      document.querySelector('link#quarto-text-highlighting-styles.quarto-color-scheme-extra').rel = 'disabled-stylesheet';
+      document.querySelector('link#quarto-bootstrap.quarto-color-scheme-extra').rel = 'disabled-stylesheet';
+    let localAlternateSentinel = darkModeDefault ? 'alternate' : 'default';
+    // Dark / light mode switch
+    window.quartoToggleColorScheme = () => {
+      // Read the current dark / light value
+      let toAlternate = !hasAlternateSentinel();
+      toggleColorMode(toAlternate);
+      refreshSafariScrollbar();
+      setStyleSentinel(toAlternate);
+      toggleGiscusIfUsed(toAlternate, darkModeDefault);
+      window.dispatchEvent(new Event('resize'));
+    };
+    // Switch to dark mode if need be
+    if (hasAlternateSentinel()) {
+      toggleColorMode(true);
+    } else {
+      toggleColorMode(false);
+    }
+  </script>
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top">
+    <nav class="navbar navbar-expand-lg " data-bs-theme="dark" aria-label="Site">
+      <div class="navbar-container container-fluid">
+      <div class="navbar-brand-container mx-auto">
+    <a class="navbar-brand" href="../../index.html">
+    <span class="navbar-title">Monte Carlo Methods Lecture Notes</span>
+    </a>
+  </div>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+  <span class="navbar-toggler-icon"></span>
+</button>
+          <div class="collapse navbar-collapse" id="navbarCollapse">
+            <ul class="navbar-nav navbar-nav-scroll ms-auto">
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://github.com/apurvanakade/Monte-Carlo-Methods"> <i class="bi bi-github" role="img" aria-label="GitHub">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+</ul>
+          </div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools">
+  <button type="button" role="switch" aria-checked="false" class="quarto-color-scheme-toggle quarto-navigation-tool  px-1" onclick="window.quartoToggleColorScheme(); return false;" title="Toggle dark mode" aria-label="Toggle dark mode"><i class="bi"></i></button>
+</div>
+            <div id="quarto-search" class="" title="Search"></div>
+      </div> <!-- /container-fluid -->
+    </nav>
+  <nav class="quarto-secondary-nav" aria-label="Toolbar">
+    <div class="container-fluid d-flex">
+      <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+        <i class="bi bi-layout-text-sidebar-reverse"></i>
+      </button>
+        <a class="flex-grow-1 no-decor" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
+          <h1 class="quarto-secondary-nav-title">The Rao-Blackwell theorem</h1>
+        </a>     
+    </div>
+  </nav>
+</header>
+<!-- content -->
+<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
+<!-- sidebar -->
+  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation floating overflow-auto" aria-label="Section">
+    <div class="sidebar-menu-container"> 
+    <ul class="list-unstyled mt-1">
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Preface</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../chapters/introduction/index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Introduction</span></a>
+  </div>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a href="../../chapters/estimation-overview/index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text" id="quarto-sidebar-section-1-label">Estimation</span></a>
+            <button type="button" class="sidebar-item-toggle text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" aria-controls="quarto-sidebar-section-1" aria-expanded="true" aria-label="Toggle section: Estimation">
+              <i class="bi bi-chevron-right ms-2" aria-hidden="true"></i>
+            </button> 
+      </div>
+      <ul id="quarto-sidebar-section-1" aria-labelledby="quarto-sidebar-section-1-label" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../chapters/estimating-pi/index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Estimating <span class="math inline">\(\pi\)</span></span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../chapters/estimating-integrals/index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Estimating Integrals</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a href="../../chapters/sampling-overview/index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text" id="quarto-sidebar-section-2-label">Sampling</span></a>
+            <button type="button" class="sidebar-item-toggle text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" aria-controls="quarto-sidebar-section-2" aria-expanded="true" aria-label="Toggle section: Sampling">
+              <i class="bi bi-chevron-right ms-2" aria-hidden="true"></i>
+            </button> 
+      </div>
+      <ul id="quarto-sidebar-section-2" aria-labelledby="quarto-sidebar-section-2-label" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../chapters/random-numbers/index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Random Number Generators</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../chapters/discrete-distributions/index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Discrete Distributions</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../chapters/inverse-transform/index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Inverse Transform Sampling</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../chapters/mixtures-poisson/index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Mixtures and Poisson Counts</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../chapters/beta-distribution/index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">The Beta Distribution</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../chapters/rejection-sampling/index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Rejection Sampling</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-3" aria-controls="quarto-sidebar-section-3" aria-expanded="true">
+ <span class="menu-text" id="quarto-sidebar-section-3-label">Error and Efficiency</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+      </div>
+      <ul id="quarto-sidebar-section-3" aria-labelledby="quarto-sidebar-section-3-label" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../chapters/variance-reduction/index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Variance Reduction</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../chapters/importance-sampling/index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Importance Sampling</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../chapters/bootstrap-method/index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Bootstrap</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-4" aria-controls="quarto-sidebar-section-4" aria-expanded="true">
+ <span class="menu-text" id="quarto-sidebar-section-4-label">Markov Chain Monte Carlo</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+      </div>
+      <ul id="quarto-sidebar-section-4" aria-labelledby="quarto-sidebar-section-4-label" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../chapters/markov-chains/index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Markov Chains</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../chapters/gibbs-sampling/index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Gibbs Sampling</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../chapters/metropolis-hastings/index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Metropolis–Hastings Algorithm</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../chapters/hamiltonian-monte-carlo/index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Hamiltonian Monte Carlo</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../chapters/no-u-turn/index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">The No-U-Turn Sampler</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../chapters/ising-model/index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Ising Model</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-5" aria-controls="quarto-sidebar-section-5" aria-expanded="true">
+ <span class="menu-text" id="quarto-sidebar-section-5-label">Stochastic Processes</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+      </div>
+      <ul id="quarto-sidebar-section-5" aria-labelledby="quarto-sidebar-section-5-label" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../chapters/stochastic-equations/index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Stochastic Differential Equations</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../chapters/langevin-algorithm/index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">The Metropolis-Adjusted Langevin Algorithm</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../chapters/kalman-filters/index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Kalman Filters</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../chapters/particle-filters/index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Particle Filters</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-6" aria-controls="quarto-sidebar-section-6" aria-expanded="true">
+ <span class="menu-text" id="quarto-sidebar-section-6-label">Optimization</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+      </div>
+      <ul id="quarto-sidebar-section-6" aria-labelledby="quarto-sidebar-section-6-label" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../chapters/stochastic-optimization/index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Stochastic Optimization</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../chapters/simulated-annealing/index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Simulated Annealing</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../chapters/cross-entropy/index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">The Cross-Entropy Method</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-7" aria-controls="quarto-sidebar-section-7" aria-expanded="true">
+ <span class="menu-text" id="quarto-sidebar-section-7-label">Appendices</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+      </div>
+      <ul id="quarto-sidebar-section-7" aria-labelledby="quarto-sidebar-section-7-label" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../chapters/probability-review/index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Probability review</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../../chapters/rao-blackwell/index.html" class="sidebar-item-text sidebar-link active">
+ <span class="menu-text">The Rao-Blackwell theorem</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+    </ul>
+    </div>
+</nav>
+<div id="quarto-sidebar-glass" class="quarto-sidebar-collapse-item" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item"></div>
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" aria-labelledby="toc-title" class="toc-active">
+    <h2 id="toc-title">On this page</h2>
+   
+  <ul>
+  <li><a href="#sec-rb-problem" id="toc-sec-rb-problem" class="nav-link active" data-scroll-target="#sec-rb-problem">The problem</a></li>
+  <li><a href="#sec-rb-sufficient" id="toc-sec-rb-sufficient" class="nav-link" data-scroll-target="#sec-rb-sufficient">Sufficient statistics</a></li>
+  <li><a href="#sec-rb-theorem" id="toc-sec-rb-theorem" class="nav-link" data-scroll-target="#sec-rb-theorem">The theorem</a></li>
+  <li><a href="#sec-rb-examples" id="toc-sec-rb-examples" class="nav-link" data-scroll-target="#sec-rb-examples">The examples again</a></li>
+  <li><a href="#sec-rb-monte-carlo" id="toc-sec-rb-monte-carlo" class="nav-link" data-scroll-target="#sec-rb-monte-carlo">Rao-Blackwellization in Monte Carlo</a></li>
+  <li><a href="#summary" id="toc-summary" class="nav-link" data-scroll-target="#summary">Summary</a></li>
+  <li><a href="#references" id="toc-references" class="nav-link" data-scroll-target="#references">References</a></li>
+  </ul>
+</nav>
+    </div>
+<!-- main -->
+<main class="content" id="quarto-document-content" tabindex="-1">
+
+
+<header id="title-block-header" class="quarto-title-block default">
+<div class="quarto-title">
+<h1 class="title d-none d-lg-block">The Rao-Blackwell theorem</h1>
+</div>
+
+
+
+<div class="quarto-title-meta">
+
+    
+  
+    
+  </div>
+  
+
+
+</header>
+
+
+<p>A machine produces random numbers which are uniform on <span class="math inline">\([0, \theta]\)</span>, but the label with the value of <span class="math inline">\(\theta\)</span> has fallen off. We run it five times and get <span class="math display">\[1.2, \quad 0.4, \quad 5.1, \quad 0.9, \quad 1.4.\]</span> What is <span class="math inline">\(\theta\)</span>? The mean of the uniform distribution on <span class="math inline">\([0, \theta]\)</span> is <span class="math inline">\(\theta/2\)</span>, so it is natural to double the average of the data. This gives <span class="math inline">\(2 \times 1.8 = 3.6\)</span>. But one of the numbers is <span class="math inline">\(5.1\)</span>, so <span class="math inline">\(\theta\)</span> cannot possibly be <span class="math inline">\(3.6\)</span>!</p>
+<p>Doubling the average is an unbiased estimator, and still it can give an answer that the data themselves rule out. Can we find a better one, that is, an unbiased estimator with a smaller variance? The Rao-Blackwell theorem is a recipe for doing this. It takes any estimator we already have and constructs from it one that is at least as good:</p>
+<div class="callout callout-style-default callout-important no-icon callout-titled">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon no-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Important</span>A recipe for lowering the variance
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p>To improve an estimator, replace it by its conditional expectation given a statistic that contains all the information in the data about the unknown parameter. The bias stays the same, and the variance goes down or stays the same.</p>
+</div>
+</div>
+<p>Why should this help? An estimator may depend on parts of the data that have nothing to do with the parameter, and these only add noise. Taking the conditional expectation averages the noise out. To make this precise, we first have to say what it means for a statistic to contain all the information.</p>
+<p>We have used this idea in several chapters, starting with the comparison of hit-or-miss and the sample mean in <a href="../estimating-integrals/#sec-int-compare">Estimating integrals</a>. Here we look at the theorem behind it.</p>
+<div class="cell hidden">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code hidden" id="cb1" data-startfrom="25" data-source-offset="-77"><pre class="sourceCode js code-with-copy"><code class="sourceCode javascript" style="counter-reset: source-line 24;"><span id="cb1-25"><a href="#cb1-25" aria-hidden="true" tabindex="-1"></a>VM <span class="op">=</span> <span class="bu">window</span><span class="op">.</span><span class="at">VM</span></span>
+<span id="cb1-26"><a href="#cb1-26" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-27"><a href="#cb1-27" aria-hidden="true" tabindex="-1"></a><span class="co">// vmTheme re-runs every cell that bakes a palette color into a trace when</span></span>
+<span id="cb1-28"><a href="#cb1-28" aria-hidden="true" tabindex="-1"></a><span class="co">// the reader toggles dark mode; chartColors is that palette.</span></span>
+<span id="cb1-29"><a href="#cb1-29" aria-hidden="true" tabindex="-1"></a>vmTheme <span class="op">=</span> Generators<span class="op">.</span><span class="fu">observe</span>(notify <span class="kw">=&gt;</span> VM<span class="op">.</span><span class="at">plotting</span><span class="op">.</span><span class="fu">onThemeChange</span>(notify))</span>
+<span id="cb1-30"><a href="#cb1-30" aria-hidden="true" tabindex="-1"></a>chartColors <span class="op">=</span> VM<span class="op">.</span><span class="at">plotting</span><span class="op">.</span><span class="fu">colors</span>(vmTheme)</span>
+<span id="cb1-31"><a href="#cb1-31" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-32"><a href="#cb1-32" aria-hidden="true" tabindex="-1"></a><span class="co">// The simulation itself lives in method.js, where method.test.js checks it</span></span>
+<span id="cb1-33"><a href="#cb1-33" aria-hidden="true" tabindex="-1"></a><span class="co">// against theory.</span></span>
+<span id="cb1-34"><a href="#cb1-34" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> {checkpoints<span class="op">,</span> endpointErrors} <span class="im">from</span> <span class="st">"./method.js"</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-display hidden">
+<div>
+<div id="ojs-cell-1-1" data-nodetype="declaration">
+
+</div>
+</div>
+</div>
+<div class="cell-output cell-output-display hidden">
+<div>
+<div id="ojs-cell-1-2" data-nodetype="declaration">
+
+</div>
+</div>
+</div>
+<div class="cell-output cell-output-display hidden">
+<div>
+<div id="ojs-cell-1-3" data-nodetype="declaration">
+
+</div>
+</div>
+</div>
+<div class="cell-output cell-output-display hidden">
+<div>
+<div id="ojs-cell-1-4" data-nodetype="declaration">
+
+</div>
+</div>
+</div>
+</div>
+<section id="sec-rb-problem" class="level2">
+<h2 class="anchored" data-anchor-id="sec-rb-problem">The problem</h2>
+<p>Let <span class="math inline">\(X = (X_1, \ldots, X_n)\)</span> be a random sample whose distribution depends on an unknown parameter <span class="math inline">\(\theta\)</span>. We want to estimate <span class="math inline">\(\theta\)</span>, or more generally some function <span class="math inline">\(g(\theta)\)</span> of it. An estimator is a function <span class="math inline">\(\delta(X)\)</span> of the data that we can compute from the data alone, without knowing <span class="math inline">\(\theta\)</span>. As in the <a href="../probability-review/#sec-estimation-theory">Probability review</a>, we measure its quality by its mean squared error, <span class="math display">\[
+\text{MSE}(\delta) = \mathbb{E}\big[(\delta(X) - g(\theta))^2\big] = \text{Var}(\delta(X)) + \text{Bias}(\delta(X))^2.
+\]</span></p>
+<p>It is often easy to find <em>some</em> unbiased estimator, and much harder to find a good one. Two examples will accompany us through the appendix:</p>
+<ul>
+<li><strong>Coin flips.</strong> <span class="math inline">\(X_1, \ldots, X_n\)</span> are independent flips of a coin which comes up <span class="math inline">\(1\)</span> with unknown probability <span class="math inline">\(p\)</span>. Since <span class="math inline">\(\mathbb{E}[X_1] = p\)</span>, the first flip alone is an unbiased estimator of <span class="math inline">\(p\)</span>!</li>
+<li><strong>Uniform numbers.</strong> <span class="math inline">\(X_1, \ldots, X_n\)</span> are independent and uniform on <span class="math inline">\([0, \theta]\)</span>, with <span class="math inline">\(\theta\)</span> unknown. Since <span class="math inline">\(\mathbb{E}[X_1] = \theta/2\)</span>, twice the first number, <span class="math inline">\(2X_1\)</span>, is an unbiased estimator of <span class="math inline">\(\theta\)</span>.</li>
+</ul>
+<p>Both of these estimators are clearly wasteful, as they ignore all of the data but one number. Can we improve them systematically, without having to come up with a better estimator ourselves?</p>
+</section>
+<section id="sec-rb-sufficient" class="level2">
+<h2 class="anchored" data-anchor-id="sec-rb-sufficient">Sufficient statistics</h2>
+<p>A <em>statistic</em> is any function <span class="math inline">\(T = T(X)\)</span> of the data that we can compute without knowing <span class="math inline">\(\theta\)</span>: the average, the maximum, the first data point, or the whole sample. Mathematically there is no difference between a statistic and an estimator. The only difference is in their purpose: an estimator is a statistic that we use as a guess for <span class="math inline">\(g(\theta)\)</span>, while a statistic in general just summarizes the data. A summary usually loses some of the information in the data. We want to know which statistics keep all the information about <span class="math inline">\(\theta\)</span>.</p>
+<div id="def-rb-sufficient" class="theorem definition">
+<p><span class="theorem-title"><strong>Definition 1 (Sufficient statistic)</strong></span> A statistic <span class="math inline">\(T = T(X)\)</span> is <em>sufficient</em> for <span class="math inline">\(\theta\)</span> if the conditional distribution of the sample <span class="math inline">\(X\)</span> given <span class="math inline">\(T = t\)</span> does not depend on <span class="math inline">\(\theta\)</span>, for every value <span class="math inline">\(t\)</span>.</p>
+</div>
+<p>One way to read this definition is as a statement about sampling. Suppose that we write down <span class="math inline">\(T\)</span> and then lose the data. If <span class="math inline">\(T\)</span> is sufficient, the conditional distribution of <span class="math inline">\(X\)</span> given <span class="math inline">\(T\)</span> is completely known, so we can draw a new sample from it on a computer. This new sample has the same distribution as the one we lost, whatever <span class="math inline">\(\theta\)</span> is, and we made it without knowing <span class="math inline">\(\theta\)</span>. So the lost data could not have told us anything about <span class="math inline">\(\theta\)</span> that <span class="math inline">\(T\)</span> does not.</p>
+<p>Let us see how this works for the coin.</p>
+<div id="exm-rb-coin" class="theorem example">
+<p><span class="theorem-title"><strong>Example 1 (Coin flips)</strong></span> Let <span class="math inline">\(X_1, \ldots, X_n\)</span> be independent with <span class="math inline">\(P(X_i = 1) = p\)</span> and <span class="math inline">\(P(X_i = 0) = 1 - p\)</span>, where <span class="math inline">\(n \ge 2\)</span>, and let <span class="math inline">\(K = X_1 + \cdots + X_n\)</span> be the number of ones.</p>
+<p><em>The count <span class="math inline">\(K\)</span> is sufficient.</em> Let <span class="math inline">\(x = (x_1, \ldots, x_n)\)</span> be a sequence of zeros and ones with <span class="math inline">\(k\)</span> ones. The probability of seeing exactly this sequence is <span class="math inline">\(p^k(1-p)^{n-k}\)</span>, which is the same for all such sequences, and there are <span class="math inline">\(\binom nk\)</span> of them. So <span class="math display">\[
+P(X = x \mid K = k) = \frac{P(X = x)}{P(K = k)} = \frac{p^k(1-p)^{n-k}}{\binom nk\,p^k(1-p)^{n-k}} = \frac{1}{\binom nk}.
+\]</span> The unknown <span class="math inline">\(p\)</span> has canceled! Given the number of ones, all the arrangements of these ones are equally likely, whatever the coin. So the order of the flips tells us nothing about <span class="math inline">\(p\)</span>.</p>
+<p><em>The first flip <span class="math inline">\(X_1\)</span> is not sufficient.</em> Given <span class="math inline">\(X_1\)</span>, the other flips are still independent flips of the same coin, for example <span class="math display">\[
+P(X_2 = 1 \mid X_1 = x_1) = p,
+\]</span> which depends on <span class="math inline">\(p\)</span>. The first flip leaves out information that we could have used.</p>
+</div>
+<p>Notice that the whole sample <span class="math inline">\(X\)</span> is always sufficient, since given <span class="math inline">\(X\)</span> nothing is left to be random. The interesting sufficient statistics are the short ones, like <span class="math inline">\(K\)</span>, which reduces <span class="math inline">\(n\)</span> numbers to one.</p>
+<p>Now it is your turn. What should we remember about a sample from the uniform distribution?</p>
+<div id="exr-rb-uniform-sufficient" class="theorem exercise">
+<p><span class="theorem-title"><strong>Exercise 1 (The maximum is sufficient)</strong></span> Let <span class="math inline">\(X_1, \ldots, X_n\)</span> be independent and uniform on <span class="math inline">\([0, \theta]\)</span>, with <span class="math inline">\(\theta\)</span> unknown and <span class="math inline">\(n \ge 2\)</span>, and let <span class="math inline">\(M = \max(X_1, \ldots, X_n)\)</span>. Suppose that we have lost the data and remember only that <span class="math inline">\(M = m\)</span>. What can we say about the lost sample?</p>
+<ol type="a">
+<li>One of the <span class="math inline">\(n\)</span> numbers was equal to <span class="math inline">\(m\)</span>. What is the probability that it was <span class="math inline">\(X_1\)</span>?</li>
+<li>Suppose that it was <span class="math inline">\(X_1\)</span>. What is the conditional distribution of the other numbers <span class="math inline">\(X_2, \ldots, X_n\)</span>, given <span class="math inline">\(X_1 = m\)</span> and <span class="math inline">\(M = m\)</span>?</li>
+<li>Use (a) and (b) to describe how to draw a new sample <span class="math inline">\(X_1, \ldots, X_n\)</span> from its conditional distribution given <span class="math inline">\(M = m\)</span>. Do you need to know <span class="math inline">\(\theta\)</span> to do this? Conclude that <span class="math inline">\(M\)</span> is sufficient for <span class="math inline">\(\theta\)</span>.</li>
+</ol>
+</div>
+<p>You should find that, given <span class="math inline">\(M = m\)</span>, one of the <span class="math inline">\(n\)</span> numbers, chosen uniformly at random, equals <span class="math inline">\(m\)</span>, and the others are independent and uniform on <span class="math inline">\([0, m]\)</span>. There is no <span class="math inline">\(\theta\)</span> in this description, so <span class="math inline">\(M\)</span> is sufficient. Is the same true of the sum, which we used when we doubled the average?</p>
+<div id="exr-rb-uniform-sum" class="theorem exercise">
+<p><span class="theorem-title"><strong>Exercise 2 (What about the sum?)</strong></span> Let <span class="math inline">\(X_1\)</span> and <span class="math inline">\(X_2\)</span> be independent and uniform on <span class="math inline">\([0, \theta]\)</span>, with <span class="math inline">\(\theta\)</span> unknown, and let <span class="math inline">\(S = X_1 + X_2\)</span>.</p>
+<ol type="a">
+<li>Suppose that <span class="math inline">\(S = 1.5\)</span>. What is the conditional distribution of <span class="math inline">\(X_1\)</span> if <span class="math inline">\(\theta = 2\)</span>? What is it if <span class="math inline">\(\theta = 1\)</span>? Is <span class="math inline">\(S\)</span> sufficient for <span class="math inline">\(\theta\)</span>?</li>
+<li>In the introduction we doubled the average of five numbers and got the estimate <span class="math inline">\(3.6\)</span> for <span class="math inline">\(\theta\)</span>, although one of the numbers was <span class="math inline">\(5.1\)</span>. What information did the sum of the numbers lose?</li>
+</ol>
+</div>
+</section>
+<section id="sec-rb-theorem" class="level2">
+<h2 class="anchored" data-anchor-id="sec-rb-theorem">The theorem</h2>
+<p>Suppose that <span class="math inline">\(T\)</span> is sufficient and that <span class="math inline">\(\delta(X)\)</span> is an estimator that depends on more than <span class="math inline">\(T\)</span>. Then some of its randomness comes from the part of the data that has nothing to do with <span class="math inline">\(\theta\)</span>. Such randomness can only hurt, so let us average it out by replacing <span class="math inline">\(\delta(X)\)</span> with its <a href="../probability-review/#sec-conditioning">conditional expectation</a> given <span class="math inline">\(T\)</span>. The following theorem is due to Rao <span class="citation" data-cites="rao1945">(<a href="#ref-rao1945" role="doc-biblioref">Rao 1945</a>)</span> and Blackwell <span class="citation" data-cites="blackwell1947">(<a href="#ref-blackwell1947" role="doc-biblioref">Blackwell 1947</a>)</span>.</p>
+<div id="thm-rb" class="theorem">
+<p><span class="theorem-title"><strong>Theorem 1 (Rao-Blackwell)</strong></span> Let <span class="math inline">\(T = T(X)\)</span> be a sufficient statistic for <span class="math inline">\(\theta\)</span>, and let <span class="math inline">\(\delta(X)\)</span> be an estimator of <span class="math inline">\(g(\theta)\)</span> with <span class="math inline">\(\mathbb{E}[\delta(X)^2] &lt; \infty\)</span> for every <span class="math inline">\(\theta\)</span>. Define <span class="math display">\[
+\delta^*(T) = \mathbb{E}[\delta(X) \mid T].
+\]</span> Then <span class="math inline">\(\delta^*(T)\)</span> is an estimator, that is, it can be computed without knowing <span class="math inline">\(\theta\)</span>. It has the same bias as <span class="math inline">\(\delta(X)\)</span>, and <span class="math display">\[
+\text{MSE}(\delta^*(T)) \le \text{MSE}(\delta(X)) \quad \text{for every } \theta.
+\]</span> For a given <span class="math inline">\(\theta\)</span>, the two are equal only if <span class="math inline">\(\delta(X) = \delta^*(T)\)</span> with probability <span class="math inline">\(1\)</span>.</p>
+</div>
+<p>Replacing <span class="math inline">\(\delta(X)\)</span> by <span class="math inline">\(\delta^*(T)\)</span> is called <em>Rao-Blackwellization</em>. Notice how little the theorem asks for: <span class="math inline">\(\delta\)</span> can be as crude as we like, and we do not have to know anything about it except how to compute its conditional expectation.</p>
+<div class="proof">
+<p><span class="proof-title"><em>Proof</em>. </span>There are three things to show: that <span class="math inline">\(\delta^*(T)\)</span> is an estimator, that it has the same mean as <span class="math inline">\(\delta(X)\)</span>, and that its variance is not larger.</p>
+<p><strong>It is an estimator.</strong> Since <span class="math inline">\(T\)</span> is sufficient, the conditional distribution of <span class="math inline">\(X\)</span> given <span class="math inline">\(T = t\)</span> does not depend on <span class="math inline">\(\theta\)</span>. The number <span class="math inline">\(\delta^*(t) = \mathbb{E}[\delta(X) \mid T = t]\)</span> is the mean of <span class="math inline">\(\delta(X)\)</span> under this distribution, and <span class="math inline">\(\delta\)</span> itself does not involve <span class="math inline">\(\theta\)</span>. So <span class="math inline">\(\delta^*(t)\)</span> does not depend on <span class="math inline">\(\theta\)</span> either.</p>
+<p><strong>It has the same mean.</strong> By the <a href="../probability-review/#sec-pr-total">law of total expectation</a>, <span class="math display">\[
+\mathbb{E}[\delta^*(T)] = \mathbb{E}\big[\mathbb{E}[\delta(X) \mid T]\big] = \mathbb{E}[\delta(X)],
+\]</span> so the two estimators have the same bias.</p>
+<p><strong>Its variance is not larger.</strong> By the <a href="../probability-review/#exr-pr-total-variance">law of total variance</a>, <span class="math display">\[
+\begin{aligned}
+\text{Var}(\delta(X)) &amp;= \text{Var}\big(\mathbb{E}[\delta(X) \mid T]\big) + \mathbb{E}\big[\text{Var}(\delta(X) \mid T)\big] \\
+&amp;= \text{Var}(\delta^*(T)) + \mathbb{E}\big[\text{Var}(\delta(X) \mid T)\big].
+\end{aligned}
+\]</span> Adding the square of the common bias to both sides gives <span class="math display">\[
+\text{MSE}(\delta(X)) = \text{MSE}(\delta^*(T)) + \mathbb{E}\big[\text{Var}(\delta(X) \mid T)\big].
+\]</span> The last term is the mean of a nonnegative random variable, so it is nonnegative, which proves the inequality. It is zero only if <span class="math inline">\(\text{Var}(\delta(X) \mid T) = 0\)</span> with probability <span class="math inline">\(1\)</span>. In that case <span class="math inline">\(\delta(X)\)</span> has no randomness left once <span class="math inline">\(T\)</span> is known, that is, <span class="math inline">\(\delta(X) = \mathbb{E}[\delta(X) \mid T] = \delta^*(T)\)</span> with probability <span class="math inline">\(1\)</span>.</p>
+</div>
+<p>The proof tells us exactly how much we gain: <span class="math inline">\(\mathbb{E}[\text{Var}(\delta(X) \mid T)]\)</span>, the part of the variance that <span class="math inline">\(T\)</span> does not explain. It also shows that doing it twice is pointless. Once an estimator is a function of <span class="math inline">\(T\)</span>, conditioning on <span class="math inline">\(T\)</span> changes nothing.</p>
+<p>Where did we use that <span class="math inline">\(T\)</span> is sufficient? Only in the first step! The mean and the variance behave this way for <em>any</em> statistic <span class="math inline">\(T\)</span>. What goes wrong without sufficiency is more basic, as we will see in <a href="#exr-rb-coin-wrong" class="quarto-xref">Exercise&nbsp;3</a>.</p>
+</section>
+<section id="sec-rb-examples" class="level2">
+<h2 class="anchored" data-anchor-id="sec-rb-examples">The examples again</h2>
+<p>Let us start from the crudest estimators we can think of, and see what the theorem makes of them.</p>
+<div id="exm-rb-coin-again" class="theorem example">
+<p><span class="theorem-title"><strong>Example 2 (Coin flips, improved)</strong></span> Let <span class="math inline">\(X_1, \ldots, X_n\)</span> be independent coin flips with <span class="math inline">\(P(X_i = 1) = p\)</span>, as in <a href="#exm-rb-coin" class="quarto-xref">Example&nbsp;1</a>, and take <span class="math inline">\(\delta(X) = X_1\)</span>. It is unbiased, with variance <span class="math inline">\(p(1-p)\)</span>, however many flips we make. We condition it on the sufficient statistic <span class="math inline">\(K = X_1 + \cdots + X_n\)</span>.</p>
+<p>Given <span class="math inline">\(K = k\)</span>, all arrangements of the <span class="math inline">\(k\)</span> ones among the <span class="math inline">\(n\)</span> positions are equally likely, so the first position holds a one with probability <span class="math inline">\(k/n\)</span>. Therefore <span class="math display">\[
+\delta^*(K) = \mathbb{E}[X_1 \mid K] = P(X_1 = 1 \mid K) = \frac{K}{n}.
+\]</span> This is the fraction of ones in the sample. We started from a single flip, and the theorem has handed us the average of all of them! The variance has gone down from <span class="math inline">\(p(1-p)\)</span> to <span class="math inline">\(p(1-p)/n\)</span>, a factor of <span class="math inline">\(n\)</span>.</p>
+</div>
+<p>What if we condition on a statistic that is not sufficient?</p>
+<div id="exr-rb-coin-wrong" class="theorem exercise">
+<p><span class="theorem-title"><strong>Exercise 3 (Conditioning on the wrong statistic)</strong></span> Let <span class="math inline">\(X_1, \ldots, X_n\)</span> be independent coin flips with <span class="math inline">\(P(X_i = 1) = p\)</span> and <span class="math inline">\(n \ge 2\)</span>, and let <span class="math inline">\(\hat p = \frac1n\sum_{i=1}^n X_i\)</span>. This time we condition <span class="math inline">\(\hat p\)</span> on the first flip <span class="math inline">\(X_1\)</span>, which is not sufficient (<a href="#exm-rb-coin" class="quarto-xref">Example&nbsp;1</a>).</p>
+<ol type="a">
+<li>Compute <span class="math inline">\(\mathbb{E}[\hat p \mid X_1]\)</span>.</li>
+<li>Compute its mean and its variance. Is the variance smaller than that of <span class="math inline">\(\hat p\)</span>?</li>
+<li>Why is this not a better estimator than <span class="math inline">\(\hat p\)</span>?</li>
+</ol>
+</div>
+<p>Now let us go back to the machine that lost its label. Here <span class="math inline">\(X_1, \ldots, X_n\)</span> are independent and uniform on <span class="math inline">\([0, \theta]\)</span>, and we have two unbiased estimators of <span class="math inline">\(\theta\)</span>: twice the first number, <span class="math inline">\(2X_1\)</span>, and twice the average, <span class="math inline">\(2\bar X = \frac2n\sum_{i=1}^n X_i\)</span>. The maximum <span class="math inline">\(M = \max(X_1, \ldots, X_n)\)</span> is sufficient, so by <a href="#thm-rb" class="quarto-xref">Theorem&nbsp;1</a> the conditional expectations of these two estimators given <span class="math inline">\(M\)</span> are at least as good. Let us find them.</p>
+<div id="exr-rb-uniform" class="theorem exercise">
+<p><span class="theorem-title"><strong>Exercise 4 (The uniform distribution, improved)</strong></span> Let <span class="math inline">\(X_1, \ldots, X_n\)</span> be independent and uniform on <span class="math inline">\([0, \theta]\)</span>, with average <span class="math inline">\(\bar X\)</span> and maximum <span class="math inline">\(M\)</span>. Recall from <a href="#exr-rb-uniform-sufficient" class="quarto-xref">Exercise&nbsp;1</a> that given <span class="math inline">\(M = m\)</span>, one of the <span class="math inline">\(X_i\)</span>, chosen uniformly at random, equals <span class="math inline">\(m\)</span>, and the others are independent and uniform on <span class="math inline">\([0, m]\)</span>.</p>
+<ol type="a">
+<li>Show that <span class="math inline">\(\mathbb{E}[2X_1 \mid M] = \frac{n+1}{n}\,M\)</span>.</li>
+<li>What is <span class="math inline">\(\mathbb{E}[2X_i \mid M]\)</span> for the other <span class="math inline">\(i\)</span>? Use this to find <span class="math inline">\(\mathbb{E}[2\bar X \mid M]\)</span>.</li>
+</ol>
+</div>
+<p>So whether we start from a single number or from the average of all of them, the theorem gives us the same improved estimator of <span class="math inline">\(\theta\)</span>, namely <span class="math inline">\(\frac{n+1}{n}M\)</span>. Notice that it is not the maximum itself, but slightly more. Where does the factor <span class="math inline">\(\frac{n+1}{n}\)</span> come from?</p>
+<div id="exr-rb-uniform-bias" class="theorem exercise">
+<p><span class="theorem-title"><strong>Exercise 5 (Why not the maximum itself?)</strong></span> Let <span class="math inline">\(M\)</span> be the maximum of <span class="math inline">\(n\)</span> independent uniform numbers on <span class="math inline">\([0, \theta]\)</span>, so that <span class="math inline">\(P(M \le m) = (m/\theta)^n\)</span> for <span class="math inline">\(0 \le m \le \theta\)</span>.</p>
+<ol type="a">
+<li>Without computing anything, is <span class="math inline">\(M\)</span> on average too large or too small as an estimator of <span class="math inline">\(\theta\)</span>?</li>
+<li>Find the density of <span class="math inline">\(M\)</span> and compute <span class="math inline">\(\mathbb{E}[M]\)</span>. How does the factor <span class="math inline">\(\frac{n+1}{n}\)</span> correct the bias of <span class="math inline">\(M\)</span>?</li>
+<li>What does the estimator <span class="math inline">\(\frac{n+1}{n}M\)</span> give for the five numbers <span class="math inline">\(1.2, 0.4, 5.1, 0.9, 1.4\)</span> of the introduction? Can it ever be smaller than one of the data points, as <span class="math inline">\(2\bar X\)</span> was?</li>
+</ol>
+</div>
+<p>Now that we have a better estimator, let us see how much better it is.</p>
+<div id="exr-rb-uniform-variance" class="theorem exercise">
+<p><span class="theorem-title"><strong>Exercise 6 (How much do we gain?)</strong></span> Let <span class="math inline">\(X_1, \ldots, X_n\)</span> be independent and uniform on <span class="math inline">\([0, \theta]\)</span>, with average <span class="math inline">\(\bar X\)</span> and maximum <span class="math inline">\(M\)</span>. We compare the two unbiased estimators <span class="math inline">\(2\bar X\)</span> and <span class="math inline">\(\frac{n+1}{n}M\)</span> of <span class="math inline">\(\theta\)</span>.</p>
+<ol type="a">
+<li>Find <span class="math inline">\(\text{Var}(2\bar X)\)</span>.</li>
+<li>Compute <span class="math inline">\(\mathbb{E}[M^2]\)</span> from the density of <span class="math inline">\(M\)</span>, and show that <span class="math inline">\(\text{Var}\big(\frac{n+1}{n}M\big) = \frac{\theta^2}{n(n+2)}\)</span>.</li>
+<li>By what factor does Rao-Blackwellization reduce the variance of <span class="math inline">\(2\bar X\)</span>? Evaluate the factor at <span class="math inline">\(n = 5\)</span> and at <span class="math inline">\(n = 100\)</span>.</li>
+</ol>
+</div>
+<p>Notice that the factor in (c) <em>grows</em> with the sample size. This is surprising! The standard error of <span class="math inline">\(2\bar X\)</span> falls like <span class="math inline">\(n^{-1/2}\)</span>, as it does for any average of independent samples, but the standard error of <span class="math inline">\(\frac{n+1}{n}M\)</span> falls like <span class="math inline">\(n^{-1}\)</span>. So we have improved the rate, and not only the constant in front of it: one more correct digit now costs ten times more data, instead of the usual hundred times. <a href="#fig-rb-endpoint" class="quarto-xref">Figure&nbsp;1</a> shows the two rates side by side.</p>
+<div class="cell hidden">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code hidden" id="cb2" data-startfrom="218" data-source-offset="-0"><pre class="sourceCode js code-with-copy"><code class="sourceCode javascript" style="counter-reset: source-line 217;"><span id="cb2-218"><a href="#cb2-218" aria-hidden="true" tabindex="-1"></a>rbCounts <span class="op">=</span> <span class="fu">checkpoints</span>(<span class="dv">10000</span>)</span>
+<span id="cb2-219"><a href="#cb2-219" aria-hidden="true" tabindex="-1"></a>rbErrors <span class="op">=</span> <span class="fu">endpointErrors</span>(VM<span class="op">.</span><span class="at">sampling</span><span class="op">.</span><span class="fu">seededRandom</span>(<span class="dv">71</span>)<span class="op">,</span> rbCounts<span class="op">,</span> <span class="dv">200</span>)</span>
+<span id="cb2-220"><a href="#cb2-220" aria-hidden="true" tabindex="-1"></a>rbSeries <span class="op">=</span> [</span>
+<span id="cb2-221"><a href="#cb2-221" aria-hidden="true" tabindex="-1"></a>  {<span class="dt">label</span><span class="op">:</span> <span class="st">"Twice the average"</span><span class="op">,</span> <span class="dt">color</span><span class="op">:</span> chartColors<span class="op">.</span><span class="at">warn</span><span class="op">,</span> <span class="dt">kind</span><span class="op">:</span> <span class="st">"band"</span><span class="op">,</span> <span class="dt">points</span><span class="op">:</span> rbErrors<span class="op">.</span><span class="at">doubledMean</span>}<span class="op">,</span></span>
+<span id="cb2-222"><a href="#cb2-222" aria-hidden="true" tabindex="-1"></a>  {<span class="dt">label</span><span class="op">:</span> <span class="st">"Rao-Blackwellized"</span><span class="op">,</span> <span class="dt">color</span><span class="op">:</span> chartColors<span class="op">.</span><span class="at">fn</span><span class="op">,</span> <span class="dt">kind</span><span class="op">:</span> <span class="st">"band"</span><span class="op">,</span> <span class="dt">points</span><span class="op">:</span> rbErrors<span class="op">.</span><span class="at">scaledMax</span>}</span>
+<span id="cb2-223"><a href="#cb2-223" aria-hidden="true" tabindex="-1"></a>]</span>
+<span id="cb2-224"><a href="#cb2-224" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-225"><a href="#cb2-225" aria-hidden="true" tabindex="-1"></a><span class="co">// "order ≈ 0.50": minus the slope of the least-squares line through the</span></span>
+<span id="cb2-226"><a href="#cb2-226" aria-hidden="true" tabindex="-1"></a><span class="co">// log-log points with n ≥ 100.</span></span>
+<span id="cb2-227"><a href="#cb2-227" aria-hidden="true" tabindex="-1"></a><span class="kw">function</span> <span class="fu">rbOrder</span>(points) {</span>
+<span id="cb2-228"><a href="#cb2-228" aria-hidden="true" tabindex="-1"></a>  <span class="kw">const</span> order <span class="op">=</span> VM<span class="op">.</span><span class="at">numerical</span><span class="op">.</span><span class="fu">orderFromErrorsVsN</span>(points<span class="op">,</span> <span class="dv">0</span><span class="op">,</span> <span class="st">"error"</span><span class="op">,</span> {<span class="dt">from</span><span class="op">:</span> <span class="dv">100</span>})<span class="op">.</span><span class="at">order</span></span>
+<span id="cb2-229"><a href="#cb2-229" aria-hidden="true" tabindex="-1"></a>  <span class="cf">if</span> (<span class="op">!</span><span class="bu">Number</span><span class="op">.</span><span class="fu">isFinite</span>(order)) <span class="cf">return</span> <span class="st">"—"</span></span>
+<span id="cb2-230"><a href="#cb2-230" aria-hidden="true" tabindex="-1"></a>  <span class="cf">return</span> <span class="vs">`order ≈ </span><span class="sc">${</span>order<span class="op">.</span><span class="fu">toFixed</span>(<span class="dv">2</span>)<span class="sc">}</span><span class="vs">`</span></span>
+<span id="cb2-231"><a href="#cb2-231" aria-hidden="true" tabindex="-1"></a>}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-display hidden">
+<div>
+<div id="ojs-cell-2-1" data-nodetype="declaration">
+
+</div>
+</div>
+</div>
+<div class="cell-output cell-output-display hidden">
+<div>
+<div id="ojs-cell-2-2" data-nodetype="declaration">
+
+</div>
+</div>
+</div>
+<div class="cell-output cell-output-display hidden">
+<div>
+<div id="ojs-cell-2-3" data-nodetype="declaration">
+
+</div>
+</div>
+</div>
+<div class="cell-output cell-output-display hidden">
+<div>
+<div id="ojs-cell-2-4" data-nodetype="declaration">
+
+</div>
+</div>
+</div>
+</div>
+<div id="fig-rb-endpoint" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-rb-endpoint-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<div class="ojs-chart-block ojs-svg-block">
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code hidden" id="cb3" data-startfrom="238" data-source-offset="0"><pre class="sourceCode js code-with-copy"><code class="sourceCode javascript" style="counter-reset: source-line 237;"><span id="cb3-238"><a href="#cb3-238" aria-hidden="true" tabindex="-1"></a>VM<span class="op">.</span><span class="at">plotting</span><span class="op">.</span><span class="fu">convergencePlot</span>(Plot<span class="op">,</span> {<span class="dt">series</span><span class="op">:</span> rbSeries<span class="op">,</span> width<span class="op">,</span></span>
+<span id="cb3-239"><a href="#cb3-239" aria-hidden="true" tabindex="-1"></a>  <span class="dt">references</span><span class="op">:</span> [{<span class="dt">label</span><span class="op">:</span> <span class="st">"n⁻¹ᐟ²"</span><span class="op">,</span> <span class="dt">order</span><span class="op">:</span> <span class="fl">0.5</span><span class="op">,</span> <span class="dt">at</span><span class="op">:</span> <span class="dv">3</span>}<span class="op">,</span> {<span class="dt">label</span><span class="op">:</span> <span class="st">"n⁻¹"</span><span class="op">,</span> <span class="dt">order</span><span class="op">:</span> <span class="dv">1</span><span class="op">,</span> <span class="dt">at</span><span class="op">:</span> <span class="fl">0.3</span>}]<span class="op">,</span></span>
+<span id="cb3-240"><a href="#cb3-240" aria-hidden="true" tabindex="-1"></a>  <span class="dt">x</span><span class="op">:</span> {<span class="dt">domain</span><span class="op">:</span> [<span class="dv">10</span><span class="op">,</span> <span class="dv">10000</span>]<span class="op">,</span> <span class="dt">label</span><span class="op">:</span> <span class="st">"Data points (n)"</span>}<span class="op">,</span> <span class="dt">y</span><span class="op">:</span> {<span class="dt">domain</span><span class="op">:</span> [<span class="fl">0.00001</span><span class="op">,</span> <span class="dv">10</span>]<span class="op">,</span> <span class="dt">label</span><span class="op">:</span> <span class="st">"|estimate − θ|"</span>}})</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-display">
+<div id="ojs-cell-3" data-nodetype="expression">
+
+</div>
+</div>
+</div>
+<div class="cell">
+<div class="code-copy-outer-scaffold"><div class="sourceCode cell-code hidden" id="cb4" data-startfrom="244" data-source-offset="0"><pre class="sourceCode js code-with-copy"><code class="sourceCode javascript" style="counter-reset: source-line 243;"><span id="cb4-244"><a href="#cb4-244" aria-hidden="true" tabindex="-1"></a>{</span>
+<span id="cb4-245"><a href="#cb4-245" aria-hidden="true" tabindex="-1"></a>  <span class="kw">const</span> title <span class="op">=</span> <span class="st">"minus the slope of the least-squares line through the log-log points with n ≥ 100"</span></span>
+<span id="cb4-246"><a href="#cb4-246" aria-hidden="true" tabindex="-1"></a>  <span class="cf">return</span> VM<span class="op">.</span><span class="at">ui</span><span class="op">.</span><span class="fu">statRow</span>([</span>
+<span id="cb4-247"><a href="#cb4-247" aria-hidden="true" tabindex="-1"></a>    {<span class="dt">label</span><span class="op">:</span> <span class="st">"Twice the average"</span><span class="op">,</span> <span class="dt">value</span><span class="op">:</span> <span class="fu">rbOrder</span>(rbErrors<span class="op">.</span><span class="at">doubledMean</span>)<span class="op">,</span> title}<span class="op">,</span></span>
+<span id="cb4-248"><a href="#cb4-248" aria-hidden="true" tabindex="-1"></a>    {<span class="dt">label</span><span class="op">:</span> <span class="st">"Rao-Blackwellized"</span><span class="op">,</span> <span class="dt">value</span><span class="op">:</span> <span class="fu">rbOrder</span>(rbErrors<span class="op">.</span><span class="at">scaledMax</span>)<span class="op">,</span> title}</span>
+<span id="cb4-249"><a href="#cb4-249" aria-hidden="true" tabindex="-1"></a>  ])</span>
+<span id="cb4-250"><a href="#cb4-250" aria-hidden="true" tabindex="-1"></a>}</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="cell-output cell-output-display">
+<div id="ojs-cell-4" data-nodetype="expression">
+
+</div>
+</div>
+</div>
+</div>
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-rb-endpoint-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;1: Two estimators of the endpoint <span class="math inline">\(\theta = 1\)</span> of a uniform distribution, over 200 runs.
+</figcaption>
+</figure>
+</div>
+</section>
+<section id="sec-rb-monte-carlo" class="level2">
+<h2 class="anchored" data-anchor-id="sec-rb-monte-carlo">Rao-Blackwellization in Monte Carlo</h2>
+<p>In a Monte Carlo computation we generate the samples ourselves, so their distribution has no unknown parameter: all we do not know is the number <span class="math inline">\(\ell = \mathbb{E}[\delta(X)]\)</span>. For example, in <a href="../estimating-integrals/#sec-int-hitmiss">hit-or-miss integration</a> we draw uniform points <span class="math inline">\((X_i, Y_i)\)</span> in a box that we chose, and only the integral <span class="math inline">\(\ell\)</span> is unknown. So <em>every</em> statistic <span class="math inline">\(T\)</span> is sufficient, and we may condition on whatever we like! The only question is a practical one: can we compute <span class="math inline">\(\mathbb{E}[\delta(X) \mid T]\)</span>? For hit-or-miss we can, if <span class="math inline">\(T\)</span> consists of the <span class="math inline">\(x\)</span>-coordinates <span class="math inline">\(X_1, \ldots, X_N\)</span>, and the result is <a href="../estimating-integrals/#sec-int-compare">the sample mean</a>.</p>
+<p>How much should we condition on? Let us compare three choices for a single point of hit-or-miss.</p>
+<div id="exr-rb-choice" class="theorem exercise">
+<p><span class="theorem-title"><strong>Exercise 7 (All, some, or nothing)</strong></span> Let <span class="math inline">\(0 \le f \le c\)</span> on <span class="math inline">\([a, b]\)</span>, let <span class="math inline">\((X, Y)\)</span> be a uniform point in the box <span class="math inline">\([a, b] \times [0, c]\)</span>, and let <span class="math inline">\(H = 1\)</span> if <span class="math inline">\(Y \le f(X)\)</span> and <span class="math inline">\(H = 0\)</span> otherwise. Then <span class="math inline">\(\delta = c\,(b-a)\,H\)</span> is an unbiased estimator of <span class="math inline">\(\ell = \int_a^b f(x)\,dx\)</span>. We condition it on three statistics, each of which tells us less than the one before: <span class="math display">\[
+T_1 = (X, Y), \qquad T_2 = X, \qquad T_3 = 0.
+\]</span> The last one is a constant, so it tells us nothing at all, and conditioning on it is the same as not conditioning: <span class="math inline">\(\mathbb{E}[\delta \mid T_3] = \mathbb{E}[\delta]\)</span>. Let <span class="math inline">\(\delta_k = \mathbb{E}[\delta \mid T_k]\)</span> for <span class="math inline">\(k = 1, 2, 3\)</span>.</p>
+<ol type="a">
+<li>Find <span class="math inline">\(\delta_1\)</span>, <span class="math inline">\(\delta_2\)</span> and <span class="math inline">\(\delta_3\)</span>.</li>
+<li>Order <span class="math inline">\(\text{Var}(\delta_1)\)</span>, <span class="math inline">\(\text{Var}(\delta_2)\)</span> and <span class="math inline">\(\text{Var}(\delta_3)\)</span> from largest to smallest.</li>
+<li>What do we have to compute by hand before we can use <span class="math inline">\(\delta_1\)</span>? What about <span class="math inline">\(\delta_2\)</span> and <span class="math inline">\(\delta_3\)</span>? Which of the three would you use in practice?</li>
+</ol>
+</div>
+<p>The same trade-off appears in every problem. Suppose that <span class="math inline">\(S\)</span> is a function of <span class="math inline">\(T\)</span>, as <span class="math inline">\(X\)</span> is a function of <span class="math inline">\((X, Y)\)</span>. Then <span class="math inline">\(S\)</span> tells us less than <span class="math inline">\(T\)</span> does. What happens to the variance if we condition on <span class="math inline">\(S\)</span> instead of <span class="math inline">\(T\)</span>? By the law of total expectation, we can get there in two steps, first conditioning on <span class="math inline">\(T\)</span> and then on <span class="math inline">\(S\)</span>: <span class="math display">\[
+\mathbb{E}[\delta(X) \mid S] = \mathbb{E}\big[\,\mathbb{E}[\delta(X) \mid T] \,\big|\, S\,\big].
+\]</span> The second step is Rao-Blackwellization once more, now applied to the estimator <span class="math inline">\(\mathbb{E}[\delta(X) \mid T]\)</span>, and so it cannot increase the variance: <span class="math display">\[
+\text{Var}\big(\mathbb{E}[\delta(X) \mid S]\big) \le \text{Var}\big(\mathbb{E}[\delta(X) \mid T]\big).
+\]</span></p>
+<p>So, to reduce the variance, we should condition on as little as possible. But whatever we do not condition on, we have to average over by hand, and the less we condition on, the harder this becomes. In practice we look for a <span class="math inline">\(T\)</span> that tells us as little as possible, but for which we can still find a formula for <span class="math inline">\(\mathbb{E}[\delta(X) \mid T]\)</span>. In the Monte Carlo literature this is also called <em>conditional Monte Carlo</em> <span class="citation" data-cites="rubinstein2017">(<a href="#ref-rubinstein2017" role="doc-biblioref">Rubinstein and Kroese 2017</a>)</span>.</p>
+<p>Hit-or-miss is not the only example we have met. In <a href="../ising-model/#rem-ising-improved">the Ising model</a> we conditioned on how the lattice splits into clusters, and the signs of the clusters averaged out. In <a href="../gibbs-sampling/#sec-gibbs-conditioning">Gibbs sampling</a> we averaged the conditional means of the draws instead of the draws themselves. In <a href="../particle-filters/#sec-pf-resampling">Particle filters</a> we saw the theorem run backwards: resampling replaces a conditional expectation by a noisy version of it, and so it can only add variance.</p>
+</section>
+<section id="summary" class="level2">
+<h2 class="anchored" data-anchor-id="summary">Summary</h2>
+<ul>
+<li>In <a href="#sec-rb-sufficient">Sufficient statistics</a> we called a statistic <span class="math inline">\(T\)</span> sufficient if, given <span class="math inline">\(T\)</span>, the distribution of the data no longer involves the unknown parameter. The number of ones is sufficient for a coin and the maximum is sufficient for the endpoint of a uniform distribution, whereas the first flip and the sum are not.</li>
+<li>In <a href="#sec-rb-theorem">The theorem</a> we replaced an estimator by its conditional expectation given a sufficient statistic. The bias stays the same, and the variance goes down by the part that <span class="math inline">\(T\)</span> does not explain. Sufficiency is what guarantees that the new estimator can be computed.</li>
+<li>In <a href="#sec-rb-examples">The examples again</a> the theorem turned a single coin flip into the average of all of them, and twice a single uniform number into a multiple of the maximum, whose error falls like <span class="math inline">\(n^{-1}\)</span> instead of <span class="math inline">\(n^{-1/2}\)</span>.</li>
+<li>In <a href="#sec-rb-monte-carlo">Rao-Blackwellization in Monte Carlo</a> we saw that when we know the distribution of our samples we may condition on anything, and that the less we condition on, the more variance we remove and the more we have to compute by hand.</li>
+</ul>
+<p>This is the last appendix. In the chapters, conditioning first lowers a variance in <a href="../estimating-integrals/#sec-int-compare">Estimating integrals</a>.</p>
+</section>
+<section id="references" class="level2">
+<h2 class="anchored" data-anchor-id="references">References</h2>
+<div id="refs" class="references csl-bib-body hanging-indent" role="list">
+<div id="ref-blackwell1947" class="csl-entry" role="listitem">
+Blackwell, D. 1947. <span>“Conditional Expectation and Unbiased Sequential Estimation.”</span> <em>The Annals of Mathematical Statistics</em> 18 (1): 105–10.
+</div>
+<div id="ref-rao1945" class="csl-entry" role="listitem">
+Rao, C. R. 1945. <span>“Information and the Accuracy Attainable in the Estimation of Statistical Parameters.”</span> <em>Bulletin of the Calcutta Mathematical Society</em> 37: 81–91.
+</div>
+<div id="ref-rubinstein2017" class="csl-entry" role="listitem">
+Rubinstein, R. Y., and D. P. Kroese. 2017. <em>Simulation and the Monte Carlo Method</em>. 3rd ed. Wiley.
+</div>
+</div>
+
+
+</section>
+
+</main> <!-- /main -->
+<!--
+  Copyright (c) 2026 Apurva Nakade. All rights reserved.
+  Released under Apache 2.0 license as described in the file LICENSE.
+  Authors: Apurva Nakade
+
+  "Previous exercise" / "Next exercise" links: appends them to every
+  exercise (#exr- div), skipping "Previous" on a page's first and "Next" on
+  its last, each scrolling to that exercise. Styled in _chrome/exercises.css.
+  Listed under format.html.include-after-body in _quarto.yml.
+-->
+<script>
+(() => {
+  const exercises = document.querySelectorAll(".theorem.exercise");
+  const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const link = (label, target) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    button.addEventListener("click", () => {
+      target.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" });
+    });
+    return button;
+  };
+  for (let i = 0; i < exercises.length; i++) {
+    if (exercises.length < 2) break;
+    const wrap = document.createElement("div");
+    wrap.className = "exr-next";
+    if (i > 0) {
+      const prev = link("↑ Previous exercise", exercises[i - 1]);
+      prev.className = "exr-prev-button";
+      wrap.appendChild(prev);
+    }
+    if (i + 1 < exercises.length) {
+      const next = link("Next exercise ↓", exercises[i + 1]);
+      next.className = "exr-next-button";
+      wrap.appendChild(next);
+    }
+    exercises[i].appendChild(wrap);
+  }
+})();
+</script>
+<!--
+Copyright (c) 2026 Apurva Nakade. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Apurva Nakade
+-->
+
+<!--
+Minimal Google Analytics 4 snippet (v1.12.0), vendored verbatim from
+https://dariusz.wieckiewicz.org/en/minimal-google-analytics-4-snippet/
+by Dariusz Wieckiewicz. ~3kB instead of gtag.js's ~171kB; talks straight to
+the GA4 Measurement Protocol v2 endpoint. No ads/remarketing signals, no
+Google Signals, no cookies (client id lives in localStorage) - it only sends
+page_view, scroll, click, file_download, view_search_results and
+user_engagement events.
+
+Local modifications to the upstream code, marked "LOCAL:" below (1-6 are
+the ones VisualMathLab's copy carries):
+  1. `tid` is this site's GA4 measurement ID.
+  2. An early return on localhost/127.0.0.1 so `quarto preview` sessions
+     don't pollute the property with development traffic.
+  3. The <script> tag is `type="text/plain" data-consent="analytics"`, which
+     is the consent gate: a browser will not execute a text/plain script, so
+     this code is inert until _chrome/consent.html re-creates it as a real
+     script after the visitor allows analytics. Until then there are no
+     requests to Google and nothing is written to localStorage.
+  4. Do Not Track and Global Privacy Control are honoured, so a visitor
+     signalling either is not measured even if they accepted the banner.
+     consent.html disables Allow in that state rather than record a
+     consent that measures nothing; privacy.qmd says the signal wins.
+  5. `dl` (the reported page location) drops the query string. On this site a
+     query string is an app's state - its seed, sample size, parameters -
+     which has no place in an analytics report, and which would also
+     fragment one page into hundreds of distinct addresses. UTM campaign parameters are still read from the live URL, so
+     referral attribution is unaffected.
+  6. `searchKeys` is emptied, disabling site-search tracking. Quarto's navbar
+     search is entirely client-side and never puts a query in the URL, so
+     upstream's keys (q, s, search, ...) could only ever match an app's own
+     URL parameter and misreport its page view as `view_search_results`.
+  7. `dr` (the referrer) drops its query string and fragment too. With
+     `referrer: same-origin`, a move from one page of this site to another
+     hands the browser the previous page's full address, app state included
+     (apps write it there with VM.ui.syncUrlParams), so without this the
+     state patch 5 strips from `dl` would still reach Google through `dr`.
+
+Loaded via `include-after-body` (not `include-in-header`) in _quarto.yml:
+the snippet reads document.body and document.title at call time, so it has
+to run once the DOM exists.
+-->
+
+<script type="text/plain" data-consent="analytics">
+(function(){
+/* LOCAL: don't report local preview traffic. */
+if(location.hostname==="localhost"||location.hostname==="127.0.0.1"||location.hostname==="[::1]")return;
+/* LOCAL: honour Do Not Track / Global Privacy Control, even after consent. */
+if(navigator.doNotTrack==="1"||window.doNotTrack==="1"||navigator.msDoNotTrack==="1"||navigator.globalPrivacyControl===!0)return;
+/* LOCAL: the referrer without its query string or fragment (patch 7). */
+const mcmReferrer=document.referrer.split(/[?#]/)[0];
+/* LOCAL: measurement ID of the montecarlomethods.com web data stream. */
+const l={tid:"G-9CF95CCP34",timeout:18e5,ext:["pdf","xls","xlsx","doc","docx","txt","rtf","csv","exe","key","pps","ppt","pptx","7z","pkg","rar","gz","zip","avi","mov","mp4","mpe","mpeg","wmv","mid","midi","mp3","wav","wma"],searchKeys:[]},T=!1,D=Math.floor(Math.random()*1e9)+1,p=Date.now();let j=p,s=!1,a=!1,r=!1,n=!1,d=!1;const e=function(){try{return localStorage.setItem("t","t"),localStorage.removeItem("t"),localStorage}catch{return{getItem:()=>null,setItem:()=>null,removeItem:()=>null}}}(),t=document,h=document.documentElement,x=document.body,i=document.location,w=screen,c=navigator||{},A=()=>Math.floor(Math.random()*1e9)+1,b=()=>Math.floor(Date.now()/1e3),k=()=>A()+"."+b(),y=encodeURIComponent,E=()=>{let t=e.getItem("cid_v4");return t||(t=k(),e.setItem("cid_v4",t)),t},C=e=>{let t=[];for(let n in e)e.hasOwnProperty(n)&&e[n]!==0[0]&&t.push(y(n)+"="+y(e[n]));return t.join("&")},O=i.search,m=new URLSearchParams(O),u=e=>m.get("utm_"+e),_=[...m.keys()].find(e=>l.searchKeys.includes(e.toLowerCase())),f=_?m.get(_):0[0],v=!!f,S=()=>s?"scroll":a?"file_download":r?"user_engagement":n?"click":v?"view_search_results":"page_view",M=()=>s?"90":0[0],F=()=>!v||s||a||r||n?0[0]:f;function o(o,d,h,m){const A=Date.now()-j;j=Date.now();const L=e.getItem("cid_v4"),N=()=>L?0[0]:s||a||r||n?0[0]:"1",v=b(),z=e.getItem("_ga_last")||0;let f=e.getItem("_ga_sid"),g=e.getItem("_ga_sct")||0,y=!1;(!f||v-z>l.timeout/1e3)&&(y=!0,f=v,g=Number(g)+1,e.setItem("_ga_sid",f),e.setItem("_ga_sct",g),e.setItem("_ga_hits","0")),e.setItem("_ga_last",v);const _=Number(e.getItem("_ga_hits")||0)+1;e.setItem("_ga_hits",_);const x=u("source"),R=u("medium"),P=u("campaign");y&&(x?(e.setItem("_ga_utm_source",x),e.setItem("_ga_utm_medium",R||""),e.setItem("_ga_utm_campaign",P||"")):(e.removeItem("_ga_utm_source"),e.removeItem("_ga_utm_medium"),e.removeItem("_ga_utm_campaign")));const H="https://www.google-analytics.com/g/collect",I=C({v:"2",tid:l.tid,_p:D,sr:w.width+"x"+w.height,ul:c.language?c.language.toLowerCase():0[0],cid:E(),_fv:N(),dl:i.origin+i.pathname,dt:t.title||0[0],dr:mcmReferrer||0[0],seg:_>1||Date.now()-p>1e4?"1":0[0],"epn.percent_scrolled":M(),"ep.search_term":F(),"ep.file_extension":o||0[0],"ep.file_name":d||0[0],"ep.link_text":h||0[0],"ep.link_url":m||0[0],_s:_,sid:f,sct:g,_ss:y?"1":0[0],en:S(),_et:A,cs:e.getItem("_ga_utm_source")||0[0],cm:e.getItem("_ga_utm_medium")||0[0],cn:e.getItem("_ga_utm_campaign")||0[0],"ep.outbound":n?"true":0[0],_dbg:T?1:0[0]}),k=H+"?"+I;if(c.sendBeacon)c.sendBeacon(k);else{let e=new XMLHttpRequest;e.open("POST",k,!0),e.send()}}o();function z(){const e=(h.scrollHeight||x.scrollHeight)-h.clientHeight;return e>0?(h.scrollTop||x.scrollTop)/e*100:0}t.addEventListener("scroll",g,{passive:!0});function g(){if(d)return;d=!0,requestAnimationFrame(function(){d=!1;const e=z();e>=90&&(s=!0,o(),t.removeEventListener("scroll",g),s=!1)})}t.addEventListener("click",function(e){if(!(e.target instanceof Element))return;const t=e.target.closest("a");if(t&&t.getAttribute("href")){const r=t.getAttribute("href"),c=r.split(/[?#]/)[0],e=c.substring(c.lastIndexOf("/")+1),s=e.lastIndexOf("."),d=s!==-1?e.substring(s+1).toLowerCase():"",h=s!==-1?e.substring(0,s):e,u=t.textContent?t.textContent.trim().substring(0,100):"";t.hasAttribute("download")||l.ext.includes(d)?(a=!0,o(d||0[0],h||0[0],u,r.replace(i.origin,"")),a=!1):t.hostname&&t.hostname!==i.hostname&&(n=!0,o(0[0],0[0],u,r),n=!1)}},!0),t.addEventListener("visibilitychange",function(){t.visibilityState==="hidden"&&(r=!0,o(),r=!1)})})()
+</script>
+<!--
+Copyright (c) 2026 Apurva Nakade. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+Authors: Apurva Nakade
+-->
+
+<!--
+Analytics consent banner.
+
+This replaces Quarto's built-in `cookie-consent:` support, which is not used
+on this site. That library's copy is baked into its bundle - the banner says
+the site shows "personalized content and targeted ads" and its preferences
+center lists a "Targeting and advertising cookies" category describing ad
+networks combining data across websites. None of that is true here, there is
+no supported way to change the strings, and its 34-language switcher would
+leave every other translation making the same false claim. It also weighs
+207kB to gate a 3kB analytics snippet.
+
+What this does instead: nothing is measured until the visitor says yes. The
+snippet in analytics.html ships as `type="text/plain"`, which a browser
+refuses to execute; allowing analytics re-creates it as a real script, which
+is the same mechanism the library used. The choice is remembered in
+localStorage, so this site sets no cookies at all.
+-->
+
+<style>
+  /* Colours come from mathviz's --vm-* tokens, so the banner re-themes with
+     the site in light and dark mode. Kept inline, next to the only markup
+     that uses these classes. */
+  .mcm-consent {
+    position: fixed;
+    z-index: 1080;
+    left: 1rem;
+    right: 1rem;
+    bottom: 1rem;
+    display: flex;
+    justify-content: center;
+    pointer-events: none;
+  }
+
+  .mcm-consent[hidden] {
+    display: none;
+  }
+
+  .mcm-consent-inner {
+    pointer-events: auto;
+    max-width: 32rem;
+    padding: 1.1rem 1.25rem;
+    border: 1px solid var(--vm-border);
+    border-radius: var(--vm-radius);
+    background: var(--vm-surface);
+    color: var(--vm-text);
+    box-shadow: 0 0.5rem 1.5rem var(--vm-shadow-color);
+  }
+
+  .mcm-consent-title {
+    /* Quarto gives every h2 a bottom rule and generous spacing; neither suits a
+       small banner heading. */
+    margin: 0 0 0.4rem;
+    padding: 0;
+    border: none;
+    font-size: 1rem;
+    font-weight: 700;
+  }
+
+  .mcm-consent-text {
+    margin: 0;
+    font-size: 0.9rem;
+    line-height: 1.5;
+  }
+
+  .mcm-consent-text + .mcm-consent-text {
+    margin-top: 0.6rem;
+  }
+
+  .mcm-consent-text-secondary {
+    font-size: 0.8rem;
+    color: var(--vm-text-soft);
+  }
+
+  .mcm-consent-status {
+    margin: 0.6rem 0 0;
+    font-size: 0.85rem;
+    color: var(--vm-text-soft);
+  }
+
+  .mcm-consent-status[hidden] {
+    display: none;
+  }
+
+  .mcm-consent-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-top: 0.9rem;
+  }
+
+  .mcm-consent-btn {
+    flex: 1 1 auto;
+    padding: 0.4rem 1rem;
+    border: 1px solid var(--vm-border);
+    border-radius: var(--vm-radius-sm);
+    background: transparent;
+    color: inherit;
+    font-size: 0.9rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .mcm-consent-btn:hover {
+    border-color: var(--vm-accent);
+  }
+
+  .mcm-consent-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+    filter: none;
+  }
+
+  .mcm-consent-btn-primary {
+    border-color: var(--vm-accent);
+    background: var(--vm-accent);
+    color: var(--vm-on-accent);
+  }
+
+  .mcm-consent-btn-primary:hover {
+    background: var(--vm-accent-hover);
+    border-color: var(--vm-accent-hover);
+  }
+</style>
+
+<div id="mcm-consent" class="mcm-consent" data-vm-embed-hide="" role="dialog" aria-labelledby="mcm-consent-title" hidden="">
+  <div class="mcm-consent-inner">
+    <h2 id="mcm-consent-title" class="mcm-consent-title">Analytics</h2>
+    <p class="mcm-consent-text">
+      Monte Carlo Methods would like to count page visits. It tells us which
+      chapters are being read, so that effort goes where it is most useful.
+      No advertising, no personal information, and nothing shared with third
+      parties. The settings you choose in an app are never reported.
+      <a href="../../privacy.html">What is collected</a>.
+    </p>
+    <p class="mcm-consent-text mcm-consent-text-secondary">
+      No cookies are stored by this site, at any point, for any purpose. This
+      notice is shown because GDPR and the ePrivacy Directive require opt-in
+      consent before any tracking technology runs, cookies or not.
+    </p>
+    <p class="mcm-consent-status" id="mcm-consent-status" hidden=""></p>
+    <div class="mcm-consent-buttons">
+      <button type="button" class="mcm-consent-btn mcm-consent-btn-primary" data-consent-choice="granted">Allow</button>
+      <button type="button" class="mcm-consent-btn" data-consent-choice="denied">No thanks</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const KEY = "mcm-analytics-consent";
+  const GATE = 'script[type="text/plain"][data-consent="analytics"]';
+  const banner = document.getElementById("mcm-consent");
+  const status = document.getElementById("mcm-consent-status");
+  if (!banner) return;
+
+  /* Global Privacy Control and Do Not Track are a standing answer to this
+     question, so don't ask it again. The footer link still opens the banner,
+     but only to say so: the snippet in analytics.html checks the same two
+     signals itself and returns before sending anything, so Allow would
+     record a "yes" that measures nothing. It is disabled instead of
+     pretending (privacy.qmd says the same). */
+  function privacySignalSet() {
+    if (navigator.globalPrivacyControl === true) return true;
+    if (navigator.doNotTrack === "1") return true;
+    if (window.doNotTrack === "1") return true;
+    return false;
+  }
+
+  function readChoice() {
+    try {
+      return localStorage.getItem(KEY);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function writeChoice(value) {
+    try {
+      localStorage.setItem(KEY, value);
+    } catch (e) {
+      /* Private browsing with storage blocked: the choice just won't stick. */
+    }
+  }
+
+  /* A text/plain script is inert. Re-creating it as text/javascript is what
+     actually runs the analytics snippet - assigning to .type on the original
+     element would not, since a script only executes when it is inserted. */
+  function runGatedScripts() {
+    const gated = document.querySelectorAll(GATE);
+    for (let i = 0; i < gated.length; i++) {
+      const original = gated[i];
+      const live = document.createElement("script");
+      live.type = "text/javascript";
+      live.text = original.innerHTML;
+      original.parentNode.removeChild(original);
+      document.head.appendChild(live);
+    }
+  }
+
+  /* Everything the analytics snippet keeps, so that withdrawing consent
+     leaves nothing behind. */
+  function forgetAnalytics() {
+    try {
+      const doomed = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key === "cid_v4" || key.indexOf("_ga_") === 0) doomed.push(key);
+      }
+      for (let i = 0; i < doomed.length; i++) localStorage.removeItem(doomed[i]);
+    } catch (e) {
+      /* Nothing readable means nothing to clear. */
+    }
+  }
+
+  /* Withdrawing consent reloads the page, and the snippet is still live until
+     it does - its page-hide listener treats that reload as a departure and
+     fires one last event, which also re-creates the identifier being deleted.
+     Both of its transports are closed off first so it cannot get that parting
+     shot in. Breaking them for the few milliseconds before a reload costs
+     nothing. */
+  function silenceAnalytics() {
+    try {
+      navigator.sendBeacon = function () {
+        return false;
+      };
+      window.XMLHttpRequest = function () {
+        return { open: function () {}, send: function () {} };
+      };
+    } catch (e) {
+      /* Frozen globals: the worst case is one extra event. */
+    }
+  }
+
+  function show() {
+    const choice = readChoice();
+    const allow = banner.querySelector('[data-consent-choice="granted"]');
+    if (privacySignalSet()) {
+      status.hidden = false;
+      status.textContent = "Your browser is sending a Do Not Track or Global Privacy Control signal, so analytics stays off whatever is chosen here.";
+      allow.disabled = true;
+    } else {
+      allow.disabled = false;
+      if (choice === null) {
+        status.hidden = true;
+      } else {
+        status.hidden = false;
+        if (choice === "granted") status.textContent = "Analytics is currently allowed.";
+        else status.textContent = "Analytics is currently switched off.";
+      }
+    }
+    banner.hidden = false;
+  }
+
+  function choose(value) {
+    const previous = readChoice();
+    writeChoice(value);
+    banner.hidden = true;
+    if (value === "granted" && previous !== "granted") {
+      runGatedScripts();
+    } else if (value === "denied" && previous === "granted") {
+      /* The snippet has already run and attached its listeners. Reloading is
+         the only way to actually stop it, rather than merely promising to.
+         The clearing happens on the way back in, below - doing it here would
+         race the page-hide event this reload triggers. */
+      silenceAnalytics();
+      window.location.reload();
+    }
+  }
+
+  const buttons = banner.querySelectorAll("[data-consent-choice]");
+  for (let i = 0; i < buttons.length; i++) {
+    buttons[i].addEventListener("click", function () {
+      choose(this.getAttribute("data-consent-choice"));
+    });
+  }
+
+  /* The footer's "Analytics preferences" link, at whatever depth the page
+     sits, plus any in-page link using the same fragment. Deferred to
+     DOMContentLoaded because Quarto injects include-after-body content
+     *before* it renders the page footer, so these links do not exist yet
+     when this script runs. */
+  function wireReopeners() {
+    const reopeners = document.querySelectorAll('a[href$="#analytics-preferences"]');
+    for (let i = 0; i < reopeners.length; i++) {
+      reopeners[i].addEventListener("click", function (event) {
+        event.preventDefault();
+        show();
+      });
+    }
+  }
+
+  /* Embed mode (?embed=<app>, mathviz's `embed` option): the app is
+     framed by another site, so this site neither asks nor measures -- no
+     banner, and no analytics even for a visitor who granted them here
+     earlier. privacy.qmd states this. */
+  if (document.documentElement.classList.contains("vm-embed")) return;
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", wireReopeners);
+  } else {
+    wireReopeners();
+  }
+
+  const choice = readChoice();
+  if (choice === "granted") {
+    runGatedScripts();
+  } else {
+    /* Anything the snippet left behind on an earlier visit goes now, so that
+       "no" and "never asked" leave the same empty state. Idempotent, and a
+       no-op for a first-time visitor. */
+    forgetAnalytics();
+    if (choice === null && !privacySignalSet()) show();
+  }
+})();
+</script>
+<script type="ojs-module-contents">
+eyJjb250ZW50cyI6W3sibWV0aG9kTmFtZSI6ImludGVycHJldCIsImNlbGxOYW1lIjoib2pzLWNlbGwtMSIsImlubGluZSI6ZmFsc2UsInNvdXJjZSI6Ii8vIFZNIGlzIHRoZSBtYXRodml6IGxpYnJhcnksIGxvYWRlZCBvbiBldmVyeSBwYWdlIGJ5IHRoZSBtYXRodml6IGV4dGVuc2lvbi5cblZNID0gd2luZG93LlZNXG5cbi8vIHZtVGhlbWUgcmUtcnVucyBldmVyeSBjZWxsIHRoYXQgYmFrZXMgYSBwYWxldHRlIGNvbG9yIGludG8gYSB0cmFjZSB3aGVuXG4vLyB0aGUgcmVhZGVyIHRvZ2dsZXMgZGFyayBtb2RlOyBjaGFydENvbG9ycyBpcyB0aGF0IHBhbGV0dGUuXG52bVRoZW1lID0gR2VuZXJhdG9ycy5vYnNlcnZlKG5vdGlmeSA9PiBWTS5wbG90dGluZy5vblRoZW1lQ2hhbmdlKG5vdGlmeSkpXG5jaGFydENvbG9ycyA9IFZNLnBsb3R0aW5nLmNvbG9ycyh2bVRoZW1lKVxuXG4vLyBUaGUgc2ltdWxhdGlvbiBpdHNlbGYgbGl2ZXMgaW4gbWV0aG9kLmpzLCB3aGVyZSBtZXRob2QudGVzdC5qcyBjaGVja3MgaXRcbi8vIGFnYWluc3QgdGhlb3J5LlxuaW1wb3J0IHtjaGVja3BvaW50cywgZW5kcG9pbnRFcnJvcnN9IGZyb20gXCIuL21ldGhvZC5qc1wiXG4ifSx7Im1ldGhvZE5hbWUiOiJpbnRlcnByZXQiLCJjZWxsTmFtZSI6Im9qcy1jZWxsLTIiLCJpbmxpbmUiOmZhbHNlLCJzb3VyY2UiOiJyYkNvdW50cyA9IGNoZWNrcG9pbnRzKDEwMDAwKVxucmJFcnJvcnMgPSBlbmRwb2ludEVycm9ycyhWTS5zYW1wbGluZy5zZWVkZWRSYW5kb20oNzEpLCByYkNvdW50cywgMjAwKVxucmJTZXJpZXMgPSBbXG4gIHtsYWJlbDogXCJUd2ljZSB0aGUgYXZlcmFnZVwiLCBjb2xvcjogY2hhcnRDb2xvcnMud2Fybiwga2luZDogXCJiYW5kXCIsIHBvaW50czogcmJFcnJvcnMuZG91YmxlZE1lYW59LFxuICB7bGFiZWw6IFwiUmFvLUJsYWNrd2VsbGl6ZWRcIiwgY29sb3I6IGNoYXJ0Q29sb3JzLmZuLCBraW5kOiBcImJhbmRcIiwgcG9pbnRzOiByYkVycm9ycy5zY2FsZWRNYXh9XG5dXG5cbi8vIFwib3JkZXIg4omIIDAuNTBcIjogbWludXMgdGhlIHNsb3BlIG9mIHRoZSBsZWFzdC1zcXVhcmVzIGxpbmUgdGhyb3VnaCB0aGVcbi8vIGxvZy1sb2cgcG9pbnRzIHdpdGggbiDiiaUgMTAwLlxuZnVuY3Rpb24gcmJPcmRlcihwb2ludHMpIHtcbiAgY29uc3Qgb3JkZXIgPSBWTS5udW1lcmljYWwub3JkZXJGcm9tRXJyb3JzVnNOKHBvaW50cywgMCwgXCJlcnJvclwiLCB7ZnJvbTogMTAwfSkub3JkZXJcbiAgaWYgKCFOdW1iZXIuaXNGaW5pdGUob3JkZXIpKSByZXR1cm4gXCLigJRcIlxuICByZXR1cm4gYG9yZGVyIOKJiCAke29yZGVyLnRvRml4ZWQoMil9YFxufVxuIn0seyJtZXRob2ROYW1lIjoiaW50ZXJwcmV0IiwiY2VsbE5hbWUiOiJvanMtY2VsbC0zIiwiaW5saW5lIjpmYWxzZSwic291cmNlIjoiVk0ucGxvdHRpbmcuY29udmVyZ2VuY2VQbG90KFBsb3QsIHtzZXJpZXM6IHJiU2VyaWVzLCB3aWR0aCxcbiAgcmVmZXJlbmNlczogW3tsYWJlbDogXCJu4oG7wrnhkJ/CslwiLCBvcmRlcjogMC41LCBhdDogM30sIHtsYWJlbDogXCJu4oG7wrlcIiwgb3JkZXI6IDEsIGF0OiAwLjN9XSxcbiAgeDoge2RvbWFpbjogWzEwLCAxMDAwMF0sIGxhYmVsOiBcIkRhdGEgcG9pbnRzIChuKVwifSwgeToge2RvbWFpbjogWzAuMDAwMDEsIDEwXSwgbGFiZWw6IFwifGVzdGltYXRlIOKIkiDOuHxcIn19KVxuIn0seyJtZXRob2ROYW1lIjoiaW50ZXJwcmV0IiwiY2VsbE5hbWUiOiJvanMtY2VsbC00IiwiaW5saW5lIjpmYWxzZSwic291cmNlIjoie1xuICBjb25zdCB0aXRsZSA9IFwibWludXMgdGhlIHNsb3BlIG9mIHRoZSBsZWFzdC1zcXVhcmVzIGxpbmUgdGhyb3VnaCB0aGUgbG9nLWxvZyBwb2ludHMgd2l0aCBuIOKJpSAxMDBcIlxuICByZXR1cm4gVk0udWkuc3RhdFJvdyhbXG4gICAge2xhYmVsOiBcIlR3aWNlIHRoZSBhdmVyYWdlXCIsIHZhbHVlOiByYk9yZGVyKHJiRXJyb3JzLmRvdWJsZWRNZWFuKSwgdGl0bGV9LFxuICAgIHtsYWJlbDogXCJSYW8tQmxhY2t3ZWxsaXplZFwiLCB2YWx1ZTogcmJPcmRlcihyYkVycm9ycy5zY2FsZWRNYXgpLCB0aXRsZX1cbiAgXSlcbn1cbiJ9XX0=
+</script>
+<script type="module">
+if (window.location.protocol === "file:") { alert("The OJS runtime does not work with file:// URLs. Please use a web server to view this document."); }
+window._ojs.paths.runtimeToDoc = "../../chapters/rao-blackwell";
+window._ojs.paths.runtimeToRoot = "../..";
+window._ojs.paths.docToRoot = "../..";
+window._ojs.selfContained = false;
+window._ojs.runtime.interpretFromScriptTags();
+</script>
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    // Ensure there is a toggle, if there isn't float one in the top right
+    if (window.document.querySelector('.quarto-color-scheme-toggle') === null) {
+      const toggle = window.document.createElement('button');
+      toggle.type = "button";
+      toggle.setAttribute("role", "switch");
+      toggle.setAttribute("aria-checked", "false");
+      toggle.classList.add('top-right');
+      toggle.classList.add('quarto-color-scheme-toggle');
+      toggle.setAttribute("aria-label", "Toggle dark mode");
+      toggle.onclick = function() { try { window.quartoToggleColorScheme(); } catch {} return false; };
+      const i = window.document.createElement("i");
+      i.classList.add('bi');
+      toggle.appendChild(i);
+      // Put the toggle in a landmark of its own, so that landmark navigation
+      // can reach it.
+      //
+      // The container is always a fresh direct child of body, and the toggle is
+      // never moved into page furniture that the theme or the author controls.
+      // The toggle is positioned against the page, so any ancestor that
+      // establishes a containing block captures it: a positioned element or a
+      // grid for position: absolute, and transform, filter, will-change or
+      // contain for position: fixed. A direct child of body has none of these
+      // to inherit, and the shift when one appears is silent and visual.
+      //
+      // ARIA says a document should have at most one banner, and axe reports a
+      // duplicate whether or not the banners carry distinct labels. So use a
+      // header when the page has no banner yet, and a named region otherwise.
+      //
+      // A header is a banner wherever it sits, unless it is inside sectioning
+      // content, so this cannot just look at the children of body: a custom
+      // page layout wraps the title block header in a plain div. An explicit
+      // role="banner" always counts.
+      const sectioning = 'article, aside, main, nav, section, [role="article"], [role="complementary"], [role="main"], [role="navigation"], [role="region"]';
+      const hasBanner = Array.from(
+        window.document.querySelectorAll('header:not([role]), [role="banner"]')
+      ).some(function(el) {
+        return el.hasAttribute("role") || el.closest(sectioning) === null;
+      });
+      const container = window.document.createElement(hasBanner ? "div" : "header");
+      if (hasBanner) {
+        container.setAttribute("role", "region");
+        container.setAttribute("aria-label", "Toggle dark mode");
+      }
+      container.classList.add('quarto-color-scheme-toggle-container');
+      container.appendChild(toggle);
+      window.document.body.appendChild(container);
+    }
+    setColorSchemeToggle(hasAlternateSentinel())
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp("https:\/\/montecarlomethods\.com");
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+      window.quartoDecorateExternalLinks = function (root) {
+     var links = (root || window.document).querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+          if (!link.classList.contains('no-external-icon')) {
+          }
+        }
+      }
+      };
+      window.quartoDecorateExternalLinks(window.document);
+    // Esc closes the popup (WCAG 1.4.13) and focus leaving both trigger and
+    // popup closes it (WCAG 2.4.11); tippy handles neither for interactive popups.
+    const hideOnEscAndFocusOut = {
+      name: 'hideOnEscAndFocusOut',
+      defaultValue: true,
+      fn(instance) {
+        const dismiss = () => {
+          // A show scheduled by the trigger delay would otherwise reopen it
+          instance.clearDelayTimeouts();
+          instance.hide();
+        };
+        const onKeyDown = (event) => {
+          if (event.key !== 'Escape') {
+            return;
+          }
+          // Keep Esc from also reaching page handlers (e.g. reveal.js overview),
+          // except an open reveal.js slide menu, which Esc should close too.
+          // The menu handles keys only when its keyboard option is on.
+          const menuHandlesEsc = window.Reveal?.getPlugin?.('menu')?.isOpen() &&
+            window.Reveal.getConfig().menu?.keyboard !== false;
+          if (!menuHandlesEsc) {
+            event.stopPropagation();
+          }
+          if (instance.popper.contains(window.document.activeElement)) {
+            // Disabled while refocusing so the focus trigger does not reopen it
+            instance.disable();
+            instance.reference.focus();
+            instance.enable();
+          }
+          dismiss();
+        };
+        const onFocusOut = (event) => {
+          const target = event.relatedTarget;
+          if (target && !instance.reference.contains(target) &&
+              !instance.popper.contains(target)) {
+            dismiss();
+          }
+        };
+        // On the trigger too: a click trigger (code-annotations: select) has no
+        // blur handling. Attached for the instance's lifetime so leaving the
+        // trigger also cancels a show still pending on the trigger delay.
+        instance.reference.addEventListener('focusout', onFocusOut);
+        return {
+          onShow() {
+            window.document.addEventListener('keydown', onKeyDown, true);
+            instance.popper.addEventListener('focusout', onFocusOut);
+          },
+          onHide() {
+            window.document.removeEventListener('keydown', onKeyDown, true);
+            instance.popper.removeEventListener('focusout', onFocusOut);
+          },
+          onDestroy() {
+            instance.reference.removeEventListener('focusout', onFocusOut);
+          },
+        };
+      },
+    };
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+        plugins: [hideOnEscAndFocusOut],
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          // Each band is positioned against its own containing block, which is
+          // not the offsetParent of the lines, so place it from client rects.
+          const placeBand = (band, firstEl, lastEl, codeBlock) => {
+            const container = band.offsetParent;
+            if (container === null) {
+              return;
+            }
+            const containerRect = container.getBoundingClientRect();
+            // Reveal.js scales slides with a transform, so convert client
+            // pixels back to the CSS pixels of the container.
+            const scale = containerRect.height / container.offsetHeight || 1;
+            const firstRect = firstEl.getBoundingClientRect();
+            const lastRect = lastEl.getBoundingClientRect();
+            const top = (firstRect.top - containerRect.top) / scale - container.clientTop + container.scrollTop;
+            const height = (lastRect.bottom - firstRect.top) / scale;
+            band.style.top = top - 2 + "px";
+            band.style.height = height + 4 + "px";
+            if (codeBlock) {
+              // Without the copy button wrapper, the containing block is wider
+              // than the code block, so span the code block explicitly.
+              const blockRect = codeBlock.getBoundingClientRect();
+              band.style.left = (blockRect.left - containerRect.left) / scale - container.clientLeft + container.scrollLeft + "px";
+              band.style.width = blockRect.width / scale + "px";
+            }
+          };
+          if (lineIds.length > 0) {
+            const el = window.document.getElementById(lineIds[0]);
+            const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+            const parent = el.parentElement.parentElement;
+            // cook up a div (if necessary) and position it
+            let div = window.document.getElementById("code-annotation-line-highlight");
+            if (div === null) {
+              div = window.document.createElement("div");
+              div.setAttribute("id", "code-annotation-line-highlight");
+              div.style.position = 'absolute';
+              parent.appendChild(div);
+            }
+            placeBand(div, el, lastEl, parent.closest("div.sourceCode") || parent);
+            let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+            if (gutterDiv === null) {
+              gutterDiv = window.document.createElement("div");
+              gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+              gutterDiv.style.position = 'absolute';
+              const codeCell = window.document.getElementById(targetCell);
+              const gutter = codeCell.querySelector('.code-annotation-gutter');
+              gutter.appendChild(gutterDiv);
+            }
+            placeBand(gutterDiv, el, lastEl);
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+  <script type="application/javascript">
+  window.quartoScrollableRegionsLabels = {"code":"Scrollable code","output":"Scrollable output"};
+  </script>
+<input type="hidden" id="giscus-base-theme" value="light">
+<input type="hidden" id="giscus-alt-theme" value="dark">
+<script>
+  function loadGiscus() {
+    // Function to get the theme based on body class
+    const getTheme = () => {
+      let baseTheme = document.getElementById('giscus-base-theme').value;
+      let altTheme = document.getElementById('giscus-alt-theme').value;
+      if (authorPrefersDark) {
+          [baseTheme, altTheme] = [altTheme, baseTheme];
+      }
+      return document.body.classList.contains('quarto-dark') ? altTheme : baseTheme;
+    };
+    const script = document.createElement("script");
+    script.src = "https://giscus.app/client.js";
+    script.async = true;
+    script.dataset.repo = "apurvanakade/Monte-Carlo-Methods";
+    script.dataset.repoId = "R_kgDOPX0lZg";
+    script.dataset.category = "General";
+    script.dataset.categoryId = "DIC_kwDOPX0lZs4DIeN8";
+    script.dataset.mapping = "pathname";
+    script.dataset.reactionsEnabled = "0";
+    script.dataset.emitMetadata = "0";
+    script.dataset.inputPosition = "bottom";
+    script.dataset.theme = getTheme();
+    script.dataset.lang = "en";
+    script.crossOrigin = "anonymous";
+    // Append the script to the desired div instead of at the end of the body
+    document.getElementById("quarto-content").appendChild(script);
+  }
+  loadGiscus();
+</script>
+<nav class="page-navigation" aria-label="Page">
+  <div class="nav-page nav-page-previous">
+      <a href="../../chapters/probability-review/index.html" class="pagination-link" aria-label="Probability review">
+        <i class="bi bi-arrow-left-short"></i> <span class="nav-page-text">Probability review</span>
+      </a>          
+  </div>
+  <div class="nav-page nav-page-next">
+  </div>
+</nav>
+</div> <!-- /content -->
+<footer class="footer">
+  <div class="nav-footer">
+    <div class="nav-footer-left">
+      &nbsp;
+    </div>   
+    <div class="nav-footer-center">
+<p>© 2026 Apurva Nakade · <a href="../../privacy.html">Privacy</a> · <a href="#analytics-preferences">Analytics preferences</a></p>
+</div>
+    <div class="nav-footer-right">
+      &nbsp;
+    </div>
+  </div>
+</footer>
+
+
+
+
+</body></html>
